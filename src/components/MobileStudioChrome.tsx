@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
+  Compass,
   Crosshair,
   Download,
   Ellipsis,
@@ -97,6 +98,7 @@ interface MobileStudioChromeProps {
   onChangeSheet: (sheet: MobileSheetId) => void;
   trackingMode: TrackingMode;
   onChangeMode: (mode: TrackingMode) => void;
+  gyroActive?: boolean;
   renderOptions: RenderOptions;
   onUploadBackground: () => void;
   musicChoice: MusicChoice;
@@ -141,6 +143,7 @@ interface MobileStudioChromeProps {
 
 const MODE_ITEMS: Array<{ id: TrackingMode; label: string; icon: React.ReactNode }> = [
   { id: 'cursor', label: '跟随', icon: <Hand className="w-3.5 h-3.5" /> },
+  { id: 'gyro', label: '重力', icon: <Compass className="w-3.5 h-3.5" /> },
   { id: 'demo', label: '演示', icon: <Sparkles className="w-3.5 h-3.5" /> },
   { id: 'webcam', label: '面捕', icon: <Video className="w-3.5 h-3.5" /> },
   { id: 'manual', label: '手动', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
@@ -186,6 +189,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onChangeSheet,
   trackingMode,
   onChangeMode,
+  gyroActive = false,
   renderOptions,
   onUploadBackground,
   musicChoice,
@@ -639,7 +643,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   key={item.id}
                   type="button"
                   onClick={() => onChangeMode(item.id)}
-                  className="md3-interactive flex items-center gap-1 px-3 h-8 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
+                  className="md3-interactive relative flex items-center gap-1 px-2.5 h-8 rounded-full text-[11px] font-medium cursor-pointer whitespace-nowrap"
                   style={{
                     background: active ? 'var(--md-sys-color-primary)' : 'transparent',
                     color: active
@@ -649,6 +653,12 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                 >
                   {item.icon}
                   <span>{getModeLabel(item.id, true)}</span>
+                  {item.id === 'gyro' && gyroActive && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ background: active ? '#6EF24C' : '#238626' }}
+                    />
+                  )}
                 </button>
               );
             })}

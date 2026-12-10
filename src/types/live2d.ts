@@ -131,7 +131,14 @@ export interface PhysicsConfig {
   ledPulse: boolean;
 }
 
-export type TrackingMode = 'manual' | 'cursor' | 'demo' | 'webcam';
+export interface PhysicsExternalForce {
+  gravityX: number;
+  gravityY: number;
+  impulseX: number;
+  impulseY: number;
+}
+
+export type TrackingMode = 'manual' | 'cursor' | 'gyro' | 'demo' | 'webcam';
 export type TrackingSource = 'webcam' | 'iphone';
 
 export interface IPhoneBridgeStatus {

@@ -47,6 +47,8 @@ export interface TranslationDict {
   trackingMode: string;
   modeCursor: string;
   modeCursorShort: string;
+  modeGyro: string;
+  modeGyroShort: string;
   modeDemo: string;
   modeWebcam: string;
   modeManual: string;
@@ -176,6 +178,12 @@ export interface TranslationDict {
   toastSnapshotSaved: string;
   toastExported: string;
   toastViewReset: string;
+  toastGyroOn: string;
+  toastGyroOff: string;
+  toastGyroCalibrated: string;
+  toastGyroDenied: string;
+  toastGyroUnsupported: string;
+  toastGyroHttpsRequired: string;
   // First-visit brand guide
   guideTitle: string;
   guideDesc: string;
@@ -290,6 +298,8 @@ const ZH_CN: TranslationDict = {
   trackingMode: '追踪模式',
   modeCursor: '光标跟随',
   modeCursorShort: '跟随',
+  modeGyro: '陀螺仪重力',
+  modeGyroShort: '重力',
   modeDemo: '演示',
   modeWebcam: '面捕',
   modeManual: '手动',
@@ -412,6 +422,12 @@ const ZH_CN: TranslationDict = {
   toastSnapshotSaved: '快照已保存',
   toastExported: '已导出 rig.json',
   toastViewReset: '视角已居中',
+  toastGyroOn: '陀螺仪重力感应已开启（双击居中校准）',
+  toastGyroOff: '已关闭陀螺仪重力感应',
+  toastGyroCalibrated: '已校准当前握持姿态',
+  toastGyroDenied: '未获得设备方向权限，请在系统设置中允许访问动作与方向',
+  toastGyroUnsupported: '当前设备未检测到陀螺仪或重力传感器',
+  toastGyroHttpsRequired: '陀螺仪重力感应需要在 HTTPS 安全上下文中使用',
   guideTitle: '探索 LangCore 语核',
   guideDesc: '了解语核酱背后的 AI 生态与产品',
   guideCta: '语核',
@@ -578,6 +594,8 @@ const ZH_TW: TranslationDict = {
   trackingMode: '追蹤模式',
   modeCursor: '游標跟隨',
   modeCursorShort: '跟隨',
+  modeGyro: '陀螺儀重力',
+  modeGyroShort: '重力',
   modeDemo: '展示',
   modeWebcam: '面捕',
   modeManual: '手動',
@@ -700,6 +718,12 @@ const ZH_TW: TranslationDict = {
   toastSnapshotSaved: '快照已儲存',
   toastExported: '已匯出 rig.json',
   toastViewReset: '視角已置中',
+  toastGyroOn: '陀螺儀重力感應已開啟（雙擊置中校準）',
+  toastGyroOff: '已關閉陀螺儀重力感應',
+  toastGyroCalibrated: '已校準目前握持姿態',
+  toastGyroDenied: '未取得裝置方向權限，請在系統設定中允許存取動作與方向',
+  toastGyroUnsupported: '目前裝置未偵測到陀螺儀或重力感測器',
+  toastGyroHttpsRequired: '陀螺儀重力感應需要在 HTTPS 安全環境中使用',
   guideTitle: '探索 LangCore 語核',
   guideDesc: '了解語核醬背後的 AI 生態與產品',
   guideCta: '語核',
@@ -866,6 +890,8 @@ const EN: TranslationDict = {
   trackingMode: 'Tracking mode',
   modeCursor: 'Follow',
   modeCursorShort: 'Follow',
+  modeGyro: 'Gyroscope',
+  modeGyroShort: 'Gyro',
   modeDemo: 'Demo',
   modeWebcam: 'Track',
   modeManual: 'Manual',
@@ -988,6 +1014,12 @@ const EN: TranslationDict = {
   toastSnapshotSaved: 'Snapshot saved',
   toastExported: 'Exported rig.json',
   toastViewReset: 'View recentered',
+  toastGyroOn: 'Gyroscope & gravity enabled (double-tap to recenter)',
+  toastGyroOff: 'Gyroscope & gravity disabled',
+  toastGyroCalibrated: 'Holding posture recalibrated',
+  toastGyroDenied: 'Motion & orientation permission denied',
+  toastGyroUnsupported: 'No gyroscope or gravity sensor detected on this device',
+  toastGyroHttpsRequired: 'Gyroscope & gravity require an HTTPS secure context',
   guideTitle: 'Discover LangCore',
   guideDesc: 'Explore the AI ecosystem behind her',
   guideCta: 'LangCore',
@@ -1154,6 +1186,8 @@ const JA: TranslationDict = {
   trackingMode: 'トラッキングモード',
   modeCursor: 'カーソル追従',
   modeCursorShort: '追従',
+  modeGyro: 'ジャイロ',
+  modeGyroShort: 'ジャイロ',
   modeDemo: 'デモ',
   modeWebcam: 'トラッキング',
   modeManual: '手動',
@@ -1276,6 +1310,12 @@ const JA: TranslationDict = {
   toastSnapshotSaved: 'スナップショットを保存しました',
   toastExported: 'rig.json を出力しました',
   toastViewReset: '表示を中央に戻しました',
+  toastGyroOn: 'ジャイロ・重力センサーを有効にしました（ダブルタップで再調整）',
+  toastGyroOff: 'ジャイロ・重力センサーを無効にしました',
+  toastGyroCalibrated: '現在の端末姿勢を基準に設定しました',
+  toastGyroDenied: 'モーションと方向のアクセス許可が拒否されました',
+  toastGyroUnsupported: 'この端末ではジャイロ・重力センサーが検出されませんでした',
+  toastGyroHttpsRequired: 'ジャイロ・重力センサーの利用には HTTPS 環境が必要です',
   guideTitle: 'LangCore をチェック',
   guideDesc: '語核ちゃんの AI エコシステムを見る',
   guideCta: 'LangCore',
@@ -1442,6 +1482,8 @@ const KO: TranslationDict = {
   trackingMode: '트래킹 모드',
   modeCursor: '커서 추적',
   modeCursorShort: '추적',
+  modeGyro: '자이로',
+  modeGyroShort: '자이로',
   modeDemo: '데모',
   modeWebcam: '페이스캠',
   modeManual: '수동',
@@ -1564,6 +1606,12 @@ const KO: TranslationDict = {
   toastSnapshotSaved: '스냅샷 저장됨',
   toastExported: 'rig.json 내보내기 완료',
   toastViewReset: '화면 중앙 정렬됨',
+  toastGyroOn: '자이로·중력 센서가 켜졌습니다 (두 번 탭하여 재보정)',
+  toastGyroOff: '자이로·중력 센서가 꺼졌습니다',
+  toastGyroCalibrated: '현재 기기 기울기를 기준 자세로 보정했습니다',
+  toastGyroDenied: '동작 및 방향 센서 권한이 거부되었습니다',
+  toastGyroUnsupported: '이 기기에서 자이로 또는 중력 센서를 찾을 수 없습니다',
+  toastGyroHttpsRequired: '자이로·중력 센서는 HTTPS 보안 환경에서 사용할 수 있습니다',
   guideTitle: 'LangCore 살펴보기',
   guideDesc: '랑코어 AI 생태계와 제품을 만나보세요',
   guideCta: 'LangCore',
@@ -1779,6 +1827,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       getModeLabel: (mode, compact = false) => {
         if (mode === 'cursor') return compact ? t.modeCursorShort : t.modeCursor;
+        if (mode === 'gyro') return compact ? t.modeGyroShort : t.modeGyro;
         if (mode === 'demo') return t.modeDemo;
         if (mode === 'webcam') return t.modeWebcam;
         return t.modeManual;

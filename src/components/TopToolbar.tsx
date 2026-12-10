@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Camera,
   CircleHelp,
+  Compass,
   EyeOff,
   Grid3X3,
   Link2,
@@ -65,6 +66,7 @@ interface TopToolbarProps {
 
 const MODE_ITEMS: Array<{ id: TrackingMode; icon: React.ReactNode }> = [
   { id: 'cursor', icon: <MousePointer2 className="w-3.5 h-3.5" /> },
+  { id: 'gyro', icon: <Compass className="w-3.5 h-3.5" /> },
   { id: 'demo', icon: <Sparkles className="w-3.5 h-3.5" /> },
   { id: 'webcam', icon: <Video className="w-3.5 h-3.5" /> },
   { id: 'manual', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
@@ -74,10 +76,11 @@ interface DesktopModeCapsuleProps {
   trackingMode: TrackingMode;
   onChangeMode: (mode: TrackingMode) => void;
   faceDetected: boolean;
+  gyroActive?: boolean;
 }
 
 export const DesktopModeCapsule: React.FC<DesktopModeCapsuleProps> = React.memo(
-  ({ trackingMode, onChangeMode, faceDetected }) => {
+  ({ trackingMode, onChangeMode, faceDetected, gyroActive = false }) => {
     const { getModeLabel } = useI18n();
     return (
       <nav
@@ -87,6 +90,8 @@ export const DesktopModeCapsule: React.FC<DesktopModeCapsuleProps> = React.memo(
         {MODE_ITEMS.map((item) => {
           const active = trackingMode === item.id;
           const label = getModeLabel(item.id);
+          const showLiveDot =
+            (item.id === 'webcam' && faceDetected) || (item.id === 'gyro' && gyroActive);
           return (
             <button
               key={item.id}
@@ -104,7 +109,7 @@ export const DesktopModeCapsule: React.FC<DesktopModeCapsuleProps> = React.memo(
               }}
             >
               {item.icon}
-              {item.id === 'webcam' && faceDetected && (
+              {showLiveDot && (
                 <span
                   className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full"
                   style={{ background: active ? '#6EF24C' : '#238626' }}
