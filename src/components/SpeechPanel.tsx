@@ -19,6 +19,7 @@ interface SpeechDict {
   voiceAuto: string;
   rate: string;
   pitch: string;
+  lipSpeed: string;
   endpoint: string;
   apiKey: string;
   model: string;
@@ -51,6 +52,7 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceAuto: '自动匹配',
     rate: '语速',
     pitch: '音高',
+    lipSpeed: '口型灵敏度',
     endpoint: '接口地址',
     apiKey: 'API Key',
     model: '模型',
@@ -81,6 +83,7 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceAuto: '自動配對',
     rate: '語速',
     pitch: '音高',
+    lipSpeed: '口型靈敏度',
     endpoint: '介面位址',
     apiKey: 'API Key',
     model: '模型',
@@ -111,6 +114,7 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceAuto: 'Auto match',
     rate: 'Rate',
     pitch: 'Pitch',
+    lipSpeed: 'Lip agility',
     endpoint: 'Endpoint',
     apiKey: 'API key',
     model: 'Model',
@@ -141,6 +145,7 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceAuto: '自動選択',
     rate: '話速',
     pitch: 'ピッチ',
+    lipSpeed: '口の動き',
     endpoint: 'エンドポイント',
     apiKey: 'API キー',
     model: 'モデル',
@@ -171,6 +176,7 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceAuto: '자동 선택',
     rate: '속도',
     pitch: '음높이',
+    lipSpeed: '입 움직임',
     endpoint: '엔드포인트',
     apiKey: 'API 키',
     model: '모델',
@@ -493,6 +499,17 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
         defaultValue={1}
         unit="×"
         onChange={(v) => engine.updateSettings({ rate: v })}
+      />
+
+      <StudioSlider
+        label={d.lipSpeed}
+        value={settings.lipSpeed}
+        min={0.3}
+        max={1.5}
+        step={0.05}
+        defaultValue={0.75}
+        unit="×"
+        onChange={(v) => engine.updateSettings({ lipSpeed: v })}
       />
 
       {!isCloud && (
