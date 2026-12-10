@@ -19,7 +19,7 @@
     "react-dom": "^19.1.0"
   },
   "optionalDependencies": {
-    "electron": "^35.1.5",
+    "electron": "^45.6.1",
     "koffi": "^2.10.3"
   },
   "devDependencies": {
