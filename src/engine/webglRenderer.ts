@@ -16,6 +16,13 @@ import {
   isClosedEyePartId,
   isStarryEyePartId,
 } from './eyeLayerOpacity';
+import {
+  createBangsPassPlan,
+  isBangsEffectActive,
+  isPartDrawnInMainPass,
+  resolveBangsPassPlanInto,
+  type BangsPassPlan,
+} from './bangsPassPlan';
 
 const enum PartRole {
   BODY_INNER = 0,
@@ -215,8 +222,8 @@ interface CachedRigEntry {
   renderConfig: CharacterRenderConfig;
   parts: LoadedPart[];
   partMap: Map<string, LoadedPart>;
-  primaryBangsParts: LoadedPart[];
-  lastBangsPartId: string | null;
+  allBangsParts: LoadedPart[];
+  exactBangsPart: LoadedPart | null;
   lashThroughParts: LoadedPart[];
   browParts: LoadedPart[];
   hasIndependentPupilsL: boolean;
@@ -790,8 +797,9 @@ export class Live2DWebGLRenderer {
   private hasIndependentPupilsR = false;
   private parts: LoadedPart[] = [];
   private partMap = new Map<string, LoadedPart>();
-  private primaryBangsParts: LoadedPart[] = [];
-  private lastBangsPartId: string | null = null;
+  private allBangsParts: LoadedPart[] = [];
+  private exactBangsPart: LoadedPart | null = null;
+  private readonly frameBangsPlan: BangsPassPlan = createBangsPassPlan();
   private lashThroughParts: LoadedPart[] = [];
   private browParts: LoadedPart[] = [];
   private anchors: UnifiedRigAnchors | null = null;
@@ -924,8 +932,8 @@ export class Live2DWebGLRenderer {
     this.rigCache = [];
     this.parts = [];
     this.partMap.clear();
-    this.primaryBangsParts = [];
-    this.lastBangsPartId = null;
+    this.allBangsParts = [];
+    this.exactBangsPart = null;
     this.lashThroughParts = [];
     this.browParts = [];
     this.anchors = null;
@@ -1048,8 +1056,8 @@ export class Live2DWebGLRenderer {
     this.hasIndependentPupilsR = entry.hasIndependentPupilsR;
     this.parts = entry.parts;
     this.partMap = entry.partMap;
-    this.primaryBangsParts = entry.primaryBangsParts;
-    this.lastBangsPartId = entry.lastBangsPartId;
+    this.allBangsParts = entry.allBangsParts;
+    this.exactBangsPart = entry.exactBangsPart;
     this.lashThroughParts = entry.lashThroughParts;
     this.browParts = entry.browParts;
     this.anchors = entry.anchors;
@@ -1291,12 +1299,10 @@ export class Live2DWebGLRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
 
-    // Avoid 4x cast-shadow / over-bangs stacking when both base hair_bangs and sub-strands exist
+    // Track all bangs layers in z-order (plus exact `hair_bangs` when present) so Pass 1 avoids
+    // shadow alpha stacking while Pass 2 dynamically triggers after the last visible bangs layer.
     const allBangsParts = newParts.filter((p) => p.role === PartRole.HAIR_BANGS);
-    const exactBangs = newPartMap.get('hair_bangs');
-    const primaryBangsParts = exactBangs ? [exactBangs] : allBangsParts;
-    const lastBangsPartId =
-      allBangsParts.length > 0 ? allBangsParts[allBangsParts.length - 1].meta.id : null;
+    const exactBangsPart = newPartMap.get('hair_bangs') ?? null;
     const lashThroughParts = newParts.filter(
       (p) =>
         p.role === PartRole.EYE_LASHES_UPPER ||
@@ -1318,8 +1324,8 @@ export class Live2DWebGLRenderer {
       renderConfig,
       parts: newParts,
       partMap: newPartMap,
-      primaryBangsParts,
-      lastBangsPartId,
+      allBangsParts,
+      exactBangsPart,
       lashThroughParts,
       browParts,
       hasIndependentPupilsL,
@@ -2735,18 +2741,11 @@ export class Live2DWebGLRenderer {
     }
 
     const axNorm = params.ParamAngleX / 30;
-    let hasVisibleBangs = false;
-    for (let bi = 0; bi < this.primaryBangsParts.length; bi++) {
-      const bp = this.primaryBangsParts[bi];
-      if (bp.meta.visible && bp.liveOpacity > 0.02) {
-        hasVisibleBangs = true;
-        break;
-      }
-    }
+    const bangsPlan = resolveBangsPassPlanInto(this.allBangsParts, this.frameBangsPlan);
 
     for (let i = 0; i < this.parts.length; i++) {
       const part = this.parts[i];
-      if (!part.meta.visible || part.liveOpacity <= 0.004) continue;
+      if (!isPartDrawnInMainPass(part.meta.visible, part.liveOpacity)) continue;
 
       if (part.meta.clipBy) {
         const maskPart = this.partMap.get(part.meta.clipBy);
@@ -2782,8 +2781,8 @@ export class Live2DWebGLRenderer {
         );
       }
 
-      // Anime Pass 1: Dynamic Forehead Cast Shadow from primary Bangs (clipped strictly inside face_base!)
-      if (part.role === PartRole.FACE_BASE && hasVisibleBangs) {
+      // Anime Pass 1: Dynamic Forehead Cast Shadow from visible Bangs (clipped strictly inside face_base!)
+      if (part.role === PartRole.FACE_BASE && bangsPlan.hasVisibleBangs) {
         this.setStencilTest(true);
         gl.clear(gl.STENCIL_BUFFER_BIT);
         this.setColorMask(false);
@@ -2796,24 +2795,40 @@ export class Live2DWebGLRenderer {
         gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
         const bangsShadowAlpha = this.renderConfig.bangsShadow.alpha;
         const bangsShadowOffsetY = this.renderConfig.bangsShadow.offsetY;
-        for (let bi = 0; bi < this.primaryBangsParts.length; bi++) {
-          const bp = this.primaryBangsParts[bi];
-          if (!bp.meta.visible || bp.liveOpacity <= 0.02) continue;
-          this.drawPartMesh(bp, bangsShadowAlpha * bp.meta.opacity, 0, 0, 0, 3, -axNorm * 4.5, bangsShadowOffsetY);
+        if (bangsPlan.useExactBangsForShadow && this.exactBangsPart) {
+          this.drawPartMesh(
+            this.exactBangsPart,
+            bangsShadowAlpha * this.exactBangsPart.meta.opacity,
+            0,
+            0,
+            0,
+            3,
+            -axNorm * 4.5,
+            bangsShadowOffsetY
+          );
+        } else {
+          for (let bi = 0; bi < this.allBangsParts.length; bi++) {
+            const bp = this.allBangsParts[bi];
+            if (!isBangsEffectActive(bp.meta.visible, bp.liveOpacity)) continue;
+            this.drawPartMesh(bp, bangsShadowAlpha * bp.meta.opacity, 0, 0, 0, 3, -axNorm * 4.5, bangsShadowOffsetY);
+          }
         }
         this.setStencilTest(false);
       }
 
-      // Anime Pass 2: Translucent "透眉 & 透眼" Over-Bangs Pass (runs ONCE after all bangs strands!)
-      if (this.lastBangsPartId !== null && part.meta.id === this.lastBangsPartId && hasVisibleBangs) {
+      // Anime Pass 2: Translucent "透眉 & 透眼" Over-Bangs Pass (runs ONCE after the last drawn bangs strand!)
+      if (
+        bangsPlan.overBangsTriggerPartId !== null &&
+        part.meta.id === bangsPlan.overBangsTriggerPartId
+      ) {
         this.setStencilTest(true);
         gl.clear(gl.STENCIL_BUFFER_BIT);
         this.setColorMask(false);
         gl.stencilFunc(gl.ALWAYS, 1, 0xff);
         gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-        for (let bi = 0; bi < this.primaryBangsParts.length; bi++) {
-          const bp = this.primaryBangsParts[bi];
-          if (!bp.meta.visible || bp.liveOpacity <= 0.02) continue;
+        for (let bi = 0; bi < this.allBangsParts.length; bi++) {
+          const bp = this.allBangsParts[bi];
+          if (!isBangsEffectActive(bp.meta.visible, bp.liveOpacity)) continue;
           this.drawPartMesh(bp, 1, 0, 0, 0, 2);
         }
 
@@ -2905,8 +2920,8 @@ export class Live2DWebGLRenderer {
     this.rigCache = [];
     this.parts = [];
     this.partMap.clear();
-    this.primaryBangsParts = [];
-    this.lastBangsPartId = null;
+    this.allBangsParts = [];
+    this.exactBangsPart = null;
     this.lashThroughParts = [];
     this.browParts = [];
     this.anchors = null;
