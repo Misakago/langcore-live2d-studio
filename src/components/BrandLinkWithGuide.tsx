@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Sparkles, X } from 'lucide-react';
+import { getOrCreatePresenceId } from '../bridge/presenceId';
 import { useI18n } from '../i18n/translations';
 
 export const LANGCORE_CN_URL = 'https://langcore.cn/?s=misaka';
@@ -11,7 +12,6 @@ export const DISCORD_URL = 'https://discord.gg/8xuhXXWG8';
 export const GITHUB_REPO_URL = 'https://github.com/Misakago/langcore-live2d-studio';
 
 const GUIDE_DISMISSED_KEY = 'live2d-studio-brand-guide-dismissed';
-const PRESENCE_ID_KEY = 'live2d-studio-presence-id';
 
 function readGuideDismissed(): boolean {
   try {
@@ -25,16 +25,7 @@ export function useOnlineCount(): number | null {
   const [count, setCount] = useState<number | null>(null);
 
   useEffect(() => {
-    let id = '';
-    try {
-      id = window.sessionStorage.getItem(PRESENCE_ID_KEY) ?? '';
-      if (!/^[a-zA-Z0-9-]{8,64}$/.test(id)) {
-        id = crypto.randomUUID();
-        window.sessionStorage.setItem(PRESENCE_ID_KEY, id);
-      }
-    } catch {
-      id = crypto.randomUUID();
-    }
+    const id = getOrCreatePresenceId();
 
     let cancelled = false;
     const beat = async () => {
