@@ -31,30 +31,26 @@ export class GuestActorRuntime {
     panX: 0,
     panY: 0,
   };
-  private loadSeq = 0;
   private ready = false;
-  private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, onContextRestored: () => void) {
     this.renderer = new Live2DWebGLRenderer(canvas, { onContextRestored });
   }
 
-  public async load(pack: CharacterPack): Promise<void> {
+  public async load(pack: CharacterPack, signal: AbortSignal): Promise<boolean> {
     const renderer = this.renderer;
-    if (!renderer) return;
-    const seq = ++this.loadSeq;
-    this.ready = false;
-    const res = await fetch(pack.rigUrl);
+    if (!renderer) return false;
+    const res = await fetch(pack.rigUrl, { signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const manifest = parseRigManifest((await res.json()) as unknown, pack.id);
-    if (this.disposed || seq !== this.loadSeq) return;
-    await renderer.loadRig(manifest, pack.render);
-    if (this.disposed || seq !== this.loadSeq) return;
+    const loaded = await renderer.loadRig(manifest, pack.render, signal);
+    if (signal.aborted || !loaded) return false;
     const parts: Record<string, { visible: boolean; opacity: number }> = {};
     for (const p of manifest.parts) parts[p.id] = { visible: p.visible, opacity: p.opacity };
     renderer.updatePartState(parts);
     this.physics.reset();
     this.ready = true;
+    return true;
   }
 
   /**
@@ -100,8 +96,6 @@ export class GuestActorRuntime {
   }
 
   public dispose(): void {
-    this.disposed = true;
-    this.loadSeq++;
     this.ready = false;
     this.renderer?.dispose();
     this.renderer = null;

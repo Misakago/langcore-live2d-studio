@@ -18,6 +18,7 @@ import {
   resolvePackCopy,
 } from './characters/registry';
 import { parseRigManifest } from './characters/parseRig';
+import type { ParsedRigManifest } from './characters/types';
 import type {
   PetBridgeMessage,
   PetCharacterOption,
@@ -127,6 +128,11 @@ export function PetApp() {
 
   const [characters, setCharacters] = useState<PetCharacterOption[]>(defaultCharacters);
   const [characterId, setCharacterId] = useState<string>(getInitialCharacterId);
+  const [characterRequest, setCharacterRequest] = useState({ id: characterId, local: false });
+  const characterRequestRef = useRef(characterRequest);
+  const characterLoadRef = useRef<AbortController | null>(null);
+  const committedRigRef = useRef<{ id: string; url: string; manifest: ParsedRigManifest } | null>(null);
+  const syncedPartsRef = useRef<{ id: string; parts: PetPartStateMap } | null>(null);
   const [trackingMode, setTrackingMode] = useState<TrackingMode>('cursor');
   const [visible, setVisible] = useState(true);
   const [clickThroughLocked, setClickThroughLocked] = useState(false);
@@ -136,6 +142,7 @@ export function PetApp() {
   const [audioActive, setAudioActive] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [contextRestoreTick, setContextRestoreTick] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -251,7 +258,12 @@ export function PetApp() {
   const startPetWebcam = useCallback(async () => {
     const video = videoRef.current;
     if (!video || trackerRef.current.isRunning() || webcamStartPromiseRef.current) return;
-    const start = trackerRef.current.start(video, t.cameraUnsupported);
+    const start = trackerRef.current.start(video, t.cameraUnsupported, (reason) => {
+      webcamStartPromiseRef.current = null;
+      setWebcamActive(false);
+      const error = reason === 'camera' ? t.cameraInterrupted : t.toastCameraFailed;
+      socketRef.current?.send({ type: 'pet:telemetry', telemetry: { ...IDLE_TELEMETRY, error } });
+    });
     webcamStartPromiseRef.current = start;
     try {
       await start;
@@ -264,18 +276,17 @@ export function PetApp() {
         telemetry: { ...IDLE_TELEMETRY, active: true },
       });
     } catch (err) {
-      const error = err instanceof Error ? err.message : t.toastCameraFailed;
-      setWebcamActive(false);
-      socketRef.current?.send({
-        type: 'pet:telemetry',
-        telemetry: { ...IDLE_TELEMETRY, error },
-      });
+      if (webcamStartPromiseRef.current === start) {
+        const error = err instanceof Error ? err.message : t.toastCameraFailed;
+        setWebcamActive(false);
+        socketRef.current?.send({ type: 'pet:telemetry', telemetry: { ...IDLE_TELEMETRY, error } });
+      }
     } finally {
       if (webcamStartPromiseRef.current === start) {
         webcamStartPromiseRef.current = null;
       }
     }
-  }, [t.cameraUnsupported, t.toastCameraFailed]);
+  }, [t.cameraInterrupted, t.cameraUnsupported, t.toastCameraFailed]);
 
   const stopPetAudio = useCallback(() => {
     audioStartPromiseRef.current = null;
@@ -302,68 +313,98 @@ export function PetApp() {
     }
   }, []);
 
-  const handleSelectCharacterLocal = useCallback((nextId: string) => {
-    setCharacterId(nextId);
-    socketRef.current?.send({ type: 'pet:character-changed', characterId: nextId });
+  const requestCharacter = useCallback((id: string, local = false) => {
+    const pending = characterRequestRef.current;
+    if (!local && (
+      pending.id === id ||
+      (pending.local && pending.id !== characterIdRef.current && id === characterIdRef.current)
+    )) return;
+    characterLoadRef.current?.abort();
+    const request = { id, local };
+    characterRequestRef.current = request;
+    setCharacterRequest(request);
   }, []);
 
-  // Initialize WebGL2 renderer once
-  useEffect(() => {
-    if (canvasRef.current && !rendererRef.current) {
-      rendererRef.current = new Live2DWebGLRenderer(canvasRef.current);
-    }
-    return () => {
+  const handleSelectCharacterLocal = useCallback((id: string) => requestCharacter(id, true), [requestCharacter]);
+
+  useEffect(
+    () => () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
       rendererRef.current?.dispose();
       rendererRef.current = null;
-      trackerRef.current.stop();
+      trackerRef.current.dispose();
       audioRef.current.stop();
-    };
-  }, []);
+    },
+    []
+  );
 
-  const activeRigUrl = useMemo(() => {
+  const requestedRigUrl = useMemo(() => {
     const activeChar =
-      characters.find((c) => c.id === characterId) ??
-      defaultCharacters.find((c) => c.id === characterId) ??
+      characters.find((c) => c.id === characterRequest.id) ??
+      defaultCharacters.find((c) => c.id === characterRequest.id) ??
       defaultCharacters[0];
     return activeChar?.rigUrl ?? '';
-  }, [characterId, characters, defaultCharacters]);
+  }, [characterRequest.id, characters, defaultCharacters]);
 
-  // Load / hot-swap character rig (strictly keyed on primitive activeRigUrl)
   useEffect(() => {
-    if (!activeRigUrl) return;
-    let cancelled = false;
+    if (!requestedRigUrl || characterRequestRef.current !== characterRequest) return;
+    const controller = new AbortController();
+    characterLoadRef.current = controller;
+    const { signal } = controller;
 
     async function loadRig() {
-      setLoading(true);
       try {
-        const pack = findCharacterPack(characterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
-        const res = await fetch(activeRigUrl);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const rawJson: unknown = await res.json();
-        const data = parseRigManifest(rawJson, pack.id);
-        if (cancelled) return;
-        physicsRef.current.reset();
-        if (rendererRef.current) {
-          await rendererRef.current.loadRig(data, pack.render);
-          if (!cancelled && Object.keys(partStatesRef.current).length > 0) {
-            rendererRef.current.updatePartState(partStatesRef.current);
-          }
+        const canvas = canvasRef.current;
+        if (!canvas) throw new Error('Stage canvas unavailable');
+        const renderer = (rendererRef.current ??= new Live2DWebGLRenderer(canvas, {
+          onContextRestored: () => setContextRestoreTick((tick) => tick + 1),
+        }));
+        const previous = committedRigRef.current;
+        setLoading(!renderer.hasRig());
+        if (previous && !renderer.hasRig()) {
+          const oldPack = getCharacterPack(previous.manifest.packId);
+          const restored = await renderer.loadRig(previous.manifest, oldPack.render, signal);
+          if (signal.aborted) return;
+          if (!restored) throw new Error('WebGL context unavailable');
+          renderer.updatePartState(partStatesRef.current);
+          setLoading(false);
         }
+        const { id, local } = characterRequest;
+        if (previous?.id === id && previous.url === requestedRigUrl) return;
+
+        const pack = findCharacterPack(id) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
+        const res = await fetch(requestedRigUrl, { signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = parseRigManifest(await res.json(), pack.id);
+        const loaded = await renderer.loadRig(data, pack.render, signal);
+        if (signal.aborted) return;
+        if (!loaded) throw new Error('WebGL context unavailable');
+
+        const synced = syncedPartsRef.current;
+        partStatesRef.current = synced?.id === id ? synced.parts : {};
+        renderer.updatePartState(partStatesRef.current);
+        physicsRef.current.reset();
+        committedRigRef.current = { id, url: requestedRigUrl, manifest: data };
+        setCharacterId(id);
+        if (local) socketRef.current?.send({ type: 'pet:character-changed', characterId: id });
       } catch {
-        // Keep transparent canvas on transient fetch error
+        if (!signal.aborted) {
+          showPetToast(t.loadFailed);
+          publishStatusRef.current();
+        }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     }
 
     void loadRig();
     return () => {
-      cancelled = true;
+      controller.abort();
+      if (characterLoadRef.current === controller) characterLoadRef.current = null;
     };
-  }, [activeRigUrl, characterId]);
+  }, [characterRequest, contextRestoreTick, requestedRigUrl, showPetToast, t.loadFailed]);
 
   // Apply synced state from Studio WebUI
   const applySyncState = useCallback(
@@ -372,7 +413,7 @@ export function PetApp() {
         setCharacters((prev) => (charactersEqual(prev, state.characters) ? prev : state.characters));
       }
       if (state.characterId) {
-        setCharacterId((prev) => (prev === state.characterId ? prev : state.characterId));
+        requestCharacter(state.characterId);
       }
       if (state.trackingMode) {
         trackingModeRef.current = state.trackingMode;
@@ -385,8 +426,12 @@ export function PetApp() {
         physicsConfigRef.current = state.physicsConfig;
       }
       if (state.partStates) {
-        partStatesRef.current = state.partStates;
-        rendererRef.current?.updatePartState(state.partStates);
+        const id = state.characterId || characterIdRef.current;
+        syncedPartsRef.current = { id, parts: state.partStates };
+        if (id === committedRigRef.current?.id) {
+          partStatesRef.current = state.partStates;
+          rendererRef.current?.updatePartState(state.partStates);
+        }
       }
       if (state.manualParams) {
         targetParamsRef.current = { ...createDefaultParams(), ...state.manualParams };
@@ -407,7 +452,7 @@ export function PetApp() {
         }
       }
     },
-    [startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam]
+    [requestCharacter, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam]
   );
 
   // Connect to local Vite bridge WebSocket (role=pet)
@@ -735,7 +780,7 @@ export function PetApp() {
           Object.assign(working, tracked);
         }
         telemetryAccum += dt;
-        if (telemetryAccum >= 0.066) {
+        if (tel.active && telemetryAccum >= 0.066) {
           telemetryAccum = 0;
           socketRef.current?.send({ type: 'pet:telemetry', telemetry: tel });
         }

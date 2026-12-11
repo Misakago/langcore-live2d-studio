@@ -50,7 +50,7 @@ export interface HoloCardFrameInput {
   params: ParamValues;
   pointerNormX: number;
   pointerNormY: number;
-  live2dCanvas: HTMLCanvasElement | null;
+  renderLive2d: (params: ParamValues) => HTMLCanvasElement | null;
 }
 
 interface HoloCardStageProps {
@@ -344,12 +344,16 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       const canvas = canvasRef.current;
       if (!canvas) return;
       let renderer: HoloCardWebGLRenderer;
-      try {
-        renderer = new HoloCardWebGLRenderer(canvas, cardAspectRef.current);
-        rendererRef.current = renderer;
+      const uploadCardTextures = () => {
         renderer.setBackgroundSource(activeBgRef.current);
         renderer.setUiSource(activeUiRef.current);
         renderer.setStructureSource(importedBundleRef.current?.structure ?? null);
+        renderDirtyRef.current = true;
+      };
+      try {
+        renderer = new HoloCardWebGLRenderer(canvas, cardAspectRef.current, uploadCardTextures);
+        rendererRef.current = renderer;
+        uploadCardTextures();
       } catch {
         return;
       }
@@ -360,6 +364,12 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         const cfg = settingsRef.current;
         const curSlab = slabRef.current;
         const bundle = importedBundleRef.current;
+        const useLive2d = cfg.subjectMode !== 'imported' || !bundle?.character;
+        const frozenSubject = useLive2d && cfg.freezeSubject && !characterLoadingRef.current
+          ? frozenCanvasRef.current
+          : null;
+        // Keep a live source current for card export, including when the card is flipped.
+        const live2dCanvas = useLive2d && !frozenSubject ? frame.renderLive2d(frame.params) : null;
         const nowMs = performance.now();
         lastTrackingModeRef.current = frame.mode;
 
@@ -460,58 +470,53 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         }
 
         if (frontVisible || clearCrystalSlab) {
-          const useLive2d = cfg.subjectMode !== 'imported' || !bundle?.character;
           const useParallaxBg =
             cfg.bgPreset === 'custom' &&
             bundle &&
             bundle.parallaxLayers.length >= 2;
 
           // Capture & auto-normalize a crisp, rock-solid frozen snapshot once the Live2D character finishes rendering
-          let activeSubjectCanvas: HTMLCanvasElement | null = frame.live2dCanvas;
-          let usingFrozen = false;
-          if (useLive2d && cfg.freezeSubject) {
-            if (frozenCanvasRef.current && !characterLoadingRef.current) {
-              activeSubjectCanvas = frozenCanvasRef.current;
-              usingFrozen = true;
-            } else if (
-              !characterLoadingRef.current &&
-              frame.live2dCanvas &&
-              frame.live2dCanvas.width > 0 &&
-              frame.live2dCanvas.height > 0
-            ) {
-              if (!frozenProbeCanvasRef.current) {
-                const probe = document.createElement('canvas');
-                probe.width = 16;
-                probe.height = 16;
-                frozenProbeCanvasRef.current = probe;
-              }
-              const pctx = frozenProbeCanvasRef.current.getContext('2d', { willReadFrequently: true });
-              if (pctx) {
-                pctx.clearRect(0, 0, 16, 16);
-                pctx.drawImage(frame.live2dCanvas, 0, 0, 16, 16);
-                const data = pctx.getImageData(0, 0, 16, 16).data;
-                let hasPixels = false;
-                for (let i = 3; i < data.length; i += 4) {
-                  if (data[i] > 24) {
-                    hasPixels = true;
-                    break;
-                  }
+          let activeSubjectCanvas = frozenSubject ?? live2dCanvas;
+          let usingFrozen = frozenSubject !== null;
+          if (
+            cfg.freezeSubject &&
+            !characterLoadingRef.current &&
+            live2dCanvas &&
+            live2dCanvas.width > 0 &&
+            live2dCanvas.height > 0
+          ) {
+            if (!frozenProbeCanvasRef.current) {
+              const probe = document.createElement('canvas');
+              probe.width = 16;
+              probe.height = 16;
+              frozenProbeCanvasRef.current = probe;
+            }
+            const pctx = frozenProbeCanvasRef.current.getContext('2d', { willReadFrequently: true });
+            if (pctx) {
+              pctx.clearRect(0, 0, 16, 16);
+              pctx.drawImage(live2dCanvas, 0, 0, 16, 16);
+              const data = pctx.getImageData(0, 0, 16, 16).data;
+              let hasPixels = false;
+              for (let i = 3; i < data.length; i += 4) {
+                if (data[i] > 24) {
+                  hasPixels = true;
+                  break;
                 }
-                if (hasPixels) {
-                  frozenReadyFramesRef.current += 1;
-                  if (frozenReadyFramesRef.current >= 4) {
-                    const normalized = normalizeSubjectToCardCanvas(
-                      frame.live2dCanvas,
-                      cardAspectRef.current,
-                      1000
-                    );
-                    if (normalized) {
-                      frozenCanvasRef.current = normalized;
-                      frozenShadowDrawnRef.current = false;
-                      renderDirtyRef.current = true;
-                      activeSubjectCanvas = normalized;
-                      usingFrozen = true;
-                    }
+              }
+              if (hasPixels) {
+                frozenReadyFramesRef.current += 1;
+                if (frozenReadyFramesRef.current >= 4) {
+                  const normalized = normalizeSubjectToCardCanvas(
+                    live2dCanvas,
+                    cardAspectRef.current,
+                    1000
+                  );
+                  if (normalized) {
+                    frozenCanvasRef.current = normalized;
+                    frozenShadowDrawnRef.current = false;
+                    renderDirtyRef.current = true;
+                    activeSubjectCanvas = normalized;
+                    usingFrozen = true;
                   }
                 }
               }
@@ -565,7 +570,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           const poseChanged =
             Math.abs(pose.x - lastDrawPoseRef.current.x) > 0.015 ||
             Math.abs(pose.y - lastDrawPoseRef.current.y) > 0.015;
-          if (!usingFrozen || renderDirtyRef.current || poseChanged) {
+          if ((useLive2d && !usingFrozen) || renderDirtyRef.current || poseChanged) {
             renderer.draw({
               rotXDeg: pose.x,
               rotYDeg: pose.y,

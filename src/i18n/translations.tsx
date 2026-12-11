@@ -134,6 +134,7 @@ export interface TranslationDict {
   cameraOff: string;
   cameraOffShort: string;
   startingCamera: string;
+  cameraInterrupted: string;
   startTracking: string;
   startFrontTracking: string;
   stopTracking: string;
@@ -420,6 +421,7 @@ const ZH_CN: TranslationDict = {
   cameraOff: '未开启摄像头',
   cameraOffShort: '未开启',
   startingCamera: '正在启动...',
+  cameraInterrupted: '摄像头已断开或停止传输，请重新开启面捕。',
   startTracking: '开启面捕',
   startFrontTracking: '开启前置面捕',
   stopTracking: '停止面捕',
@@ -754,6 +756,7 @@ const ZH_TW: TranslationDict = {
   cameraOff: '未開啟攝影機',
   cameraOffShort: '未開啟',
   startingCamera: '啟動中...',
+  cameraInterrupted: '攝影機已中斷或停止傳輸，請重新開啟面捕。',
   startTracking: '開啟面捕',
   startFrontTracking: '開啟前置面捕',
   stopTracking: '停止面捕',
@@ -1088,6 +1091,7 @@ const EN: TranslationDict = {
   cameraOff: 'Camera off',
   cameraOffShort: 'Off',
   startingCamera: 'Starting...',
+  cameraInterrupted: 'The camera stopped sending video. Start tracking again to reconnect.',
   startTracking: 'Start Tracking',
   startFrontTracking: 'Start Front Camera',
   stopTracking: 'Stop Tracking',
@@ -1422,6 +1426,7 @@ const JA: TranslationDict = {
   cameraOff: 'カメラ未起動',
   cameraOffShort: 'オフ',
   startingCamera: '起動中...',
+  cameraInterrupted: 'カメラ映像が途切れました。トラッキングを再開してください。',
   startTracking: 'トラッキング開始',
   startFrontTracking: 'フロントカメラ開始',
   stopTracking: 'トラッキング停止',
@@ -1756,6 +1761,7 @@ const KO: TranslationDict = {
   cameraOff: '카메라 꺼짐',
   cameraOffShort: '꺼짐',
   startingCamera: '시작 중...',
+  cameraInterrupted: '카메라 영상이 끊겼습니다. 트래킹을 다시 시작해 주세요.',
   startTracking: '트래킹 시작',
   startFrontTracking: '전면 카메라 시작',
   stopTracking: '트래킹 중지',

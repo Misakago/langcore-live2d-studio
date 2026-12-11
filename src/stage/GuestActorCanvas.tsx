@@ -48,19 +48,16 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
     useEffect(() => {
       const runtime = runtimeRef.current;
       if (!runtime) return;
-      let cancelled = false;
-      setShown(false);
-      runtime.load(getCharacterPack(characterId)).then(
-        () => {
-          if (!cancelled) setShown(true);
+      const controller = new AbortController();
+      runtime.load(getCharacterPack(characterId), controller.signal).then(
+        (loaded) => {
+          if (!controller.signal.aborted && loaded) setShown(true);
         },
         (err: unknown) => {
-          if (!cancelled) onErrorRef.current(err instanceof Error ? err.message : String(err));
+          if (!controller.signal.aborted) onErrorRef.current(err instanceof Error ? err.message : String(err));
         }
       );
-      return () => {
-        cancelled = true;
-      };
+      return () => controller.abort();
     }, [characterId, restoreTick]);
 
     return (

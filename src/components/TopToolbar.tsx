@@ -41,7 +41,7 @@ import { OptionMenu, type MusicChoice } from './OptionMenu';
 interface TopToolbarProps {
   activeCharacterId: CharacterId;
   onSelectCharacter: (id: CharacterId) => void;
-  characterLoading?: boolean;
+  pendingCharacterId?: CharacterId | null;
   showMeshWireframe: boolean;
   backgroundStyle: RenderOptions['backgroundStyle'];
   hasCustomBackground?: boolean;
@@ -137,7 +137,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
   ({
     activeCharacterId,
     onSelectCharacter,
-    characterLoading = false,
+    pendingCharacterId = null,
     showMeshWireframe,
     backgroundStyle,
     hasCustomBackground = false,
@@ -228,7 +228,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
           <CharacterSwitcher
             activeCharacterId={activeCharacterId}
             onSelectCharacter={onSelectCharacter}
-            loading={characterLoading}
+            pendingCharacterId={pendingCharacterId}
           />
         </div>
 
