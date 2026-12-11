@@ -15,11 +15,25 @@ export interface CharacterPackCopy {
   keywords: string;
 }
 
+export interface EyeGazeConfig {
+  irisX: number;
+  irisUpY: number;
+  irisDownY: number;
+  pupilX: number;
+  pupilUpY: number;
+  pupilDownY: number;
+  highlightMainX: number;
+  highlightMainY: number;
+  highlightSubX: number;
+  highlightSubY: number;
+}
+
 export interface CharacterRenderConfig {
   bangsShadow: {
     alpha: number;
     offsetY: number;
   };
+  eyeGaze?: EyeGazeConfig;
 }
 
 export interface CharacterAvatarConfig {
