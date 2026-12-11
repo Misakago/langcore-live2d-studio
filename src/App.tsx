@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Eye,
@@ -21,6 +21,7 @@ import {
   EXPRESSION_PRESETS,
   type CharacterId,
   type FaceTrackingConfig,
+  type HoloCardSettings,
   type IPhoneBridgeStatus,
   type ParamGroupId,
   type ParamId,
@@ -69,6 +70,13 @@ import {
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
+import type { HoloCardFrameInput } from './components/HoloCardStage';
+
+// Loaded on demand so the WebGL2 Holo Card showcase, procedural textures, and offline exporter
+// add zero bytes to the initial Studio bundle.
+const LazyHoloCardStage = lazy(() =>
+  import('./components/HoloCardStage').then((m) => ({ default: m.HoloCardStage }))
+);
 import type { MusicChoice } from './components/OptionMenu';
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
@@ -329,10 +337,13 @@ function parseInitialQuery() {
       panY: null as number | null,
       backgroundStyle: null as RenderOptions['backgroundStyle'] | null,
       cast: null as StageCast | null,
+      holoCard: false,
     };
   }
   const sp = new URLSearchParams(window.location.search);
   const obsMode = sp.get('obs') === '1' || sp.get('obs') === 'true';
+  const holoCard =
+    !obsMode && (sp.get('card') === '1' || sp.get('card') === 'true' || sp.get('holo') === '1');
   const matchedPack = findCharacterPack(sp.get('char') ?? undefined);
   const charId = matchedPack ? matchedPack.id : DEFAULT_CHARACTER_ID;
   const modeRaw = sp.get('mode');
@@ -361,6 +372,7 @@ function parseInitialQuery() {
     panY: Number.isFinite(py) ? clampPan(py, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     backgroundStyle,
     cast: decodeCast(sp.get('cast')),
+    holoCard,
   };
 }
 
@@ -478,6 +490,19 @@ export function App() {
   const [pipSupported] = useState<boolean>(() => isDocumentPipSupported());
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const [miniStageBusy, setMiniStageBusy] = useState(false);
+  const [holoCardOpen, setHoloCardOpen] = useState<boolean>(() => initialQueryRef.current.holoCard);
+  const [holoCardSettings, setHoloCardSettings] = useState<HoloCardSettings>(() => ({
+    displayMode: 'flat',
+    depth: 0,
+    thickness: 28,
+    contourGlow: 0.45,
+    foilPower: 1.0,
+    bgPreset: 'prism_cosmos',
+    frameStyle: 'none',
+    subjectMode: 'live2d',
+    freezeSubject: true,
+    immersive: false,
+  }));
 
   const stageRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -491,6 +516,9 @@ export function App() {
   miniStageOpenRef.current = miniStageOpen;
   const miniStageRenderRef = useRef<((params: ParamValues) => void) | null>(null);
   const miniStageCleanupRef = useRef<(() => void) | null>(null);
+  const holoCardOpenRef = useRef(holoCardOpen);
+  holoCardOpenRef.current = holoCardOpen;
+  const holoCardRenderRef = useRef<((input: HoloCardFrameInput) => void) | null>(null);
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
 
@@ -1374,6 +1402,27 @@ export function App() {
 
       if (miniStageOpenRef.current) {
         miniStageRenderRef.current?.(finalParams);
+      } else if (holoCardOpenRef.current) {
+        // Always fit 100% of the Live2D rig cleanly inside clip space across every viewport size
+        // (desktop, split-screen <1024px, tablet, and mobile) so tall hair/ears/ahoge are never clipped;
+        // HoloCardStage's alpha-bbox normalizer then frames the tight silhouette isotropically to 5:7.
+        const cardLiveOpts: RenderOptions = {
+          ...effectiveOpts,
+          backgroundStyle: 'transparent',
+          zoom: 0.94,
+          panX: 0,
+          panY: 0,
+        };
+        rendererRef.current?.render(finalParams, cardLiveOpts);
+        holoCardRenderRef.current?.({
+          dtSec: dt,
+          timeSec: now / 1000,
+          mode,
+          params: finalParams,
+          pointerNormX: cursorSmoothRef.current.x,
+          pointerNormY: cursorSmoothRef.current.y,
+          live2dCanvas: canvasRef.current,
+        });
       } else if (castActive) {
         rendererRef.current?.render(
           finalParams,
@@ -1998,6 +2047,7 @@ export function App() {
         });
         const res = await requestOpenPet(initialState);
         if (res.ok && res.status) {
+          setHoloCardOpen(false);
           setPetStatus(res.status);
           showToast(t.toastPetOpened);
         } else {
@@ -2081,6 +2131,7 @@ export function App() {
 
       win.addEventListener('pagehide', onPageHide);
       miniStageCleanupRef.current = closeAndNotify;
+      setHoloCardOpen(false);
       setPipWindow(win);
       showToast(t.toastMiniStageOpened);
     } catch {
@@ -2199,6 +2250,9 @@ export function App() {
       url.searchParams.set('bg', renderOptions.backgroundStyle);
     }
     if (stageCast.guests.length > 0) url.searchParams.set('cast', encodeCast(stageCast));
+    if (holoCardOpen) {
+      url.searchParams.set('card', '1');
+    }
     const shareUrl = url.toString();
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       void navigator.clipboard.writeText(shareUrl).then(
@@ -2209,6 +2263,7 @@ export function App() {
       showToast(shareUrl);
     }
   }, [
+    holoCardOpen,
     renderOptions.backgroundStyle,
     renderOptions.panX,
     renderOptions.panY,
@@ -2537,6 +2592,25 @@ export function App() {
   }, []);
   const handleToggleChrome = useCallback(() => {
     setChromeHidden((v) => !v);
+  }, []);
+  const handleToggleHoloCard = useCallback(() => {
+    setHoloCardOpen((v) => {
+      const next = !v;
+      if (next) {
+        setRegionFeedbackOpen(false);
+        setMobileSheet(null);
+      } else {
+        setHoloCardSettings((prev) => (prev.immersive ? { ...prev, immersive: false } : prev));
+      }
+      return next;
+    });
+  }, []);
+  const handleChangeHoloCardSettings = useCallback((patch: Partial<HoloCardSettings>) => {
+    setHoloCardSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+  const handleExitHoloCard = useCallback(() => {
+    setHoloCardOpen(false);
+    setHoloCardSettings((prev) => (prev.immersive ? { ...prev, immersive: false } : prev));
   }, []);
 
   const backgroundFileRef = useRef<HTMLInputElement>(null);
@@ -2975,7 +3049,7 @@ export function App() {
 
       {/* Desktop Chrome (>= 1024px) */}
       {!isObsMode && !isMobile && (
-        <div className={chromeHidden ? 'chrome-off' : 'contents'}>
+        <div className={chromeHidden || (holoCardOpen && holoCardSettings.immersive) ? 'chrome-off' : 'contents'}>
         <>
           <TopToolbar
             activeCharacterId={targetCharacterId}
@@ -2997,6 +3071,8 @@ export function App() {
             onToggleTheme={handleToggleTheme}
             onSnapshot={handleSnapshot}
             onCopyShareUrl={handleCopyShareUrl}
+            holoCardOpen={holoCardOpen}
+            onToggleHoloCard={handleToggleHoloCard}
             petBridgeAvailable={petStatus.available}
             petOpen={petStatus.open}
             petBusy={petBusy}
@@ -3009,68 +3085,72 @@ export function App() {
             onToggleChrome={handleToggleChrome}
           />
 
-          <TrackingDock
-            activeExpressionId={activeExpressionId}
-            onSelectExpression={handleSelectExpression}
-            activeVowelId={activeVowelId}
-            onSelectVowel={handleSelectVowel}
-            characterProps={activePack.props}
-            partStates={partStates}
-            onToggleProp={handleToggleProp}
-            onToggleAllProps={handleToggleAllProps}
-            trackingConfig={trackingConfig}
-            onChangeTrackingConfig={handleChangeTrackingConfig}
-            telemetry={telemetry}
-            webcamActive={webcamActive}
-            cameraStarting={cameraStarting}
-            onToggleCamera={handleToggleCamera}
-            onCalibrate={handleCalibrate}
-            onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
-            audioActive={petStatus.open ? petStatus.audioActive : audioActive}
-            videoRef={videoRef}
-            overlayCanvasRef={overlayCanvasRef}
-            trackingSource={trackingSource}
-            onChangeTrackingSource={handleChangeTrackingSource}
-            iphoneBridgeAvailable={iphoneBridgeAvailable}
-            iphoneStatus={iphoneStatus}
-            iphoneIpInput={iphoneIpInput}
-            onChangeIphoneIpInput={setIphoneIpInput}
-            iphonePortInput={iphonePortInput}
-            onChangeIphonePortInput={setIphonePortInput}
-            iphoneConnecting={iphoneConnecting}
-            onToggleIphoneConnect={() => void handleToggleIphoneConnect()}
-            onCopyObsUrl={handleCopyObsUrl}
-          />
+          {!holoCardOpen && (
+            <>
+              <TrackingDock
+                activeExpressionId={activeExpressionId}
+                onSelectExpression={handleSelectExpression}
+                activeVowelId={activeVowelId}
+                onSelectVowel={handleSelectVowel}
+                characterProps={activePack.props}
+                partStates={partStates}
+                onToggleProp={handleToggleProp}
+                onToggleAllProps={handleToggleAllProps}
+                trackingConfig={trackingConfig}
+                onChangeTrackingConfig={handleChangeTrackingConfig}
+                telemetry={telemetry}
+                webcamActive={webcamActive}
+                cameraStarting={cameraStarting}
+                onToggleCamera={handleToggleCamera}
+                onCalibrate={handleCalibrate}
+                onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
+                audioActive={petStatus.open ? petStatus.audioActive : audioActive}
+                videoRef={videoRef}
+                overlayCanvasRef={overlayCanvasRef}
+                trackingSource={trackingSource}
+                onChangeTrackingSource={handleChangeTrackingSource}
+                iphoneBridgeAvailable={iphoneBridgeAvailable}
+                iphoneStatus={iphoneStatus}
+                iphoneIpInput={iphoneIpInput}
+                onChangeIphoneIpInput={setIphoneIpInput}
+                iphonePortInput={iphonePortInput}
+                onChangeIphonePortInput={setIphonePortInput}
+                iphoneConnecting={iphoneConnecting}
+                onToggleIphoneConnect={() => void handleToggleIphoneConnect()}
+                onCopyObsUrl={handleCopyObsUrl}
+              />
 
-          <InspectorPanel
-            open={inspectorOpen}
-            onToggleOpen={handleToggleInspector}
-            tab={inspectorTab}
-            onChangeTab={setInspectorTab}
-            capabilities={capabilities}
-            params={uiParams}
-            onChangeParam={handleChangeParam}
-            onResetParamGroup={handleResetParamGroup}
-            manifest={manifest}
-            partStates={partStates}
-            onChangePartState={handleChangePartState}
-            onTogglePartGroup={handleTogglePartGroup}
-            onResetParts={handleResetParts}
-            physicsConfig={physicsConfig}
-            onChangePhysics={handleChangePhysics}
-            onResetPhysics={handleResetPhysics}
-            onExportRigJson={handleExportRigJson}
-            onExportCubism={handleExportCubism}
-            cubismExportBusy={cubismExportBusy}
-          />
+              <InspectorPanel
+                open={inspectorOpen}
+                onToggleOpen={handleToggleInspector}
+                tab={inspectorTab}
+                onChangeTab={setInspectorTab}
+                capabilities={capabilities}
+                params={uiParams}
+                onChangeParam={handleChangeParam}
+                onResetParamGroup={handleResetParamGroup}
+                manifest={manifest}
+                partStates={partStates}
+                onChangePartState={handleChangePartState}
+                onTogglePartGroup={handleTogglePartGroup}
+                onResetParts={handleResetParts}
+                physicsConfig={physicsConfig}
+                onChangePhysics={handleChangePhysics}
+                onResetPhysics={handleResetPhysics}
+                onExportRigJson={handleExportRigJson}
+                onExportCubism={handleExportCubism}
+                cubismExportBusy={cubismExportBusy}
+              />
 
-          <WorkshopShelf placement="desktop" />
+              <WorkshopShelf placement="desktop" />
+            </>
+          )}
         </>
         </div>
       )}
 
       {/* Mobile & Compact Tablet Chrome (< 1024px) */}
-      {!isObsMode && isMobile && (
+      {!isObsMode && isMobile && !holoCardOpen && (
         <div
           className={
             chromeHidden
@@ -3116,6 +3196,8 @@ export function App() {
           onToggleTheme={handleToggleTheme}
           onSnapshot={handleSnapshot}
           onCopyShareUrl={handleCopyShareUrl}
+          holoCardOpen={holoCardOpen}
+          onToggleHoloCard={handleToggleHoloCard}
           onlineLabel={onlineLabel}
           activeExpressionId={activeExpressionId}
           onSelectExpression={handleSelectExpression}
@@ -3169,20 +3251,44 @@ export function App() {
             key={guest.key}
             actor={guest}
             registry={guestRuntimesRef.current}
-            hidden={petStatus.open || miniStageOpen}
+            hidden={petStatus.open || miniStageOpen || holoCardOpen}
             onError={handleGuestLoadError}
           />
         ))}
         <canvas
           ref={canvasRef}
           className={`w-full h-full block relative z-10 stage-canvas-transition ${
-            petStatus.open || miniStageOpen ? 'opacity-0 pointer-events-none' : ''
+            petStatus.open || miniStageOpen || holoCardOpen ? 'opacity-0 pointer-events-none' : ''
           }`}
           style={{
-            opacity: petStatus.open || miniStageOpen ? 0 : isSwitchingCharacter ? 0.65 : 1,
+            opacity:
+              petStatus.open || miniStageOpen || holoCardOpen
+                ? 0
+                : isSwitchingCharacter
+                  ? 0.65
+                  : 1,
             transform: isSwitchingCharacter ? 'scale(0.985)' : 'scale(1)',
           }}
         />
+
+        {holoCardOpen && !isObsMode && !petStatus.open && !miniStageOpen && (
+          <Suspense fallback={null}>
+            <LazyHoloCardStage
+              characterName={activeCopy.name}
+              characterSubtitle={activeCopy.tagline}
+              characterId={targetCharacterId}
+              characterLoading={isSwitchingCharacter}
+              settings={holoCardSettings}
+              isMobile={isMobile}
+              chromeHidden={chromeHidden}
+              renderHookRef={holoCardRenderRef}
+              live2dCanvasRef={canvasRef}
+              onChangeSettings={handleChangeHoloCardSettings}
+              onExit={handleExitHoloCard}
+              onToast={showToast}
+            />
+          </Suspense>
+        )}
 
         {!petStatus.open && !isObsMode && miniStageOpen && (
           <div
@@ -3434,10 +3540,12 @@ export function App() {
         )}
 
         {/* Desktop Floating Bottom Stage HUD Pill */}
-        {!isObsMode && !isMobile && (
+        {!isObsMode && !isMobile && !holoCardOpen && (
           <div
             data-tour="hud"
-            className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 ${chromeHidden ? 'chrome-off' : ''}`}
+            className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 ${
+              chromeHidden ? 'chrome-off' : ''
+            }`}
           >
           <DesktopModeCapsule
             trackingMode={trackingMode}
@@ -3546,7 +3654,7 @@ export function App() {
         )}
       </main>
 
-      {!isObsMode && !chromeHidden && !petStatus.open && (
+      {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && (
         <StageCastPanel
           open={castPanelOpen}
           onClose={handleCloseCastPanel}
@@ -3613,6 +3721,8 @@ export function App() {
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onSnapshot={handleSnapshot}
+          holoCardOpen={holoCardOpen}
+          onToggleHoloCard={handleToggleHoloCard}
           onResetParams={handleResetParams}
           onResetView={handleResetView}
           onResetParts={handleResetParts}

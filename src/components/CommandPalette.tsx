@@ -4,6 +4,7 @@ import {
   Compass,
   CornerDownLeft,
   Download,
+  Gem,
   Grid3X3,
   EyeOff,
   HelpCircle,
@@ -84,6 +85,8 @@ interface CommandPaletteProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onSnapshot: () => void;
+  holoCardOpen?: boolean;
+  onToggleHoloCard?: () => void;
   onResetParams: () => void;
   onResetView: () => void;
   onResetParts: () => void;
@@ -167,6 +170,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     theme,
     onToggleTheme,
     onSnapshot,
+    holoCardOpen = false,
+    onToggleHoloCard,
     onResetParams,
     onResetView,
     onResetParts,
@@ -301,6 +306,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
 
       // 4. Actions (Theme, Wireframe, Background, Snapshot, Reset, Inspector, Undo/Redo, Export)
       items.push(
+        ...(onToggleHoloCard
+          ? [{
+              id: 'action-holo-card',
+              group: 'actions' as const,
+              title: `${t.holoCardMode}${holoCardOpen ? ' (ON)' : ''}`,
+              subtitle: t.holoCardModeTooltip,
+              keywords: 'holo card 2.5d 3d lenticular foil card 全息卡 立体卡 光栅卡 闪卡 破框 镭射',
+              active: holoCardOpen,
+              icon: <Gem className="w-4 h-4" />,
+              run: onToggleHoloCard,
+            }]
+          : []),
         {
           id: 'action-snapshot',
           group: 'actions',
@@ -569,6 +586,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onSelectCharacter,
       onSelectExpression,
       onSnapshot,
+      holoCardOpen,
+      onToggleHoloCard,
       onStartPrivacyTracking,
       onToggleAllProps,
       onToggleAudioLipSync,

@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   FlipHorizontal2,
+  Gem,
   Grid3X3,
   Hand,
   Music2,
@@ -116,6 +117,8 @@ interface MobileStudioChromeProps {
   onToggleTheme: () => void;
   onSnapshot: () => void;
   onCopyShareUrl: () => void;
+  holoCardOpen?: boolean;
+  onToggleHoloCard?: () => void;
   onlineLabel: string | null;
   // Expressions & vowels
   activeExpressionId: string;
@@ -212,6 +215,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onToggleTheme,
   onSnapshot,
   onCopyShareUrl,
+  holoCardOpen = false,
+  onToggleHoloCard,
   onlineLabel,
   activeExpressionId,
   onSelectExpression,
@@ -364,6 +369,26 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+        {onToggleHoloCard && (
+          <button
+            type="button"
+            onClick={onToggleHoloCard}
+            aria-pressed={holoCardOpen}
+            aria-label={t.holoCardModeTooltip}
+            title={t.holoCardModeTooltip}
+            className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
+            style={{
+              background: holoCardOpen
+                ? 'var(--md-sys-color-primary)'
+                : 'var(--md-sys-color-surface-container)',
+              color: holoCardOpen
+                ? 'var(--md-sys-color-on-primary)'
+                : 'var(--md-sys-color-on-surface)',
+            }}
+          >
+            <Gem className="w-4 h-4" />
+          </button>
+        )}
         {onToggleChrome && (
           <button
             type="button"
@@ -657,7 +682,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
         )}
       </div>
 
-      {!activeSheet && (
+      {!activeSheet && !holoCardOpen && (
         <WorkshopShelf placement="mobile" />
       )}
 

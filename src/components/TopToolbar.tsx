@@ -4,6 +4,7 @@ import {
   CircleHelp,
   Compass,
   EyeOff,
+  Gem,
   Grid3X3,
   Link2,
   Layers,
@@ -57,6 +58,8 @@ interface TopToolbarProps {
   onToggleTheme: () => void;
   onSnapshot: () => void;
   onCopyShareUrl: () => void;
+  holoCardOpen?: boolean;
+  onToggleHoloCard?: () => void;
   petBridgeAvailable?: boolean;
   petOpen?: boolean;
   petBusy?: boolean;
@@ -151,6 +154,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     onToggleTheme,
     onSnapshot,
     onCopyShareUrl,
+    holoCardOpen = false,
+    onToggleHoloCard,
     petBridgeAvailable = false,
     petOpen = false,
     petBusy = false,
@@ -303,6 +308,31 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             <Link2 className="w-3.5 h-3.5" />
             <span className="hidden min-[1440px]:inline">{t.shareLink}</span>
           </button>
+
+          {onToggleHoloCard && (
+            <button
+              type="button"
+              onClick={onToggleHoloCard}
+              aria-pressed={holoCardOpen}
+              className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer whitespace-nowrap"
+              style={{
+                background: holoCardOpen
+                  ? 'var(--md-sys-color-primary)'
+                  : 'var(--md-sys-color-surface-container)',
+                color: holoCardOpen
+                  ? 'var(--md-sys-color-on-primary)'
+                  : 'var(--md-sys-color-on-surface-variant)',
+                border: holoCardOpen
+                  ? '1px solid var(--md-sys-color-primary)'
+                  : '1px solid var(--md-sys-color-outline-variant)',
+                boxShadow: holoCardOpen ? 'var(--hig-shadow-sm)' : 'none',
+              }}
+              title={t.holoCardModeTooltip}
+            >
+              <Gem className="w-3.5 h-3.5" />
+              <span className="hidden min-[1440px]:inline">{t.holoCardMode}</span>
+            </button>
+          )}
 
           <button
             type="button"
