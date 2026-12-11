@@ -1,6 +1,6 @@
 # Contributing · 贡献指南
 
-English and 中文 below. PRs that skip an Issue are rejected by CI.
+English, 中文, and 한국어 below. PRs that skip an Issue are rejected by CI.
 
 先开 Issue，再用 `Fixes #编号` 开 PR。没有 Issue 的 PR 会被 GitHub Actions 关掉检查。
 
@@ -49,6 +49,46 @@ Do not commit webcam recordings of other people. Character art you add must matc
 ## 5. Newcomers
 
 Filter issues by [`good first issue`](https://github.com/Misakago/langcore-live2d-studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/Misakago/langcore-live2d-studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
+
+## 한국어
+
+이슈를 먼저 연 다음 `Fixes #번호`로 PR을 올리세요. Issue가 없는 PR은 GitHub Actions가 검사를 실패시킵니다.
+
+### 먼저 이야기하기
+
+| 하고 싶은 일 | 사용 |
+|---|---|
+| 버그 신고 | [Bug report](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=01-bug-report.yml) |
+| 기능 제안 | [Feature request](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=02-feature-request.yml) |
+| 문서 / Agent Skill 수정 | [Docs](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=03-docs.yml) |
+| 캐릭터 리메이크 추적 | [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) |
+| 실행 방법 질문 | [Discussions › Q&A](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/q-a) |
+| 완성된 리그 공유 | [Discussions › Show and tell](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/show-and-tell) |
+
+기존 이슈를 먼저 검색하세요.
+
+### PR 전에 Issue
+
+1. 이슈를 열고 메인테이너 라벨(`status: confirmed` 또는 짧은 “go ahead”)을 기다리세요.
+2. `main`에서 브랜치를 만드세요.
+3. PR 본문에 **그 이슈**를 가리키는 GitHub closing keyword를 **하나** 넣으세요. 예:
+
+   ```text
+   Fixes #42
+   ```
+
+   `Closes`와 `Resolves`도 됩니다. 다른 PR을 가리키는 링크(`#12`가 pull request일 때 `Fixes #12`)는 **인정되지 않습니다**.
+4. Dependabot만 예외입니다. 메인테이너를 포함한 다른 모든 사람은 해당됩니다.
+
+### 로컬 루프
+
+```bash
+npm install
+npm run dev
+npm run check:packs
+```
+
+웹캠으로 찍은 다른 사람의 영상은 커밋하지 마세요. 추가하는 캐릭터 아트는 [ASSETS_LICENSE.md](../docs/ASSETS_LICENSE.md) (CC BY-NC-ND 4.0)와 맞거나 `public/model/` 바깥에 두세요.
 
 ## 行为守则
 
