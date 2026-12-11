@@ -20,6 +20,7 @@ import {
   type MiniStageBackground,
 } from '../bridge/miniStagePip';
 import { useI18n } from '../i18n/translations';
+import { useStudioExtras } from './studioI18nExtras';
 
 export interface MiniStagePipViewProps {
   pipWindow: Window;
@@ -54,7 +55,8 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
   onRecall,
   onPointerLookAt,
 }) => {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const extras = useStudioExtras(locale);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
@@ -67,6 +69,8 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
   });
   const [rigLoading, setRigLoading] = useState<boolean>(true);
   const [renderError, setRenderError] = useState<string | null>(null);
+  const [rigAttempt, setRigAttempt] = useState(0);
+  const loadedManifestRef = useRef<RigManifest | null>(null);
 
   const viewRef = useRef<{ zoom: number; panX: number; panY: number; wireframe: boolean }>({
     zoom,
@@ -105,7 +109,9 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
 
     let renderer: Live2DWebGLRenderer;
     try {
-      renderer = new Live2DWebGLRenderer(canvas);
+      renderer = new Live2DWebGLRenderer(canvas, {
+        onContextRestored: () => setRigAttempt((attempt) => attempt + 1),
+      });
       rendererRef.current = renderer;
       setRenderError(null);
     } catch (err) {
@@ -131,39 +137,42 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     return () => {
       renderHookRef.current = null;
       rendererRef.current = null;
+      loadedManifestRef.current = null;
       renderer.dispose();
     };
   }, [pipWindow, renderHookRef]);
 
   // Load or hot-swap character rig whenever manifest changes
   useEffect(() => {
-    let cancelled = false;
     const renderer = rendererRef.current;
     if (!manifest || !renderer) return;
+    const controller = new AbortController();
+    const { signal } = controller;
 
-    setRigLoading(true);
+    setRenderError(null);
+    setRigLoading(!renderer.hasRig());
     void renderer
-      .loadRig(manifest, renderConfig)
-      .then(() => {
-        if (cancelled) return;
+      .loadRig(manifest, renderConfig, signal)
+      .then((loaded) => {
+        if (signal.aborted) return;
+        if (!loaded) throw new Error('WebGL context unavailable');
+        loadedManifestRef.current = manifest;
         renderer.updatePartState(partStatesRef.current);
         setRigLoading(false);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (signal.aborted) return;
         setRenderError(err instanceof Error ? err.message : String(err));
         setRigLoading(false);
       });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [manifest, renderConfig]);
+    return () => controller.abort();
+  }, [manifest, renderConfig, rigAttempt]);
 
   // Sync part visibility/opacity changes in real time
   useEffect(() => {
-    rendererRef.current?.updatePartState(partStates);
-  }, [partStates]);
+    if (loadedManifestRef.current === manifest) rendererRef.current?.updatePartState(partStates);
+  }, [manifest, partStates]);
 
   // Wheel zoom inside PiP window
   useEffect(() => {
@@ -278,8 +287,19 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             background: 'var(--md-sys-color-error-container)',
             color: 'var(--md-sys-color-on-error-container)',
           }}
+          onMouseDown={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
         >
-          {t.loadFailed}: {renderError}
+          <p role="alert">{t.loadFailed}: {renderError}</p>
+          {rendererRef.current && manifest && (
+            <button
+              type="button"
+              onClick={() => setRigAttempt((attempt) => attempt + 1)}
+              className="md3-interactive mt-2 rounded-full bg-[var(--md-sys-color-surface-container-lowest)] px-3 py-1 text-[11px] font-semibold cursor-pointer"
+            >
+              {extras.retry}
+            </button>
+          )}
         </div>
       )}
 

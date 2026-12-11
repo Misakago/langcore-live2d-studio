@@ -52,6 +52,7 @@ interface TrackingDockProps {
   telemetry: TrackingTelemetry;
   webcamActive?: boolean;
   cameraStarting: boolean;
+  onPrepareCamera: () => void;
   onToggleCamera: () => void;
   onCalibrate: () => void;
   onToggleAudioLipSync: () => void;
@@ -87,6 +88,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   telemetry,
   webcamActive,
   cameraStarting,
+  onPrepareCamera,
   onToggleCamera,
   onCalibrate,
   onToggleAudioLipSync,
@@ -633,6 +635,8 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
         {trackingSource === 'webcam' && (
           <button
             type="button"
+            onFocus={onPrepareCamera}
+            onPointerEnter={onPrepareCamera}
             onClick={onToggleCamera}
             disabled={cameraStarting}
             className="md3-interactive w-full h-8.5 rounded-full text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"

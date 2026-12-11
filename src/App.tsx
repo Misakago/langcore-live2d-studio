@@ -216,6 +216,11 @@ interface ToastState {
   canUndo?: boolean;
 }
 
+interface CharacterRequest {
+  id: CharacterId;
+  source: 'initial' | 'studio' | 'agent' | 'pet' | 'obs';
+}
+
 const UNINIT = Symbol('uninitialized');
 function useLazyRef<T>(factory: () => T): React.MutableRefObject<T> {
   const ref = useRef<T | typeof UNINIT>(UNINIT);
@@ -452,12 +457,16 @@ export function App() {
   const bgmRef = useRef<HTMLAudioElement | null>(null);
   musicChoiceRef.current = musicChoice;
 
-  // Session state machine: targetCharacterId is the requested pack; shownCharacterId tracks loaded rig
-  const [targetCharacterId, setTargetCharacterId] = useState<CharacterId>(
-    initialQueryRef.current.charId
-  );
-  const [shownCharacterId, setShownCharacterId] = useState<CharacterId | null>(null);
+  const [characterRequest, setCharacterRequest] = useState<CharacterRequest>({
+    id: initialQueryRef.current.charId,
+    source: 'initial',
+  });
+  const characterRequestRef = useRef(characterRequest);
+  const characterLoadRef = useRef<AbortController | null>(null);
+  const accessoryLoadRef = useRef<AbortController | null>(null);
+  const committedRigRef = useRef<RigManifest | null>(null);
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
+  const [restoredRigTick, setRestoredRigTick] = useState(0);
 
   const [isMobile, setIsMobile] = useState<boolean>(getIsMobileViewport);
   const safariBleed = useSafariBleed(isMobile && !isObsMode);
@@ -471,6 +480,8 @@ export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const shownCharacterId = manifest?.packId ?? null;
+  const activeCharacterId = shownCharacterId ?? characterRequest.id;
 
   const [trackingMode, setTrackingMode] = useState<TrackingMode>(initialQueryRef.current.mode);
   const [trackingSource, setTrackingSource] = useState<TrackingSource>(() => {
@@ -594,8 +605,6 @@ export function App() {
   wornAccessoriesRef.current = wornAccessories;
   /** The rig exactly as authored; `manifest` is this plus the user's worn accessories. */
   const baseManifestRef = useRef<RigManifest | null>(null);
-  const manifestRef = useRef(manifest);
-  manifestRef.current = manifest;
   const accessoryCopyRef = useRef(ACCESSORY_COPY[locale]);
   accessoryCopyRef.current = ACCESSORY_COPY[locale];
   const wornBlobUrlsRef = useRef<Set<string>>(new Set());
@@ -703,8 +712,6 @@ export function App() {
   mobileSheetRef.current = mobileSheet;
   const trackingModeRef = useRef(trackingMode);
   trackingModeRef.current = trackingMode;
-  const targetCharacterIdRef = useRef(targetCharacterId);
-  targetCharacterIdRef.current = targetCharacterId;
   const trackingSourceRef = useRef(trackingSource);
   trackingSourceRef.current = trackingSource;
   const telemetryActiveRef = useRef(telemetry.active);
@@ -732,7 +739,7 @@ export function App() {
   const activeVowelRef = useRef(activeVowelId);
   activeVowelRef.current = activeVowelId;
 
-  const activePack = useMemo(() => getCharacterPack(targetCharacterId), [targetCharacterId]);
+  const activePack = useMemo(() => getCharacterPack(activeCharacterId), [activeCharacterId]);
   const activeCopy = useMemo(() => resolvePackCopy(activePack, locale), [activePack, locale]);
   const capabilities = manifest?.capabilities ?? EMPTY_CAPABILITIES;
   const outfitAccessoryIds = useMemo(
@@ -740,7 +747,8 @@ export function App() {
     [activePack.props, manifest]
   );
   const isInitialLoading = shownCharacterId === null && loadError === null;
-  const isSwitchingCharacter = shownCharacterId !== null && targetCharacterId !== shownCharacterId;
+  const pendingCharacterId =
+    !loadError && shownCharacterId !== characterRequest.id ? characterRequest.id : null;
   const effectiveTrackingSource = resolveEffectiveTrackingSource({
     trackingSource,
     isMobile,
@@ -762,6 +770,16 @@ export function App() {
     }, opts?.canUndo ? 4200 : 2400);
   }, []);
 
+  const requestCharacter = useCallback((id: CharacterId, source: CharacterRequest['source'], retry = false) => {
+    if (!retry && characterRequestRef.current.id === id) return;
+    characterLoadRef.current?.abort();
+    accessoryLoadRef.current?.abort();
+    const request = { id, source };
+    characterRequestRef.current = request;
+    setLoadError(null);
+    setCharacterRequest(request);
+  }, []);
+
   const pushSharedControl = useCallback(
     (patch: Partial<SharedStudioControl>) => {
       if (isObsMode) return;
@@ -770,6 +788,11 @@ export function App() {
     [iphoneTrackerRef, isObsMode]
   );
 
+  const announceCharacterRef = useRef<(id: CharacterId) => void>(() => {});
+  announceCharacterRef.current = (id) => {
+    const { name } = resolvePackCopy(getCharacterPack(id), locale);
+    showToast(`${t.characterSwitched} ${name}`);
+  };
   const applyTrackingConfigPatch = useCallback(
     (patch: Partial<FaceTrackingConfig>) => {
       const next = mergeTrackingConfig(trackingConfigRef.current, patch);
@@ -856,7 +879,7 @@ export function App() {
 
   const buildPetSyncState = useCallback(
     (overrides?: Partial<PetSyncState>): PetSyncState => ({
-      characterId: targetCharacterId,
+      characterId: activeCharacterId,
       characters: CHARACTER_PACKS.map((c) => ({
         id: c.id,
         name: resolvePackCopy(c, locale).name,
@@ -876,7 +899,7 @@ export function App() {
       manualParamsRef,
       partStates,
       physicsConfig,
-      targetCharacterId,
+      activeCharacterId,
       trackingConfig,
       trackingMode,
     ]
@@ -891,10 +914,7 @@ export function App() {
       setPetStatus(status);
       if (status.open) {
         const matched = findCharacterPack(status.characterId);
-        if (matched && matched.id !== targetCharacterIdRef.current) {
-          suppressNextCharSyncRef.current = true;
-          setTargetCharacterId(matched.id);
-        }
+        if (matched) requestCharacter(matched.id, 'pet');
         if (status.webcamActive) {
           setTrackingMode('webcam');
         }
@@ -920,10 +940,7 @@ export function App() {
           }
         } else if (msg.type === 'pet:character-changed') {
           const matched = findCharacterPack(msg.characterId);
-          if (matched && matched.id !== targetCharacterIdRef.current) {
-            suppressNextCharSyncRef.current = true;
-            setTargetCharacterId(matched.id);
-          }
+          if (matched) requestCharacter(matched.id, 'pet');
         } else if (msg.type === 'pet:telemetry') {
           if (petOpenRef.current) {
             setTelemetry(msg.telemetry);
@@ -942,12 +959,13 @@ export function App() {
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [isObsMode, restorePrivacyMode]);
+  }, [isObsMode, requestCharacter, restorePrivacyMode]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
     prevPetOpenForSyncRef.current = petStatus.open;
     if (!petStatus.open || !wasOpen || !petSocketRef.current) return;
+    if (characterRequest.source === 'pet' && characterRequest.id !== activeCharacterId) return;
     if (suppressNextCharSyncRef.current) {
       suppressNextCharSyncRef.current = false;
       return;
@@ -962,7 +980,8 @@ export function App() {
     partStates,
     petStatus.open,
     physicsConfig,
-    targetCharacterId,
+    activeCharacterId,
+    characterRequest,
     trackingConfig,
     trackingMode,
   ]);
@@ -1066,47 +1085,57 @@ export function App() {
     if (root) root.style.background = 'transparent';
   }, [isObsMode]);
 
-  // Initialize persistent WebGL2 renderer once (with context-loss recovery)
-  useEffect(() => {
-    if (canvasRef.current && !rendererRef.current) {
-      try {
-        rendererRef.current = new Live2DWebGLRenderer(canvasRef.current, {
-          onContextRestored: () => {
-            setContextRestoreTick((n) => n + 1);
-          },
-        });
-      } catch (err) {
-        setLoadError(err instanceof Error ? err.message : String(err));
-      }
-    }
-    return () => {
+  useEffect(
+    () => () => {
       window.clearTimeout(toastTimerRef.current);
       rendererRef.current?.dispose();
       rendererRef.current = null;
       cameraStartRef.current = null;
-      trackerRef.current.stop();
+      trackerRef.current.dispose();
       gyroTrackerRef.current.stop();
       audioRef.current.stop();
       speechEngine.stop();
-    };
-  }, [audioRef, gyroTrackerRef, trackerRef]);
+    },
+    [audioRef, gyroTrackerRef, trackerRef]
+  );
 
-  // Load or hot-swap active Live2D character rig
+  // Commit the requested character only after all of its assets are ready on the GPU.
   useEffect(() => {
-    let cancelled = false;
-    const pack = getCharacterPack(targetCharacterId);
+    if (characterRequestRef.current !== characterRequest) return;
+    const controller = new AbortController();
+    characterLoadRef.current = controller;
+    const { signal } = controller;
+    const pack = getCharacterPack(characterRequest.id);
 
     async function loadCharacter() {
       setLoadError(null);
       try {
-        const res = await fetch(pack.rigUrl);
+        const canvas = canvasRef.current;
+        if (!canvas) throw new Error('Stage canvas unavailable');
+        const renderer = (rendererRef.current ??= new Live2DWebGLRenderer(canvas, {
+          onContextRestored: () => setContextRestoreTick((n) => n + 1),
+        }));
+
+        const previous = committedRigRef.current;
+        if (previous && !renderer.hasRig()) {
+          const restored = await renderer.loadRig(previous, getCharacterPack(previous.packId).render, signal);
+          if (signal.aborted) return;
+          if (!restored) throw new Error('WebGL context unavailable');
+          renderer.updatePartState(partStatesRef.current);
+          const base = baseManifestRef.current;
+          if (base) applyAccessoryGeometry(renderer, base, wornAccessoriesRef.current);
+          setRestoredRigTick(contextRestoreTick);
+        }
+        if (previous?.packId === pack.id) return;
+
+        const res = await fetch(pack.rigUrl, { signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const rawJson: unknown = await res.json();
         const baseData = parseRigManifest(rawJson, pack.id);
         // A deleted / hidden community accessory must never take the whole character down with it.
         const wantedAccessories = wornAccessoriesRef.current;
         const wearable = await filterLoadableAccessories(wantedAccessories);
-        if (cancelled) return;
+        if (signal.aborted) return;
         if (wearable.length !== wantedAccessories.length) {
           const kept = new Set(wearable.map((w) => w.key));
           const dropped = new Set(wantedAccessories.filter((w) => !kept.has(w.key)).map((w) => w.key));
@@ -1114,47 +1143,52 @@ export function App() {
           showToast(accessoryCopyRef.current.expired);
         }
         const data = augmentRigManifest(baseData, wearable);
+        const loaded = await renderer.loadRig(data, pack.render, signal);
+        if (signal.aborted) return;
+        if (!loaded) throw new Error('WebGL context unavailable');
 
         const initialParts: Record<string, { visible: boolean; opacity: number }> = {};
         for (const p of data.parts) {
           initialParts[p.id] = { visible: p.visible, opacity: p.opacity };
         }
-        if (isObsMode && syncedControlRef.current?.partVisibility) {
-          for (const [partId, visible] of Object.entries(syncedControlRef.current.partVisibility)) {
+        const control = syncedControlRef.current;
+        if (isObsMode && control?.partVisibility && (!control.characterId || control.characterId === pack.id)) {
+          for (const [partId, visible] of Object.entries(control.partVisibility)) {
             if (initialParts[partId]) {
               initialParts[partId] = { ...initialParts[partId], visible };
             }
           }
         }
 
-        if (rendererRef.current) {
-          await rendererRef.current.loadRig(data, pack.render);
-          if (cancelled) return;
-          rendererRef.current.updatePartState(initialParts);
-          applyAccessoryGeometry(rendererRef.current, baseData, wearable);
-        }
-
-        if (!cancelled) {
-          baseManifestRef.current = baseData;
-          setManifest(data);
-          setPartStates(initialParts);
-          physicsRef.current.reset();
-          undoStackRef.current = [];
-          redoStackRef.current = [];
-          syncHistoryMeta();
-          setShownCharacterId(pack.id);
+        renderer.updatePartState(initialParts);
+        applyAccessoryGeometry(renderer, baseData, wornAccessoriesRef.current);
+        baseManifestRef.current = baseData;
+        committedRigRef.current = data;
+        partStatesRef.current = initialParts;
+        if (characterRequest.source === 'pet') suppressNextCharSyncRef.current = true;
+        setManifest(data);
+        setPartStates(initialParts);
+        physicsRef.current.reset();
+        undoStackRef.current = [];
+        redoStackRef.current = [];
+        syncHistoryMeta();
+        if (characterRequest.source === 'studio' || characterRequest.source === 'agent') {
+          pushSharedControl({ characterId: pack.id });
+          if (characterRequest.source === 'studio') announceCharacterRef.current(pack.id);
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!signal.aborted) {
           setLoadError(err instanceof Error ? err.message : String(err));
         }
       }
     }
     void loadCharacter();
     return () => {
-      cancelled = true;
+      controller.abort();
+      if (characterLoadRef.current === controller) characterLoadRef.current = null;
     };
-  }, [contextRestoreTick, isObsMode, physicsRef, showToast, syncHistoryMeta, targetCharacterId]);
+  }, [characterRequest, contextRestoreTick, isObsMode, physicsRef, pushSharedControl, showToast, syncHistoryMeta]);
+
 
   // Wear / take off user accessories on the loaded rig. Only a change of pictures rebuilds parts;
   // moving or resizing is applied in place by the effect below.
@@ -1162,12 +1196,17 @@ export function App() {
   useEffect(() => {
     const base = baseManifestRef.current;
     const renderer = rendererRef.current;
-    if (!base || !renderer || shownCharacterId !== base.packId || targetCharacterId !== base.packId) return;
-    let cancelled = false;
+    if (
+      !base || !renderer?.hasRig() || shownCharacterId !== base.packId ||
+      characterRequest.id !== base.packId || characterRequestRef.current !== characterRequest
+    ) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    accessoryLoadRef.current = controller;
     const wanted = wornAccessoriesRef.current;
     void (async () => {
       const wearable = await filterLoadableAccessories(wanted);
-      if (cancelled) return;
+      if (signal.aborted) return;
       if (wearable.length !== wanted.length) {
         const kept = new Set(wearable.map((w) => w.key));
         const dropped = new Set(wanted.filter((w) => !kept.has(w.key)).map((w) => w.key));
@@ -1176,18 +1215,11 @@ export function App() {
         return;
       }
       const next = augmentRigManifest(base, wearable);
-      if (manifestRef.current?.contentHash === next.contentHash) return;
+      if (committedRigRef.current?.contentHash === next.contentHash) return;
       try {
-        await renderer.loadRig(next, getCharacterPack(base.packId).render);
+        const loaded = await renderer.loadRig(next, getCharacterPack(base.packId).render, signal);
+        if (!loaded || signal.aborted) return;
       } catch {
-        return;
-      }
-      if (
-        cancelled ||
-        rendererRef.current !== renderer ||
-        baseManifestRef.current !== base ||
-        targetCharacterIdRef.current !== base.packId
-      ) {
         return;
       }
       const states: Record<string, { visible: boolean; opacity: number }> = {};
@@ -1196,13 +1228,16 @@ export function App() {
       }
       renderer.updatePartState(states);
       applyAccessoryGeometry(renderer, base, wornAccessoriesRef.current);
+      committedRigRef.current = next;
+      partStatesRef.current = states;
       setManifest(next);
       setPartStates(states);
     })();
     return () => {
-      cancelled = true;
+      controller.abort();
+      if (accessoryLoadRef.current === controller) accessoryLoadRef.current = null;
     };
-  }, [rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
+  }, [characterRequest, restoredRigTick, shownCharacterId, showToast, wornStructureKey]);
 
   useEffect(() => {
     const base = baseManifestRef.current;
@@ -1362,13 +1397,31 @@ export function App() {
     };
   }, []);
 
+  const lastLandmarkOverlay = useRef<{
+    canvas: HTMLCanvasElement;
+    width: number;
+    height: number;
+    landmarks: Array<{ x: number; y: number; z: number }>;
+    privacyMode: boolean;
+  } | null>(null);
   const drawLandmarksOverlay = useCallback(
     (landmarks: Array<{ x: number; y: number; z: number }>, privacyMode: boolean) => {
       const cv = overlayCanvasRef.current;
       if (!cv) return;
+      const { width, height } = cv;
+      const previous = lastLandmarkOverlay.current;
+      if (
+        previous?.canvas === cv &&
+        previous.width === width &&
+        previous.height === height &&
+        previous.privacyMode === privacyMode &&
+        (previous.landmarks === landmarks || (!previous.landmarks.length && !landmarks.length))
+      ) return;
+
       const ctx = cv.getContext('2d');
       if (!ctx) return;
-      ctx.clearRect(0, 0, cv.width, cv.height);
+      lastLandmarkOverlay.current = { canvas: cv, width, height, landmarks, privacyMode };
+      ctx.clearRect(0, 0, width, height);
       if (!landmarks.length) return;
 
       const drawContour = (indices: number[], color: string, lineWidth: number, closed = false) => {
@@ -1377,8 +1430,8 @@ export function App() {
         for (const idx of indices) {
           const lm = landmarks[idx];
           if (!lm) continue;
-          const x = lm.x * cv.width;
-          const y = lm.y * cv.height;
+          const x = lm.x * width;
+          const y = lm.y * height;
           if (!started) {
             ctx.moveTo(x, y);
             started = true;
@@ -1415,7 +1468,7 @@ export function App() {
       for (let i = 0; i < landmarks.length; i += step) {
         const lm = landmarks[i];
         ctx.beginPath();
-        ctx.arc(lm.x * cv.width, lm.y * cv.height, privacyMode ? 1.1 : 1.2, 0, Math.PI * 2);
+        ctx.arc(lm.x * width, lm.y * height, privacyMode ? 1.1 : 1.2, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.fillStyle = '#6EF24C';
@@ -1424,7 +1477,7 @@ export function App() {
         const lm = landmarks[idx];
         if (!lm) continue;
         ctx.beginPath();
-        ctx.arc(lm.x * cv.width, lm.y * cv.height, privacyMode ? 2.4 : 2.1, 0, Math.PI * 2);
+        ctx.arc(lm.x * width, lm.y * height, privacyMode ? 2.4 : 2.1, 0, Math.PI * 2);
         ctx.fill();
       }
     },
@@ -1439,6 +1492,20 @@ export function App() {
     let uiSyncAccum = 0;
     let lastDetectedState = false;
     let hadLiveTelemetry = false;
+
+    // Frame the entire rig for the card's silhouette normalizer.
+    const cardView: RenderOptions = {
+      ...renderOptionsRef.current,
+      backgroundStyle: 'transparent',
+      zoom: 0.94,
+      panX: 0,
+      panY: 0,
+    };
+    const renderCardSubject = (params: ParamValues) => {
+      cardView.showMeshWireframe = renderOptionsRef.current.showMeshWireframe;
+      rendererRef.current?.render(params, cardView);
+      return canvasRef.current;
+    };
 
     const frame = (now: number) => {
       rafId = activeWin.requestAnimationFrame(frame);
@@ -1549,7 +1616,7 @@ export function App() {
           trackingConfigRef.current,
           miniStageOpenRef.current ? { petEyeCompensation: true } : undefined
         );
-        latestTelemetry = tel;
+        latestTelemetry = tel.active ? tel : null;
         if (tracked && tel.faceDetected) {
           allowAutoBlink = false;
           Object.assign(working, tracked);
@@ -1648,17 +1715,6 @@ export function App() {
       if (miniStageOpenRef.current) {
         miniStageRenderRef.current?.(finalParams);
       } else if (holoCardOpenRef.current) {
-        // Always fit 100% of the Live2D rig cleanly inside clip space across every viewport size
-        // (desktop, split-screen <1024px, tablet, and mobile) so tall hair/ears/ahoge are never clipped;
-        // HoloCardStage's alpha-bbox normalizer then frames the tight silhouette isotropically to 5:7.
-        const cardLiveOpts: RenderOptions = {
-          ...effectiveOpts,
-          backgroundStyle: 'transparent',
-          zoom: 0.94,
-          panX: 0,
-          panY: 0,
-        };
-        rendererRef.current?.render(finalParams, cardLiveOpts);
         holoCardRenderRef.current?.({
           dtSec: dt,
           timeSec: now / 1000,
@@ -1666,7 +1722,7 @@ export function App() {
           params: finalParams,
           pointerNormX: cursorSmoothRef.current.x,
           pointerNormY: cursorSmoothRef.current.y,
-          live2dCanvas: canvasRef.current,
+          renderLive2d: renderCardSubject,
         });
       } else if (castActive) {
         rendererRef.current?.render(
@@ -1743,6 +1799,17 @@ export function App() {
     showToast(t.toastCameraFailed);
   }, [showToast, t.toastCameraFailed]);
 
+  const prepareWebcam = useCallback(() => {
+    if (!shownCharacterId || petOpenRef.current || !navigator.mediaDevices?.getUserMedia) return;
+    void trackerRef.current.prepare().catch(() => {
+      // The explicit start action can retry and report errors.
+    });
+  }, [shownCharacterId, trackerRef]);
+
+  useEffect(() => {
+    if (mobileSheet === 'tracking' && effectiveTrackingSource === 'webcam') prepareWebcam();
+  }, [effectiveTrackingSource, mobileSheet, prepareWebcam]);
+
   useEffect(() => {
     const video = miniStageOpen ? (pipVideoRef.current ?? videoRef.current) : videoRef.current;
     const tracker = trackerRef.current;
@@ -1763,7 +1830,14 @@ export function App() {
       : videoRef.current;
     if (!video || cameraStartRef.current) return;
     const tracker = trackerRef.current;
-    const start = tracker.start(video, t.cameraUnsupported);
+    const start = tracker.start(video, t.cameraUnsupported, (reason) => {
+      cameraStartRef.current = null;
+      setWebcamRunning(false);
+      setCameraStarting(false);
+      const error = reason === 'camera' ? t.cameraInterrupted : t.toastCameraFailed;
+      setTelemetry({ ...IDLE_TELEMETRY, error });
+      showToast(error);
+    });
     cameraStartRef.current = start;
     setCameraStarting(true);
     setTelemetry((prev) => ({ ...prev, error: undefined }));
@@ -1787,7 +1861,7 @@ export function App() {
         setCameraStarting(false);
       }
     }
-  }, [isObsMode, showCameraError, showToast, t.cameraUnsupported, t.toastTrackingOn, trackerRef]);
+  }, [isObsMode, showCameraError, showToast, t.cameraInterrupted, t.cameraUnsupported, t.toastCameraFailed, t.toastTrackingOn, trackerRef]);
 
   const stopWebcam = useCallback((nextMode: TrackingMode = 'cursor') => {
     clearCamera();
@@ -1822,15 +1896,14 @@ export function App() {
   }, [restorePrivacyMode, startWebcam, stopWebcam, trackerRef]);
 
   const handleSelectCharacter = useCallback(
-    (id: CharacterId) => {
-      if (id === targetCharacterId) return;
-      setTargetCharacterId(id);
-      pushSharedControl({ characterId: id });
-      const nextCopy = resolvePackCopy(getCharacterPack(id), locale);
-      showToast(`${t.characterSwitched} ${nextCopy.name}`);
-    },
-    [locale, pushSharedControl, showToast, t.characterSwitched, targetCharacterId]
+    (id: CharacterId) => requestCharacter(id, 'studio', loadError !== null),
+    [loadError, requestCharacter]
   );
+
+  const retryCharacter = useCallback(() => {
+    const { id, source } = characterRequestRef.current;
+    requestCharacter(id, source, true);
+  }, [requestCharacter]);
 
   const handleChangeRenderOptions = useCallback((patch: Partial<RenderOptions>) => {
     setRenderOptions((prev) => ({ ...prev, ...patch }));
@@ -2501,7 +2574,7 @@ export function App() {
         partVis[id] = ps.visible;
       }
       pushSharedControl({
-        characterId: targetCharacterId,
+        characterId: activeCharacterId,
         expressionId: activeExpressionRef.current,
         partVisibility: partVis,
         trackingConfig: trackingConfigRef.current,
@@ -2538,14 +2611,14 @@ export function App() {
     t.toastIphoneInvalidIp,
     t.toastIphoneNeedIp,
     t.toastIphoneRequested,
-    targetCharacterId,
+    activeCharacterId,
   ]);
 
   const handleCopyShareUrl = useCallback(() => {
     const url = new URL(window.location.href);
     url.search = '';
     url.hash = '';
-    url.searchParams.set('char', targetCharacterId);
+    url.searchParams.set('char', activeCharacterId);
     url.searchParams.set('mode', trackingMode);
     url.searchParams.set('zoom', renderOptions.zoom.toFixed(2));
     url.searchParams.set('panX', renderOptions.panX.toFixed(2));
@@ -2576,13 +2649,13 @@ export function App() {
     showToast,
     stageCast,
     t.toastShareCopied,
-    targetCharacterId,
+    activeCharacterId,
     trackingMode,
   ]);
 
   const handleCopyObsUrl = useCallback(() => {
     const basePath = `${window.location.origin}${window.location.pathname}`;
-    const obsUrl = `${basePath}?obs=1&char=${encodeURIComponent(targetCharacterId)}&zoom=1.25&panY=-0.18`;
+    const obsUrl = `${basePath}?obs=1&char=${encodeURIComponent(activeCharacterId)}&zoom=1.25&panY=-0.18`;
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       void navigator.clipboard.writeText(obsUrl).then(
         () => showToast(t.toastObsUrlCopied),
@@ -2591,7 +2664,7 @@ export function App() {
     } else {
       showToast(obsUrl);
     }
-  }, [showToast, t.toastObsUrlCopied, targetCharacterId]);
+  }, [activeCharacterId, showToast, t.toastObsUrlCopied]);
 
   // Probe & subscribe to the local Vite iPhone UDP -> SSE bridge (gracefully skipped on static hosts)
   const shouldProbeBridge = isObsMode || effectiveTrackingSource === 'iphone' || isLocalBridgeHost();
@@ -2652,7 +2725,7 @@ export function App() {
           if (!isObsMode) return;
           const syncedPack = findCharacterPack(ctrl.characterId);
           if (syncedPack) {
-            setTargetCharacterId(syncedPack.id);
+            requestCharacter(syncedPack.id, 'obs');
           }
           if (ctrl.expressionId) {
             setActiveExpressionId(ctrl.expressionId);
@@ -2662,7 +2735,10 @@ export function App() {
               targetExprRef.current = { ...preset.params };
             }
           }
-          if (ctrl.partVisibility && typeof ctrl.partVisibility === 'object') {
+          if (
+            ctrl.partVisibility &&
+            (!ctrl.characterId || ctrl.characterId === committedRigRef.current?.packId)
+          ) {
             const visPatch = ctrl.partVisibility;
             setPartStates((prev) => {
               const next = { ...prev };
@@ -2703,7 +2779,7 @@ export function App() {
       cancelled = true;
       tracker.unsubscribe();
     };
-  }, [iphoneTrackerRef, isObsMode, pushSharedControl, shouldProbeBridge, trackerRef]);
+  }, [iphoneTrackerRef, isObsMode, pushSharedControl, requestCharacter, shouldProbeBridge, trackerRef]);
 
   const activePackRef = useRef(activePack);
   activePackRef.current = activePack;
@@ -2756,8 +2832,7 @@ export function App() {
       onCharacter: (charId) => {
         const matched = findCharacterPack(charId);
         if (!matched) return;
-        setTargetCharacterId(matched.id);
-        pushSharedControl({ characterId: matched.id });
+        requestCharacter(matched.id, 'agent');
       },
     });
 
@@ -2769,7 +2844,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [manualParamsRef, pushSharedControl]);
+  }, [manualParamsRef, pushSharedControl, requestCharacter]);
 
   useEffect(() => {
     agentDriverRef.current?.notifyCapabilitiesChanged();
@@ -3309,7 +3384,7 @@ export function App() {
         setShortcutsOpen(true);
       } else if (lower === 'm' && CHARACTER_PACKS.length > 1) {
         e.preventDefault();
-        handleSelectCharacter(getNextCharacterId(targetCharacterId));
+        handleSelectCharacter(getNextCharacterId(characterRequestRef.current.id));
       } else if (lower === 'w') {
         e.preventDefault();
         setRenderOptions((p) => ({ ...p, showMeshWireframe: !p.showMeshWireframe }));
@@ -3356,7 +3431,6 @@ export function App() {
     outfitAccessoryIds.length,
     privacyConfirmOpen,
     shortcutsOpen,
-    targetCharacterId,
   ]);
 
   return (
@@ -3384,9 +3458,9 @@ export function App() {
         <div className={chromeHidden || (holoCardOpen && holoCardSettings.immersive) ? 'chrome-off' : 'contents'}>
         <>
           <TopToolbar
-            activeCharacterId={targetCharacterId}
+            activeCharacterId={activeCharacterId}
             onSelectCharacter={handleSelectCharacter}
-            characterLoading={isSwitchingCharacter}
+            pendingCharacterId={pendingCharacterId}
             showMeshWireframe={renderOptions.showMeshWireframe}
             backgroundStyle={renderOptions.backgroundStyle}
             hasCustomBackground={Boolean(renderOptions.backgroundImageUrl)}
@@ -3438,6 +3512,7 @@ export function App() {
                 telemetry={telemetry}
                 webcamActive={webcamActive}
                 cameraStarting={cameraStarting}
+                onPrepareCamera={prepareWebcam}
                 onToggleCamera={handleToggleCamera}
                 onCalibrate={handleCalibrate}
                 onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
@@ -3507,9 +3582,9 @@ export function App() {
           }
         >
         <MobileStudioChrome
-          activeCharacterId={targetCharacterId}
+          activeCharacterId={activeCharacterId}
           onSelectCharacter={handleSelectCharacter}
-          characterLoading={isSwitchingCharacter}
+          pendingCharacterId={pendingCharacterId}
           capabilities={capabilities}
           characterProps={activePack.props}
           onToggleProp={handleToggleProp}
@@ -3601,15 +3676,6 @@ export function App() {
           className={`w-full h-full block relative z-10 stage-canvas-transition ${
             petStatus.open || miniStageOpen || holoCardOpen ? 'opacity-0 pointer-events-none' : ''
           }`}
-          style={{
-            opacity:
-              petStatus.open || miniStageOpen || holoCardOpen
-                ? 0
-                : isSwitchingCharacter
-                  ? 0.65
-                  : 1,
-            transform: isSwitchingCharacter ? 'scale(0.985)' : 'scale(1)',
-          }}
         />
 
         {holoCardOpen && !isObsMode && !petStatus.open && !miniStageOpen && (
@@ -3617,8 +3683,8 @@ export function App() {
             <LazyHoloCardStage
               characterName={activeCopy.name}
               characterSubtitle={activeCopy.tagline}
-              characterId={targetCharacterId}
-              characterLoading={isSwitchingCharacter}
+              characterId={activeCharacterId}
+              characterLoading={shownCharacterId === null}
               settings={holoCardSettings}
               isMobile={isMobile}
               chromeHidden={chromeHidden}
@@ -3860,7 +3926,7 @@ export function App() {
         )}
 
         {isInitialLoading && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 pointer-events-none">
+          <div role="status" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 pointer-events-none">
             <div className="w-10 h-10 rounded-full border-[3px] border-[var(--md-sys-color-primary)] border-t-transparent animate-spin" />
             <p className="text-[13px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
               {t.loadingModel}
@@ -3870,13 +3936,27 @@ export function App() {
 
         {loadError && (
           <div
-            className="absolute z-20 px-4 py-3 rounded-[16px] text-[13px] font-medium"
+            className={`absolute left-1/2 -translate-x-1/2 z-20 flex w-max max-w-[calc(100%-24px)] items-center gap-3 rounded-[16px] px-4 py-3 text-[13px] font-medium ${
+              shownCharacterId ? 'top-[calc(max(72px,env(safe-area-inset-top))+4px)]' : ''
+            }`}
+            onMouseDown={(event) => event.stopPropagation()}
+            onTouchStart={(event) => event.stopPropagation()}
             style={{
               background: 'var(--md-sys-color-error-container)',
               color: 'var(--md-sys-color-on-error-container)',
             }}
           >
-            {t.loadFailed}: {loadError}
+            <div role="alert" className="min-w-0">
+              <p>{t.loadFailed} · {resolvePackCopy(getCharacterPack(characterRequest.id), locale).name}</p>
+              <p className="truncate text-[11px]" title={loadError}>{loadError}</p>
+            </div>
+            <button
+              type="button"
+              onClick={retryCharacter}
+              className="md3-interactive shrink-0 rounded-full bg-[var(--md-sys-color-surface-container-lowest)] px-3 py-1.5 text-[12px] font-semibold cursor-pointer"
+            >
+              {extras.retry}
+            </button>
           </div>
         )}
 
@@ -4000,7 +4080,7 @@ export function App() {
           open={castPanelOpen}
           onClose={handleCloseCastPanel}
           cast={stageCast}
-          mainCharacterId={targetCharacterId}
+          mainCharacterId={activeCharacterId}
           onChangeCast={handleChangeCast}
           isMobile={isMobile}
         />
@@ -4050,7 +4130,7 @@ export function App() {
         <CommandPalette
           open={commandPaletteOpen}
           onClose={handleCloseCommandPalette}
-          activeCharacterId={targetCharacterId}
+          activeCharacterId={activeCharacterId}
           onSelectCharacter={handleSelectCharacter}
           activeExpressionId={activeExpressionId}
           onSelectExpression={handleSelectExpression}

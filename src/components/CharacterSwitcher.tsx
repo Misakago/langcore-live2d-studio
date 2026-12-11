@@ -12,11 +12,11 @@ interface CharacterSwitcherProps {
   activeCharacterId: CharacterId;
   onSelectCharacter: (id: CharacterId) => void;
   compact?: boolean;
-  loading?: boolean;
+  pendingCharacterId?: CharacterId | null;
 }
 
 export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
-  ({ activeCharacterId, onSelectCharacter, compact = false, loading = false }) => {
+  ({ activeCharacterId, onSelectCharacter, compact = false, pendingCharacterId = null }) => {
     const { locale, t } = useI18n();
     const slot = SLOT_COPY[locale];
     const [promptOpen, setPromptOpen] = useState(false);
@@ -42,6 +42,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
       >
         {CHARACTER_PACKS.map((pack) => {
           const active = pack.id === activeCharacterId;
+          const pending = pack.id === pendingCharacterId;
           const copy = resolvePackCopy(pack, locale);
 
           return (
@@ -50,9 +51,8 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
               type="button"
               role="radio"
               aria-checked={active}
-              onClick={() => {
-                if (!active) onSelectCharacter(pack.id);
-              }}
+              aria-busy={pending || undefined}
+              onClick={() => onSelectCharacter(pack.id)}
               title={copy.tagline}
               className={`md3-interactive relative flex items-center rounded-full font-medium cursor-pointer whitespace-nowrap shrink-0 ${chip}`}
               style={{
@@ -64,7 +64,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
               }}
             >
               <span className="font-semibold">{copy.name}</span>
-              {active && loading && (
+              {pending && (
                 <span
                   className="w-2.5 h-2.5 rounded-full border-[1.5px] border-t-transparent animate-spin shrink-0"
                   style={{ borderColor: `${pack.accent} transparent ${pack.accent} ${pack.accent}` }}

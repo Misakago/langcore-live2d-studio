@@ -97,7 +97,7 @@ type PartFilter = 'all' | 'face' | 'hair' | 'body' | 'accessory';
 interface MobileStudioChromeProps {
   activeCharacterId: CharacterId;
   onSelectCharacter: (id: CharacterId) => void;
-  characterLoading?: boolean;
+  pendingCharacterId?: CharacterId | null;
   capabilities: RigCapabilities;
   characterProps: readonly CharacterPropSpec[];
   onToggleProp: (propId: string) => void;
@@ -199,7 +199,7 @@ const DOCK_TABS: Array<{ id: Exclude<MobileSheetId, null>; label: string; icon: 
 export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(({
   activeCharacterId,
   onSelectCharacter,
-  characterLoading = false,
+  pendingCharacterId = null,
   capabilities,
   characterProps,
   onToggleProp,
@@ -376,7 +376,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             activeCharacterId={activeCharacterId}
             onSelectCharacter={onSelectCharacter}
             compact
-            loading={characterLoading}
+            pendingCharacterId={pendingCharacterId}
           />
         </div>
 

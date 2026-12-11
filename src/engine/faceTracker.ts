@@ -1,6 +1,7 @@
-import type { FaceLandmarker } from '@mediapipe/tasks-vision';
+import type { FaceLandmarker, FaceLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { FaceTrackingConfig, ParamId, ParamValues, TrackingTelemetry } from '../types/live2d';
 import { OneEuroFilter } from './bezierWarp';
+import { FaceLandmarkerWorker } from './faceLandmarkerWorker';
 import { computeEyeAndGazeParams } from './petFaceCompensation';
 
 interface CalibrationOffsets {
@@ -14,8 +15,32 @@ interface CalibrationOffsets {
   blinkR?: number;
 }
 
-const WASM_LOCAL = './mediapipe/wasm';
-const MODEL_LOCAL = './mediapipe/face_landmarker.task';
+const FRAME_INTERVAL_MS = 1000 / 30;
+const VIDEO_CALLBACK_GRACE_MS = 200;
+const VIDEO_STALL_MS = 2500;
+const INFERENCE_STALL_MS = 3000;
+const FACE_LOSS_GRACE_MS = 120;
+
+type TrackingSample = { params: Partial<ParamValues> | null; telemetry: TrackingTelemetry };
+type CameraInterruption = 'camera' | 'inference';
+
+function idleSample(active: boolean, fps = 0): TrackingSample {
+  return {
+    params: null,
+    telemetry: {
+      active,
+      fps,
+      faceDetected: false,
+      confidence: 0,
+      headYaw: 0,
+      headPitch: 0,
+      headRoll: 0,
+      jawOpen: 0,
+      eyeBlinkL: 0,
+      eyeBlinkR: 0,
+    },
+  };
+}
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -55,12 +80,27 @@ function matrixToEulerDeg(m: Float32Array | number[]): { yaw: number; pitch: num
  */
 export class WebcamFaceTracker {
   private landmarker: FaceLandmarker | null = null;
+  private worker: FaceLandmarkerWorker | null = null;
+  private workerUnavailable = false;
+  private inFlight: { job: Promise<FaceLandmarkerResult>; time: number } | null = null;
+  private latestResult: { result: FaceLandmarkerResult; time: number } | null = null;
+  private preparing: Promise<void> | null = null;
   private video: HTMLVideoElement | null = null;
   private stream: MediaStream | null = null;
+  private track: MediaStreamTrack | null = null;
+  private onInterrupted: ((reason: CameraInterruption) => void) | null = null;
   private running = false;
   private sessionSeq = 0;
+  private frameCallback: number | null = null;
+  private pendingFrame = false;
+  private lastVideoCallbackAt = 0;
   private lastVideoTime = -1;
-  private lastStepMs = performance.now();
+  private lastFrameAt = 0;
+  private lastSubmissionMs = 0;
+  private lastStepMs = 0;
+  private attemptedReattach = false;
+  private lastFaceAt = -Infinity;
+  private lastSample = idleSample(false);
   private frameCounter = 0;
   private fpsTimestamp = performance.now();
   private currentFps = 0;
@@ -80,20 +120,57 @@ export class WebcamFaceTracker {
   private smoothed: Partial<ParamValues> = {};
   private latestLandmarks: Array<{ x: number; y: number; z: number }> = [];
 
+  public prepare(): Promise<void> {
+    if (this.preparing) return this.preparing;
+    if (this.landmarker || this.worker) return Promise.resolve();
+    const pending = Promise.resolve().then(async () => {
+      if (this.preparing !== pending) return;
+      const assetBase = new URL('./mediapipe/', document.baseURI).href;
+      if (
+        !this.workerUnavailable &&
+        typeof Worker === 'function' &&
+        typeof OffscreenCanvas === 'function' &&
+        typeof VideoFrame === 'function'
+      ) {
+        try {
+          this.worker = new FaceLandmarkerWorker(assetBase);
+          await this.worker.ready;
+          return;
+        } catch {
+          if (this.preparing !== pending) return;
+          this.worker?.close();
+          this.worker = null;
+          this.workerUnavailable = true;
+        }
+      }
+      const { createFaceLandmarker } = await import('./faceLandmarker');
+      if (this.preparing !== pending) return;
+      const landmarker = await createFaceLandmarker(assetBase);
+      if (this.preparing === pending) this.landmarker = landmarker;
+      else landmarker.close();
+    }).finally(() => {
+      if (this.preparing === pending) this.preparing = null;
+    });
+    this.preparing = pending;
+    return pending;
+  }
+
   public async start(
     videoEl: HTMLVideoElement,
-    unsupportedMessage = 'Camera access is unavailable.'
+    unsupportedMessage = 'Camera access is unavailable.',
+    onInterrupted?: (reason: CameraInterruption) => void
   ): Promise<void> {
     this.stop();
     const session = this.sessionSeq;
     this.video = videoEl;
+    this.onInterrupted = onInterrupted ?? null;
 
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error(unsupportedMessage);
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const camera = navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 640 },
           height: { ideal: 480 },
@@ -102,49 +179,27 @@ export class WebcamFaceTracker {
         },
         audio: false,
       });
-      if (session !== this.sessionSeq) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-
-      this.stream = stream;
-      await this.attachVideo(this.video);
-      if (session !== this.sessionSeq) return;
-
-      if (!this.landmarker) {
-        const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision');
-        if (session !== this.sessionSeq) return;
-        const fileset = await FilesetResolver.forVisionTasks(WASM_LOCAL);
-        if (session !== this.sessionSeq) return;
-
-        const createLandmarker = (delegate: 'GPU' | 'CPU') =>
-          FaceLandmarker.createFromOptions(fileset, {
-            baseOptions: { modelAssetPath: MODEL_LOCAL, delegate },
-            outputFaceBlendshapes: true,
-            outputFacialTransformationMatrixes: true,
-            runningMode: 'VIDEO',
-            numFaces: 1,
-          });
-
-        let landmarker: FaceLandmarker;
-        try {
-          landmarker = await createLandmarker('GPU');
-        } catch {
-          if (session !== this.sessionSeq) return;
-          landmarker = await createLandmarker('CPU');
-        }
+      const attachCamera = camera.then(async (stream) => {
         if (session !== this.sessionSeq) {
-          landmarker.close();
+          stream.getTracks().forEach((track) => track.stop());
           return;
         }
-        this.landmarker = landmarker;
-      }
+        this.stream = stream;
+        this.track = stream.getVideoTracks()[0] ?? null;
+        if (this.track?.readyState !== 'live') throw new Error(unsupportedMessage);
+        this.track.addEventListener('ended', this.handleTrackEnded);
+        await this.attachVideo(this.video ?? videoEl);
+      });
+
+      await Promise.all([attachCamera, this.prepare()]);
+      if (session !== this.sessionSeq) return;
 
       this.running = true;
-      this.lastStepMs = performance.now();
-      this.fpsTimestamp = this.lastStepMs;
+      this.lastFrameAt = performance.now();
+      this.fpsTimestamp = this.lastFrameAt;
       this.frameCounter = 0;
       this.currentFps = 0;
+      this.lastSample = idleSample(true);
     } catch (err) {
       if (session !== this.sessionSeq) return;
       this.stop();
@@ -154,14 +209,18 @@ export class WebcamFaceTracker {
 
   public async attachVideo(videoEl: HTMLVideoElement): Promise<void> {
     if (this.video !== videoEl) {
-      if (this.video) this.video.srcObject = null;
+      this.detachVideo();
       this.video = videoEl;
     }
 
     const stream = this.stream;
     if (!stream || videoEl.srcObject === stream) return;
-    this.lastVideoTime = -1;
+    this.lastVideoTime = videoEl.currentTime;
+    this.lastVideoCallbackAt = this.lastFrameAt = performance.now();
+    this.pendingFrame = !this.attemptedReattach;
     videoEl.srcObject = stream;
+    videoEl.ownerDocument.addEventListener('visibilitychange', this.resumeVideo);
+    this.queueVideoFrame(videoEl);
     try {
       await videoEl.play();
     } catch (err) {
@@ -170,19 +229,86 @@ export class WebcamFaceTracker {
     }
   }
 
+  private queueVideoFrame(video: HTMLVideoElement): void {
+    if (typeof video.requestVideoFrameCallback !== 'function') return;
+    const session = this.sessionSeq;
+    this.frameCallback = video.requestVideoFrameCallback(() => {
+      if (session !== this.sessionSeq || video !== this.video) return;
+      this.pendingFrame = true;
+      this.lastVideoCallbackAt = performance.now();
+      this.queueVideoFrame(video);
+    });
+  }
+
+  private readonly resumeVideo = (): void => {
+    const video = this.video;
+    if (!video || video.ownerDocument.hidden) return;
+    this.lastFrameAt = performance.now();
+    if (this.inFlight) this.inFlight.time = this.lastFrameAt;
+    if (!video.paused || !this.stream) return;
+    const session = this.sessionSeq;
+    void video.play().catch(() => {
+      if (session === this.sessionSeq && video === this.video) this.interrupt('camera');
+    });
+  };
+
+  private readonly handleTrackEnded = (): void => {
+    this.interrupt('camera');
+  };
+
+  private interrupt(reason: CameraInterruption): void {
+    const notify = this.onInterrupted;
+    this.stop();
+    if (reason === 'inference') {
+      if (this.worker) this.workerUnavailable = true;
+      this.worker?.close();
+      this.worker = null;
+      this.inFlight = null;
+      this.landmarker?.close();
+      this.landmarker = null;
+    }
+    notify?.(reason);
+  }
+
+  private detachVideo(): void {
+    if (!this.video) return;
+    if (this.frameCallback !== null) this.video.cancelVideoFrameCallback?.(this.frameCallback);
+    this.frameCallback = null;
+    this.video.ownerDocument.removeEventListener('visibilitychange', this.resumeVideo);
+    this.video.srcObject = null;
+    this.video = null;
+  }
+
   public stop(): void {
     this.sessionSeq++;
     this.running = false;
+    this.onInterrupted = null;
+    this.lastSubmissionMs = 0;
+    this.lastStepMs = 0;
+    this.latestResult = null;
+    this.attemptedReattach = false;
+    this.lastFaceAt = -Infinity;
+    this.lastSample = idleSample(false);
     this.latestLandmarks = [];
     this.filters.clear();
+    this.smoothed = {};
+    this.track?.removeEventListener('ended', this.handleTrackEnded);
+    this.track = null;
+    this.detachVideo();
     if (this.stream) {
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;
     }
-    if (this.video) {
-      this.video.srcObject = null;
-      this.video = null;
-    }
+  }
+
+  public dispose(): void {
+    this.stop();
+    this.preparing = null;
+    this.worker?.close();
+    this.worker = null;
+    this.inFlight = null;
+    this.landmarker?.close();
+    this.landmarker = null;
   }
 
   public calibrateNeutral(): void {
@@ -200,47 +326,94 @@ export class WebcamFaceTracker {
   public step(
     config: FaceTrackingConfig,
     options?: { petEyeCompensation?: boolean }
-  ): { params: Partial<ParamValues> | null; telemetry: TrackingTelemetry } {
-    if (!this.running || !this.video || !this.landmarker || this.video.readyState < 2) {
-      return {
-        params: null,
-        telemetry: {
-          active: this.running,
-          fps: this.currentFps,
-          faceDetected: false,
-          confidence: 0,
-          headYaw: 0,
-          headPitch: 0,
-          headRoll: 0,
-          jawOpen: 0,
-          eyeBlinkL: 0,
-          eyeBlinkR: 0,
-        },
-      };
-    }
-
+  ): TrackingSample {
+    const video = this.video;
+    if (!this.running || !video) return this.lastSample;
     const now = performance.now();
-    if (this.video.currentTime === this.lastVideoTime) {
-      return {
-        params: Object.keys(this.smoothed).length ? this.smoothed : null,
-        telemetry: {
-          active: true,
-          fps: this.currentFps,
-          faceDetected: this.latestLandmarks.length > 0,
-          confidence: this.latestLandmarks.length > 0 ? 0.96 : 0,
-          headYaw: this.smoothed.ParamAngleX ?? 0,
-          headPitch: this.smoothed.ParamAngleY ?? 0,
-          headRoll: this.smoothed.ParamAngleZ ?? 0,
-          jawOpen: this.smoothed.ParamMouthOpenY ?? 0,
-          eyeBlinkL: 1 - (this.smoothed.ParamEyeLOpen ?? 1),
-          eyeBlinkR: 1 - (this.smoothed.ParamEyeROpen ?? 1),
-        },
-      };
+    const videoTime = video.currentTime;
+    // Hidden video elements and older browsers may never deliver a frame callback.
+    const useClock = this.frameCallback === null || now - this.lastVideoCallbackAt > VIDEO_CALLBACK_GRACE_MS;
+    const hasFrame =
+      video.readyState >= 2 &&
+      !video.paused &&
+      !this.track?.muted &&
+      (this.pendingFrame || (useClock && videoTime !== this.lastVideoTime));
+
+    if (this.track?.readyState !== 'live') {
+      this.interrupt('camera');
+      return this.lastSample;
+    }
+    if (this.inFlight && !video.ownerDocument.hidden && now - this.inFlight.time > INFERENCE_STALL_MS) {
+      this.interrupt('inference');
+      return this.lastSample;
     }
 
+    if (!hasFrame && !video.ownerDocument.hidden && now - this.lastFrameAt > VIDEO_STALL_MS) {
+      if (this.attemptedReattach) {
+        this.interrupt('camera');
+      } else {
+        this.attemptedReattach = true;
+        const session = this.sessionSeq;
+        this.detachVideo();
+        void this.attachVideo(video).catch(() => {
+          if (session === this.sessionSeq && video === this.video) this.interrupt('camera');
+        });
+      }
+      return this.lastSample;
+    }
+
+    const completed = this.latestResult;
+    if (completed) {
+      this.latestResult = null;
+      this.applyResult(completed.result, completed.time, config, options);
+    }
+    if (!hasFrame) return this.lastSample;
+
+    this.lastFrameAt = now;
+    this.lastVideoTime = videoTime;
+    this.pendingFrame = false;
+    this.attemptedReattach = false;
+    // Drop frames that arrive during inference. The next job uses the current frame.
+    if (this.inFlight || (useClock && now - this.lastSubmissionMs < FRAME_INTERVAL_MS - 2)) {
+      return this.lastSample;
+    }
+    this.lastSubmissionMs = now;
+    if (this.worker) {
+      this.submitFrame(video, now, this.worker);
+    } else if (this.landmarker) {
+      let result: FaceLandmarkerResult;
+      try {
+        result = this.landmarker.detectForVideo(video, now);
+      } catch {
+        this.interrupt('inference');
+        return this.lastSample;
+      }
+      this.applyResult(result, now, config, options);
+    }
+    return this.lastSample;
+  }
+
+  private submitFrame(video: HTMLVideoElement, time: number, worker: FaceLandmarkerWorker): void {
+    const session = this.sessionSeq;
+    const job = worker.detect(video, time);
+    this.inFlight = { job, time };
+    void job.then((result) => {
+      if (session === this.sessionSeq) this.latestResult = { result, time };
+    }, () => {
+      if (session === this.sessionSeq) this.interrupt('inference');
+    }).finally(() => {
+      if (this.inFlight?.job === job) this.inFlight = null;
+    });
+  }
+
+  private applyResult(
+    result: FaceLandmarkerResult,
+    now: number,
+    config: FaceTrackingConfig,
+    options?: { petEyeCompensation?: boolean }
+  ): void {
     const dt = Math.min(Math.max((now - this.lastStepMs) / 1000, 0.004), 0.1);
     this.lastStepMs = now;
-    this.lastVideoTime = this.video.currentTime;
     this.frameCounter++;
     if (now - this.fpsTimestamp >= 1000) {
       this.currentFps = Math.round((this.frameCounter * 1000) / (now - this.fpsTimestamp));
@@ -248,28 +421,18 @@ export class WebcamFaceTracker {
       this.fpsTimestamp = now;
     }
 
-    const result = this.landmarker.detectForVideo(this.video, now);
-    const hasFace = result.faceLandmarks && result.faceLandmarks.length > 0;
+    const hasFace = result.faceLandmarks?.length > 0;
 
     if (!hasFace) {
+      if (now - this.lastFaceAt < FACE_LOSS_GRACE_MS) return;
       this.latestLandmarks = [];
-      return {
-        params: null,
-        telemetry: {
-          active: true,
-          fps: this.currentFps,
-          faceDetected: false,
-          confidence: 0,
-          headYaw: 0,
-          headPitch: 0,
-          headRoll: 0,
-          jawOpen: 0,
-          eyeBlinkL: 0,
-          eyeBlinkR: 0,
-        },
-      };
+      if (this.lastSample.telemetry.faceDetected || this.lastSample.telemetry.fps !== this.currentFps) {
+        this.lastSample = idleSample(true, this.currentFps);
+      }
+      return;
     }
 
+    this.lastFaceAt = now;
     this.latestLandmarks = result.faceLandmarks[0];
 
     const bs: Record<string, number> = {};
@@ -429,7 +592,7 @@ export class WebcamFaceTracker {
       this.smoothed[key] = f.filter(val, dt);
     }
 
-    return {
+    this.lastSample = {
       params: this.smoothed,
       telemetry: {
         active: true,
