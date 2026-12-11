@@ -10,6 +10,12 @@ import {
 import type { RigBustConfig, EyeGazeConfig } from '../characters/types';
 import { resolveCanvasPixelCoords } from '../types/petBridge';
 import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
+import {
+  computeClosedEyeOpacity,
+  computeStarryEyeOpacity,
+  isClosedEyePartId,
+  isStarryEyePartId,
+} from './eyeLayerOpacity';
 
 const enum PartRole {
   BODY_INNER = 0,
@@ -411,7 +417,7 @@ function classifyPartRole(meta: Live2DPartMeta): {
   // 1. Eyes (exact + prefix sub-parts including eye_L/R_iris_glow)
   if (id.startsWith('eye_L_') || id.startsWith('eye_R_')) {
     sideSign = id.startsWith('eye_L_') ? 1 : -1;
-    if (id.startsWith('eye_L_closed') || id.startsWith('eye_R_closed')) {
+    if (isClosedEyePartId(id)) {
       return { role: PartRole.EYE_CLOSED, sideSign, isExactId: id === 'eye_L_closed' || id === 'eye_R_closed' };
     }
     if (id.startsWith('eye_L_sclera') || id.startsWith('eye_R_sclera')) {
@@ -440,7 +446,7 @@ function classifyPartRole(meta: Live2DPartMeta): {
     if (id.startsWith('eye_L_highlight_sub') || id.startsWith('eye_R_highlight_sub')) {
       return { role: PartRole.EYE_HIGHLIGHT_SUB, sideSign, isExactId: id === 'eye_L_highlight_sub' || id === 'eye_R_highlight_sub' };
     }
-    if (id.startsWith('eye_L_starry') || id.startsWith('eye_R_starry')) {
+    if (isStarryEyePartId(id)) {
       return { role: PartRole.EYE_STARRY, sideSign, isExactId: id === 'eye_L_starry' || id === 'eye_R_starry' };
     }
     if (id.startsWith('eye_L_lashes_upper') || id.startsWith('eye_R_lashes_upper')) {
@@ -1696,8 +1702,7 @@ export class Live2DWebGLRenderer {
     const eyeClosedF = isLeftPart ? this.fClosedFactorL : this.fClosedFactorR;
 
     if (role === PartRole.EYE_CLOSED) {
-      const closedBase = part.meta.opacity > 0.001 ? part.meta.opacity : 1.0;
-      opacity = closedBase * Math.min(1, eyeClosedF);
+      opacity = computeClosedEyeOpacity(part.meta.opacity, eyeClosedF);
     } else if (
       role === PartRole.EYE_SCLERA ||
       role === PartRole.EYE_IRIS ||
@@ -1712,11 +1717,8 @@ export class Live2DWebGLRenderer {
       const closeFade = eyeOpenVal < 0.16 ? Math.max(0, (eyeOpenVal - 0.04) / 0.12) : 1;
       opacity *= Math.max(0, 1 - eyeClosedF * 1.15) * closeFade;
     } else if (role === PartRole.EYE_STARRY) {
-      // Support rigs (like Dafeiyu) where eye_*_starry defaults to opacity: 0 in manifest
-      const starryBase = part.meta.opacity > 0.001 ? part.meta.opacity : 1.0;
       const eyeOpenVal = isLeftPart ? openL : openR;
-      const closeFade = eyeOpenVal < 0.16 ? Math.max(0, (eyeOpenVal - 0.04) / 0.12) : 1;
-      opacity = starryBase * starry * Math.max(0, 1 - eyeClosedF * 1.2) * closeFade;
+      opacity = computeStarryEyeOpacity(part.meta.opacity, starry, eyeClosedF, eyeOpenVal);
     } else if (role === PartRole.EYE_CREASE) {
       opacity *= Math.max(0.28, 1 - eyeClosedF * 0.7);
     }
