@@ -102,6 +102,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   const [trackingOpen, setTrackingOpen] = useState(true);
   const expressionName = t.exprNames[activeExpressionId] ?? activeExpressionId;
   const trackingOn = telemetry.active;
+  const showCameraViewport = trackingOpen && trackingSource !== 'iphone';
 
   return (
     <aside
@@ -271,108 +272,143 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
         </button>
       )}
 
-      {trackingOpen ? (
-      <section className="pointer-events-auto flex-1 min-h-0 rounded-[20px] hig-material p-3 flex flex-col gap-2 overflow-y-auto studio-scroll">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <Video className="w-3.5 h-3.5 text-[var(--md-sys-color-primary)] shrink-0" />
-            <h2 className="text-[12.5px] font-semibold tracking-[-0.01em] truncate">{t.tracking}</h2>
-          </div>
+      {/* Keep <section> and <video ref={videoRef}> mounted so collapsing never pauses/detaches webcam tracking */}
+      <section
+        className={
+          trackingOpen
+            ? 'relative pointer-events-auto flex-1 min-h-0 rounded-[20px] hig-material p-3 flex flex-col gap-2 overflow-y-auto studio-scroll'
+            : 'relative pointer-events-auto w-full h-11 rounded-[16px] hig-material overflow-hidden shrink-0'
+        }
+      >
+        {trackingOpen ? (
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Video className="w-3.5 h-3.5 text-[var(--md-sys-color-primary)] shrink-0" />
+              <h2 className="text-[12.5px] font-semibold tracking-[-0.01em] truncate">{t.tracking}</h2>
+            </div>
 
-          <div className="flex items-center gap-1.5">
-            {telemetry.active && (
-              <span
-                className="font-mono-num text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1"
-                style={{
-                  background: telemetry.faceDetected
-                    ? 'var(--md-sys-color-tertiary-container)'
-                    : 'var(--md-sys-color-error-container)',
-                  color: telemetry.faceDetected
-                    ? 'var(--md-sys-color-on-tertiary-container)'
-                    : 'var(--md-sys-color-on-error-container)',
-                }}
+            <div className="flex items-center gap-1.5">
+              {telemetry.active && (
+                <span
+                  className="font-mono-num text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1"
+                  style={{
+                    background: telemetry.faceDetected
+                      ? 'var(--md-sys-color-tertiary-container)'
+                      : 'var(--md-sys-color-error-container)',
+                    color: telemetry.faceDetected
+                      ? 'var(--md-sys-color-on-tertiary-container)'
+                      : 'var(--md-sys-color-on-error-container)',
+                  }}
+                >
+                  {telemetry.faceDetected ? (
+                    <>
+                      <CheckCircle2 className="w-3 h-3" />
+                      {telemetry.fps > 0 ? `${telemetry.fps} FPS` : t.captured}
+                    </>
+                  ) : (
+                    t.waitingFace
+                  )}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setTrackingOpen(false)}
+                aria-label={t.tracking}
+                aria-expanded={true}
+                title={t.tracking}
+                className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
               >
-                {telemetry.faceDetected ? (
-                  <>
-                    <CheckCircle2 className="w-3 h-3" />
-                    {telemetry.fps > 0 ? `${telemetry.fps} FPS` : t.captured}
-                  </>
-                ) : (
-                  t.waitingFace
-                )}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => setTrackingOpen(false)}
-              aria-label={t.tracking}
-              title={t.tracking}
-              className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center cursor-pointer shrink-0"
-              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-            >
-              <ChevronUp className="w-3.5 h-3.5" />
-            </button>
+                <ChevronUp className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setTrackingOpen(true)}
+            aria-label={t.tracking}
+            aria-expanded={false}
+            className="md3-interactive w-full h-full px-3 flex items-center gap-2 cursor-pointer text-left"
+            style={{ color: 'var(--md-sys-color-on-surface)' }}
+          >
+            <Video className="w-3.5 h-3.5 shrink-0 text-[var(--md-sys-color-primary)]" />
+            <span className="text-[12px] font-semibold shrink-0">{t.tracking}</span>
+            <span className="text-[11px] truncate" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+              {trackingOn ? (telemetry.faceDetected ? t.captured : t.waitingFace) : t.cameraOff}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 ml-auto shrink-0" />
+          </button>
+        )}
 
         {/* Tracking Source Switcher: Local Webcam vs iPhone VTube Studio ARKit 52 */}
-        <div
-          className="grid grid-cols-2 p-0.5 rounded-full gap-0.5 shrink-0"
-          style={{
-            background: 'var(--md-sys-color-surface-container-high)',
-            border: '1px solid var(--md-sys-color-outline-variant)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => onChangeTrackingSource('webcam')}
-            className="md3-interactive h-7 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+        {trackingOpen && (
+          <div
+            className="grid grid-cols-2 p-0.5 rounded-full gap-0.5 shrink-0"
             style={{
-              background:
-                trackingSource === 'webcam' ? 'var(--md-sys-color-primary-container)' : 'transparent',
-              color:
-                trackingSource === 'webcam'
-                  ? 'var(--md-sys-color-on-primary-container)'
-                  : 'var(--md-sys-color-on-surface-variant)',
+              background: 'var(--md-sys-color-surface-container-high)',
+              border: '1px solid var(--md-sys-color-outline-variant)',
             }}
           >
-            <Video className="w-3 h-3" />
-            <span>{t.sourceWebcam}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeTrackingSource('iphone')}
-            className="md3-interactive h-7 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
-            style={{
-              background:
-                trackingSource === 'iphone' ? 'var(--md-sys-color-primary-container)' : 'transparent',
-              color:
-                trackingSource === 'iphone'
-                  ? 'var(--md-sys-color-on-primary-container)'
-                  : 'var(--md-sys-color-on-surface-variant)',
-            }}
-          >
-            <Smartphone className="w-3 h-3" />
-            <span>{t.sourceIphoneVts}</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => onChangeTrackingSource('webcam')}
+              className="md3-interactive h-7 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+              style={{
+                background:
+                  trackingSource === 'webcam' ? 'var(--md-sys-color-primary-container)' : 'transparent',
+                color:
+                  trackingSource === 'webcam'
+                    ? 'var(--md-sys-color-on-primary-container)'
+                    : 'var(--md-sys-color-on-surface-variant)',
+              }}
+            >
+              <Video className="w-3 h-3" />
+              <span>{t.sourceWebcam}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeTrackingSource('iphone')}
+              className="md3-interactive h-7 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+              style={{
+                background:
+                  trackingSource === 'iphone' ? 'var(--md-sys-color-primary-container)' : 'transparent',
+                color:
+                  trackingSource === 'iphone'
+                    ? 'var(--md-sys-color-on-primary-container)'
+                    : 'var(--md-sys-color-on-surface-variant)',
+              }}
+            >
+              <Smartphone className="w-3 h-3" />
+              <span>{t.sourceIphoneVts}</span>
+            </button>
+          </div>
+        )}
 
-        {/* Camera / Privacy Landmarks Viewport (always mounted so webcam stream survives tab toggle) */}
+        {/* Camera / Privacy Landmarks Viewport (always mounted with non-zero box so webcam stream survives collapse & tab toggle) */}
         <div
-          className={`relative w-full aspect-[16/10] rounded-[13px] overflow-hidden shrink-0 ${
-            trackingSource === 'iphone' ? 'hidden' : ''
-          }`}
-          style={{
-            background:
-              telemetry.active && trackingConfig.privacyMode
-                ? 'radial-gradient(circle at 50% 45%, #162238 0%, #0a101c 100%)'
-                : 'var(--md-sys-color-surface-container-highest)',
-            border: '1px solid var(--md-sys-color-outline-variant)',
-          }}
+          aria-hidden={!showCameraViewport}
+          className={
+            showCameraViewport
+              ? 'relative w-full aspect-[16/10] rounded-[13px] overflow-hidden shrink-0'
+              : 'pointer-events-none absolute top-2 left-4 w-px h-px overflow-hidden opacity-[0.001]'
+          }
+          style={
+            showCameraViewport
+              ? {
+                  background:
+                    telemetry.active && trackingConfig.privacyMode
+                      ? 'radial-gradient(circle at 50% 45%, #162238 0%, #0a101c 100%)'
+                      : 'var(--md-sys-color-surface-container-highest)',
+                  border: '1px solid var(--md-sys-color-outline-variant)',
+                }
+              : undefined
+          }
         >
           <video
             ref={videoRef}
             playsInline
+            autoPlay
             muted
             className="w-full h-full object-cover transition-opacity duration-200"
             style={{
@@ -388,14 +424,14 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             style={{
               transform: trackingConfig.mirror ? 'scaleX(-1)' : 'none',
               opacity:
-                telemetry.active && (trackingConfig.showLandmarks || trackingConfig.privacyMode)
+                showCameraViewport && telemetry.active && (trackingConfig.showLandmarks || trackingConfig.privacyMode)
                   ? 1
                   : 0,
             }}
           />
 
           {/* Privacy Mode Indicator Pill inside preview */}
-          {telemetry.active && trackingConfig.privacyMode && (
+          {showCameraViewport && telemetry.active && trackingConfig.privacyMode && (
             <div
               className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-medium flex items-center gap-1 pointer-events-none"
               style={{
@@ -409,7 +445,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             </div>
           )}
 
-          {!telemetry.active && (
+          {showCameraViewport && !telemetry.active && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5">
               <VideoOff className="w-4 h-4 text-[var(--md-sys-color-on-surface-variant)] opacity-70" />
               <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
@@ -418,6 +454,9 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             </div>
           )}
         </div>
+
+        {trackingOpen && (
+          <>
 
         {/* iPhone VTube Studio Direct UDP ARKit 52 Panel */}
         {trackingSource === 'iphone' && (
@@ -721,23 +760,9 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             onChange={(v) => onChangeTrackingConfig({ mouthSensitivity: v, eyeSensitivity: v })}
           />
         </div>
+          </>
+        )}
       </section>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setTrackingOpen(true)}
-          aria-label={t.tracking}
-          className="pointer-events-auto w-full h-11 px-3 rounded-[16px] hig-material flex items-center gap-2 cursor-pointer text-left shrink-0"
-          style={{ color: 'var(--md-sys-color-on-surface)' }}
-        >
-          <Video className="w-3.5 h-3.5 shrink-0 text-[var(--md-sys-color-primary)]" />
-          <span className="text-[12px] font-semibold shrink-0">{t.tracking}</span>
-          <span className="text-[11px] truncate" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-            {trackingOn ? (telemetry.faceDetected ? t.captured : t.waitingFace) : t.cameraOff}
-          </span>
-          <ChevronDown className="w-3.5 h-3.5 ml-auto shrink-0" />
-        </button>
-      )}
     </aside>
   );
 });
