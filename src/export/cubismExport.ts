@@ -9,6 +9,7 @@ import {
   type RigManifest,
 } from '../types/live2d';
 import { buildKitPrompt, buildRiggingPrompt } from './cubismPrompt';
+import { buildPoseChecks } from './poseChecks';
 import { writePsd, type PsdLayer } from './psdWriter';
 import { writeZip, type ZipEntry } from './zipWriter';
 
@@ -328,6 +329,7 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
     }),
   });
   entries.push({ path: 'reference/expressions.json', data: json({ expressions }) });
+  entries.push({ path: 'reference/pose-checks.json', data: json(buildPoseChecks(PARAM_DEFINITIONS)) });
 
   const riggingPrompt = buildRiggingPrompt({
     locale,
