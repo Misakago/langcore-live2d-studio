@@ -79,6 +79,7 @@ export interface PetCursorTick {
   normalized: { x: number; y: number };
   local: { x: number; y: number; insideBounds: boolean };
   ctrlPressed: boolean;
+  ctrlPollingAvailable?: boolean;
 }
 
 export interface PetTraySyncPayload {
@@ -98,7 +99,7 @@ export type PetMainAction =
   | { type: 'before-quit' };
 
 export interface PetElectronAPI {
-  setMousePassthrough: (passthrough: boolean) => void;
+  setMousePassthrough: (passthrough: boolean, ctrlUnlockArmed?: boolean) => void;
   startDrag: () => void;
   dragMove: () => void;
   endDrag: () => void;
@@ -156,4 +157,18 @@ export function resolveCanvasPixelCoords(
     glX: px,
     glY: canvasHeight - 1 - py,
   };
+}
+
+export interface ContextMenuSuppressInput {
+  ctrlKey: boolean;
+  nowMs: number;
+  suppressUntilMs: number;
+}
+
+/**
+ * Suppresses macOS's synthetic `contextmenu` event triggered by `Control + Left-Click`
+ * so toggling click-through lock never pops up the right-click menu alongside it.
+ */
+export function shouldSuppressPetContextMenu(input: ContextMenuSuppressInput): boolean {
+  return input.ctrlKey || input.nowMs < input.suppressUntilMs;
 }

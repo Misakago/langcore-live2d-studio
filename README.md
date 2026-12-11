@@ -126,6 +126,10 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
       <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.jpg" alt="Dragon Horn Mobile by @yukidaruma05329" width="100%" /></a><br/>
       <sub><a href="https://x.com/yukidaruma05329/status/2131211812389757137">@yukidaruma05329</a></sub>
     </td>
+    <td width="20%" align="center">
+      <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.jpg" alt="Hand-Retouched OC by 一只星立" width="100%" /></a><br/>
+      <sub><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">一只星立</a></sub>
+    </td>
   </tr>
 </table>
 <!-- WORKSHOP_GRID_END -->
@@ -182,7 +186,7 @@ https://github.com/user-attachments/assets/b52fdd87-d044-4dc9-a3d8-21dd8c1dcb71
 - **47-Part Nano Banana 3 Rig**: 7-layer jelly eyes per eye (stencil-clipped sclera, iris, dual highlights, starry overlay, upper/lower lashes, crease, happy closed lid), 6-layer AIUEO + VBridger mouth, earless face base + negative-parallax ears + high-parallax nose, layered hair, jacket, pleated skirt, straps, ribbons, and glowing cybernetic cat ears.
 - **Zero-SDK WebGL2 2.5D Engine** (`src/engine/`): No closed-source Cubism SDK dependency. Features 4×4 Cubic Bézier surface FFD, 1D Bézier path deformation, unified `Body → Neck → Head` forward kinematics (zero head-neck detachment), and authentic anime rendering passes (**translucent brows & lashes over bangs** + dynamic bangs forehead cast shadow).
 - **Physics3 Coupled Multi-Pendulums** (`src/engine/physics.ts`): 10 coupled spring-pendulum chains for bangs, 3-step side/back hair, bouncy ahoge, cat ears, 2D eye-jelly highlights, outer eyelash micro-wiggle, pleated skirt, and dangling ribbons.
-- **100% Local Privacy Face Tracking** (`src/engine/faceTracker.ts`): Bundled MediaPipe Face Landmarker (ARKit 52) + per-channel One-Euro adaptive filter + microphone lip-sync + **Privacy Mode** (renders dark facial landmarks only, hiding raw webcam video).
+- **100% Local Privacy Face Tracking** (`src/engine/faceTracker.ts`): Bundled MediaPipe Face Landmarker (ARKit 52) + per-channel One-Euro adaptive filter + microphone lip-sync + **Privacy Mode** (enabled by default; renders dark facial landmarks only, hiding raw webcam video).
 - **Interactive Layer Zoom Lightbox**: Click any of the 47 layers to inspect transparent RGBA details at `50%–500%` zoom with light/dark checkerboard toggle and single-layer PNG download.
 - **Transparent Desktop Pet Mode** (local dev): Click **Desktop Pet** in the toolbar during `npm run dev` to pop out the active Live2D character (including custom imported characters) into a frameless, always-on-top transparent Windows overlay with pixel-accurate click-through (`Ctrl + Left Click` toggle), 120Hz dragging & proportional wheel/corner resizing, right-click & system tray menu, and background-safe face tracking & lip-sync.
 - **Desktop & Mobile Adaptive + 5 Languages**: Material Design 3 + Apple HIG frosted-glass UI with **简体中文 / 繁體中文 / English / 日本語 / 한국어**, light/dark themes, multi-touch pinch/pan/follow gestures, and non-blocking mobile bottom sheets.
@@ -324,7 +328,7 @@ Write your own studio. Do not ship this one with the labels sanded off.
 
 <a href="https://www.star-history.com/?type=date&amp;repos=Misakago%2Flangcore-live2d-studio">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Misakago/langcore-live2d-studio&amp;type=date&amp;theme=dark&amp;v=2026-12-10" />
-    <img alt="GitHub Star History for LangCore Live2D Studio" src="https://api.star-history.com/chart?repos=Misakago/langcore-live2d-studio&amp;type=date&amp;v=2026-12-10" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=dark" />
+    <img alt="GitHub Star History for LangCore Live2D Studio" src="https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=light" />
   </picture>
 </a>

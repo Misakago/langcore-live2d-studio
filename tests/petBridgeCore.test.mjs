@@ -93,7 +93,7 @@ test('POST /api/pet/open caches initial state and replays state:sync when pet co
     trackingConfig: {
       mode: 'cursor',
       mirror: true,
-      privacyMode: false,
+      privacyMode: true,
       smoothing: 0.35,
       headSensitivity: 1.15,
       eyeSensitivity: 1.15,
@@ -137,6 +137,7 @@ test('POST /api/pet/open caches initial state and replays state:sync when pet co
   assert.equal(petWs.sent[0].type, 'state:sync');
   assert.equal(petWs.sent[0].state.characterId, 'langcore');
   assert.equal(petWs.sent[0].state.webcamEnabled, true);
+  assert.equal(petWs.sent[0].state.trackingConfig.privacyMode, true);
 });
 
 test('POST /api/pet/open returns 503 JSON when Electron binary is missing', async () => {

@@ -1,4 +1,4 @@
-import { touchPresence } from './presenceCore';
+import { buildStarHistoryUpstreamUrl, STAR_HISTORY_CACHE_SEC, touchPresence } from './presenceCore';
 
 interface PresenceStorage {
   get<T>(key: string): Promise<T | undefined>;
@@ -54,6 +54,39 @@ export class PresenceRoom {
   }
 }
 
+async function handleStarHistory(request: Request, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { 'cache-control': 'no-store' } });
+  }
+  const upstreamUrl = buildStarHistoryUpstreamUrl(url.searchParams.get('theme'), Date.now());
+  try {
+    const upstream = await fetch(upstreamUrl, {
+      headers: { accept: 'image/svg+xml,*/*' },
+    });
+    const contentType = upstream.headers.get('content-type') || '';
+    if (!upstream.ok || !contentType.includes('svg')) {
+      return new Response('Star history upstream unavailable', {
+        status: 502,
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+      });
+    }
+    const headers = new Headers({
+      'content-type': 'image/svg+xml; charset=utf-8',
+      'cache-control': `public, max-age=${STAR_HISTORY_CACHE_SEC}, s-maxage=${STAR_HISTORY_CACHE_SEC}`,
+      'x-content-type-options': 'nosniff',
+    });
+    return new Response(request.method === 'HEAD' ? null : upstream.body, {
+      status: 200,
+      headers,
+    });
+  } catch {
+    return new Response('Star history fetch failed', {
+      status: 502,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+    });
+  }
+}
+
 export default {
   async fetch(request: Request, env: PresenceEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -63,6 +96,9 @@ export default {
       }
       const room = env.PRESENCE.get(env.PRESENCE.idFromName('studio'));
       return room.fetch(request);
+    }
+    if (url.pathname === '/api/star-history') {
+      return handleStarHistory(request, url);
     }
     return env.ASSETS.fetch(request);
   },

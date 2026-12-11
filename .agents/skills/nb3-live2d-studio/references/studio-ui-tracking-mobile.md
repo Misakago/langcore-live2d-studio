@@ -13,7 +13,8 @@ Combine **Material Design 3** semantic surface/tonal elevation tokens with **App
 2. **One-Euro Adaptive Filter**: Filter every ARKit 52 blendshape & Euler head angle (`AngleX`, `AngleY`, `AngleZ`) with a per-channel One-Euro Filter (`minCutoff`, `beta`, `dCutoff`) scaled by the user's smoothing slider — eliminates idle micro-jitter while keeping fast head turns snappy.
 3. **Neutral Calibration**: Support one-tap neutral offset calibration (`calibrationOffset`) so users at any seating angle can zero their neutral pose.
 4. **Privacy Mode (隐私点云模式)**:
-   - Toggle `privacyMode` to set `<video>` opacity to `0` and paint a dark radial-gradient canvas (`#162238 → #0a101c`) with crisp green/cyan facial landmark contours (face oval, brows, eyes, irises, lips).
+   - Enabled by default (`privacyMode: true` via `createDefaultTrackingConfig`) across all face-tracking entry points, and automatically restored to `true` whenever face tracking stops or switches away; sets `<video>` opacity to `0` and paints a dark radial-gradient canvas (`#162238 → #0a101c`) with crisp green/cyan facial landmark contours (face oval, brows, eyes, irises, lips).
+   - Turning Privacy Mode off prompts a confirmation dialog warning that raw camera video will be shown directly (with a "Don’t show again" option stored in `localStorage`).
    - Protects user privacy during screen-sharing, live demos, or public streams while preserving real-time tracking feedback.
 5. **Critical Telemetry Sync Bug to Avoid**:
    - In the `requestAnimationFrame` loop, throttle high-frequency parameter state updates (~15 Hz / `uiSyncAccum >= 0.066`), **but** immediately sync `setTelemetry(latestTelemetry)` whenever `latestTelemetry.faceDetected !== lastDetectedState`.

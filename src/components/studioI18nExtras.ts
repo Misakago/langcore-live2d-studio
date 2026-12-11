@@ -42,6 +42,11 @@ export interface StudioExtrasDict {
   toastPropDisabled: string;
   toastPropsAllOn: string;
   toastPropsAllOff: string;
+  outfitAccessoriesTitle: string;
+  outfitAccessoriesOff: string;
+  outfitAccessoriesOn: string;
+  toastOutfitAccessoriesOff: string;
+  toastOutfitAccessoriesOn: string;
 }
 
 const EXTRAS: Record<Locale, StudioExtrasDict> = {
@@ -78,6 +83,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       { keys: ['R'], label: '重置全部姿态与表情参数' },
       { keys: ['I'], label: '收起 / 展开右侧检查器' },
       { keys: ['H'], label: '打开 / 关闭全部控件' },
+      { keys: ['A'], label: '一键拆下 / 戴回衣服配饰' },
       { keys: ['D'], label: '切换明暗主题' },
       { keys: ['⌘', 'Z'], label: '撤销上一步操作' },
       { keys: ['⌘', '⇧', 'Z'], label: '重做操作' },
@@ -104,6 +110,11 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     toastPropDisabled: '已收起道具',
     toastPropsAllOn: '全部梗道具已拉满！',
     toastPropsAllOff: '已收起全部道具',
+    outfitAccessoriesTitle: '衣服配饰',
+    outfitAccessoriesOff: '一键拆下',
+    outfitAccessoriesOn: '一键戴回',
+    toastOutfitAccessoriesOff: '已拆下衣服上的配饰',
+    toastOutfitAccessoriesOn: '已戴回衣服上的配饰',
   },
   'zh-TW': {
     advancedTuning: '進階微調',
@@ -138,6 +149,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       { keys: ['R'], label: '重設全部姿態與表情參數' },
       { keys: ['I'], label: '收起 / 展開右側檢查器' },
       { keys: ['H'], label: '打開 / 關閉全部控件' },
+      { keys: ['A'], label: '一鍵拆下 / 戴回衣服配飾' },
       { keys: ['D'], label: '切換明暗主題' },
       { keys: ['⌘', 'Z'], label: '復原上一步操作' },
       { keys: ['⌘', '⇧', 'Z'], label: '重做操作' },
@@ -164,6 +176,11 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     toastPropDisabled: '已收起道具',
     toastPropsAllOn: '全部梗道具已拉滿！',
     toastPropsAllOff: '已收起全部道具',
+    outfitAccessoriesTitle: '衣服配飾',
+    outfitAccessoriesOff: '一鍵拆下',
+    outfitAccessoriesOn: '一鍵戴回',
+    toastOutfitAccessoriesOff: '已拆下衣服上的配飾',
+    toastOutfitAccessoriesOn: '已戴回衣服上的配飾',
   },
   en: {
     advancedTuning: 'Advanced Tuning',
@@ -198,6 +215,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       { keys: ['R'], label: 'Reset pose & expression params' },
       { keys: ['I'], label: 'Toggle right Inspector panel' },
       { keys: ['H'], label: 'Show / hide all studio controls' },
+      { keys: ['A'], label: 'Take off / put back outfit accessories' },
       { keys: ['D'], label: 'Toggle dark / light theme' },
       { keys: ['⌘', 'Z'], label: 'Undo last action' },
       { keys: ['⌘', '⇧', 'Z'], label: 'Redo action' },
@@ -224,6 +242,11 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     toastPropDisabled: 'Removed prop',
     toastPropsAllOn: 'All props equipped!',
     toastPropsAllOff: 'Cleared all props',
+    outfitAccessoriesTitle: 'Outfit Accessories',
+    outfitAccessoriesOff: 'Take Off',
+    outfitAccessoriesOn: 'Put Back',
+    toastOutfitAccessoriesOff: 'Outfit accessories taken off',
+    toastOutfitAccessoriesOn: 'Outfit accessories put back',
   },
   ja: {
     advancedTuning: '詳細調整',
@@ -258,6 +281,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       { keys: ['R'], label: '姿勢と表情パラメータをリセット' },
       { keys: ['I'], label: '右インスペクタパネルを開閉' },
       { keys: ['H'], label: 'コントロールをすべて表示 / 隠す' },
+      { keys: ['A'], label: '衣装アクセサリーを外す / 付け直す' },
       { keys: ['D'], label: 'ライト / ダークテーマ切替' },
       { keys: ['⌘', 'Z'], label: '元に戻す' },
       { keys: ['⌘', '⇧', 'Z'], label: 'やり直す' },
@@ -284,6 +308,11 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     toastPropDisabled: '小物を外しました',
     toastPropsAllOn: '小物を全装備しました！',
     toastPropsAllOff: '小物をすべて外しました',
+    outfitAccessoriesTitle: '衣装アクセサリー',
+    outfitAccessoriesOff: 'まとめて外す',
+    outfitAccessoriesOn: '付け直す',
+    toastOutfitAccessoriesOff: '衣装アクセサリーを外しました',
+    toastOutfitAccessoriesOn: '衣装アクセサリーを付け直しました',
   },
   ko: {
     advancedTuning: '고급 미세 조정',
@@ -318,6 +347,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       { keys: ['R'], label: '포즈 및 표정 파라미터 초기화' },
       { keys: ['I'], label: '오른쪽 인스펙터 패널 토글' },
       { keys: ['H'], label: '컨트롤 모두 표시 / 숨기기' },
+      { keys: ['A'], label: '의상 액세서리 떼기 / 다시 착용' },
       { keys: ['D'], label: '라이트 / 다크 테마 전환' },
       { keys: ['⌘', 'Z'], label: '실행 취소' },
       { keys: ['⌘', '⇧', 'Z'], label: '다시 실행' },
@@ -344,6 +374,11 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     toastPropDisabled: '소품 해제',
     toastPropsAllOn: '모든 소품을 장착했습니다!',
     toastPropsAllOff: '모든 소품을 해제했습니다',
+    outfitAccessoriesTitle: '의상 액세서리',
+    outfitAccessoriesOff: '한 번에 떼기',
+    outfitAccessoriesOn: '다시 착용',
+    toastOutfitAccessoriesOff: '의상 액세서리를 뗐습니다',
+    toastOutfitAccessoriesOn: '의상 액세서리를 다시 착용했습니다',
   },
 };
 

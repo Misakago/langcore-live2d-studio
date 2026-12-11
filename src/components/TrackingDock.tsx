@@ -12,6 +12,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Shield,
+  Shirt,
   Eye,
   Smartphone,
   Copy,
@@ -33,6 +34,7 @@ import type { CharacterPropSpec } from '../characters/types';
 import { resolvePropLabel } from '../characters/registry';
 import { useStudioExtras } from './studioI18nExtras';
 import { isDockSourceTelemetryActive } from '../engine/trackingSourceState';
+import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 
 interface TrackingDockProps {
   activeExpressionId: string;
@@ -43,6 +45,8 @@ interface TrackingDockProps {
   partStates: Record<string, { visible: boolean; opacity: number }>;
   onToggleProp: (propId: string) => void;
   onToggleAllProps: (visible: boolean) => void;
+  outfitAccessoryIds: readonly string[];
+  onToggleOutfitAccessories: () => void;
   trackingConfig: FaceTrackingConfig;
   onChangeTrackingConfig: (patch: Partial<FaceTrackingConfig>) => void;
   telemetry: TrackingTelemetry;
@@ -77,6 +81,8 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   partStates,
   onToggleProp,
   onToggleAllProps,
+  outfitAccessoryIds,
+  onToggleOutfitAccessories,
   trackingConfig,
   onChangeTrackingConfig,
   telemetry,
@@ -201,6 +207,41 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             })}
           </div>
         </div>
+
+        {/* Outfit accessories: one tap takes them all off (hidden when the rig has none) */}
+        {outfitAccessoryIds.length > 0 && (() => {
+          const wornCount = countWornOutfitAccessories(outfitAccessoryIds, partStates);
+          const anyWorn = wornCount > 0;
+          return (
+            <div
+              className="pt-2 border-t flex items-center justify-between gap-1.5"
+              style={{ borderColor: 'var(--hig-separator)' }}
+            >
+              <span className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] truncate">
+                {extras.outfitAccessoriesTitle} ({wornCount}/{outfitAccessoryIds.length})
+              </span>
+              <button
+                type="button"
+                data-testid="outfit-accessories-toggle"
+                aria-pressed={!anyWorn}
+                onClick={onToggleOutfitAccessories}
+                title={`${anyWorn ? extras.outfitAccessoriesOff : extras.outfitAccessoriesOn} (A)`}
+                className="md3-interactive h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer flex items-center gap-1 shrink-0"
+                style={{
+                  background: anyWorn
+                    ? 'var(--md-sys-color-primary-container)'
+                    : 'var(--md-sys-color-secondary-container)',
+                  color: anyWorn
+                    ? 'var(--md-sys-color-on-primary-container)'
+                    : 'var(--md-sys-color-on-secondary-container)',
+                }}
+              >
+                <Shirt className="w-3 h-3" />
+                <span>{anyWorn ? extras.outfitAccessoriesOff : extras.outfitAccessoriesOn}</span>
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Declarative Character Props (progressive disclosure — hidden when pack declares none) */}
         {characterProps.length > 0 && (() => {
@@ -620,6 +661,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
         <div className="grid grid-cols-4 gap-1">
           <button
             type="button"
+            aria-pressed={trackingConfig.privacyMode}
             onClick={() =>
               onChangeTrackingConfig({ privacyMode: !trackingConfig.privacyMode })
             }

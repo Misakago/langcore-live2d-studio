@@ -18,7 +18,9 @@ import {
 } from 'lucide-react';
 import {
   createDefaultParams,
+  createDefaultTrackingConfig,
   EXPRESSION_PRESETS,
+  mergeTrackingConfig,
   type CharacterId,
   type FaceTrackingConfig,
   type HoloCardSettings,
@@ -47,6 +49,7 @@ import {
   resolvePropLabel,
 } from './characters/registry';
 import { parseRigManifest } from './characters/parseRig';
+import { countWornOutfitAccessories, resolveOutfitAccessoryIds } from './characters/outfitAccessories';
 import {
   closeMiniStageWindow,
   isDocumentPipSupported,
@@ -62,10 +65,15 @@ import { IPhoneVtsTracker } from './engine/iphoneTracker';
 import {
   evaluateIphoneStatusAutoMode,
   planTrackingSourceSwitch,
+  readPrivacyWarnDismissed,
   resolveEffectiveTrackingSource,
   resolveInitialTrackingSource,
   resolveWebcamUiActive,
+  restorePrivacyModeConfig,
+  shouldPromptBeforeDisablingPrivacy,
   shouldResetTelemetryOnModeChange,
+  shouldRestorePrivacyOnModeChange,
+  writePrivacyWarnDismissed,
 } from './engine/trackingSourceState';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
@@ -85,6 +93,7 @@ import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudi
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { CommandPalette } from './components/CommandPalette';
 import { CubismExportDialog, type CubismExportSummary } from './components/CubismExportDialog';
+import { PrivacyConfirmDialog } from './components/PrivacyConfirmDialog';
 import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import { REGION_FEEDBACK_COPY, RegionFeedback } from './components/RegionFeedback';
@@ -108,6 +117,28 @@ import {
 import { GuestActorCanvas } from './stage/GuestActorCanvas';
 import type { GuestRuntimeRegistry } from './stage/guestRuntime';
 import { StageCastPanel } from './stage/StageCastPanel';
+import { AccessoryLibraryPanel } from './accessories/AccessoryLibraryPanel';
+import {
+  ACCESSORY_REPO_STORAGE_KEY,
+  fetchGitHubAccessoryRepo,
+  filterLoadableAccessories,
+  parseGitHubRepoSpec,
+  probeImageDimensions,
+  resolveRepoAccessoryName,
+} from './accessories/githubAccessoryRepo';
+import { ACCESSORY_COPY } from './accessories/accessoryI18n';
+import {
+  MAX_WORN_ACCESSORIES,
+  WORN_STORAGE_KEY,
+  accessoryPartGeometry,
+  accessoryPartId,
+  augmentRigManifest,
+  parseWorn,
+  serializeWorn,
+  wearAccessory,
+  type WornAccessory,
+} from './accessories/userAccessories';
+import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState } from './types/petBridge';
@@ -342,6 +373,7 @@ function parseInitialQuery() {
       panY: null as number | null,
       backgroundStyle: null as RenderOptions['backgroundStyle'] | null,
       cast: null as StageCast | null,
+      accessoriesRepo: null as string | null,
       holoCard: false,
     };
   }
@@ -377,8 +409,29 @@ function parseInitialQuery() {
     panY: Number.isFinite(py) ? clampPan(py, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     backgroundStyle,
     cast: decodeCast(sp.get('cast')),
+    accessoriesRepo: parseGitHubRepoSpec(sp.get('accessories'))?.spec ?? null,
     holoCard,
   };
+}
+
+function loadStoredWornAccessories(): WornAccessory[] {
+  try {
+    return parseWorn(window.localStorage.getItem(WORN_STORAGE_KEY));
+  } catch {
+    return [];
+  }
+}
+
+/** Pushes each worn accessory's current position / size to the renderer without reloading the rig. */
+function applyAccessoryGeometry(
+  renderer: Live2DWebGLRenderer,
+  base: RigManifest,
+  worn: readonly WornAccessory[]
+): void {
+  for (const item of worn) {
+    const { bounds, pivot } = accessoryPartGeometry(base, item);
+    renderer.updatePartGeometry(accessoryPartId(item.anchor, item.key), bounds, pivot);
+  }
 }
 
 export function App() {
@@ -410,8 +463,10 @@ export function App() {
   });
   const characterRequestRef = useRef(characterRequest);
   const characterLoadRef = useRef<AbortController | null>(null);
+  const accessoryLoadRef = useRef<AbortController | null>(null);
   const committedRigRef = useRef<RigManifest | null>(null);
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
+  const [restoredRigTick, setRestoredRigTick] = useState(0);
 
   const [isMobile, setIsMobile] = useState<boolean>(getIsMobileViewport);
   const safariBleed = useSafariBleed(isMobile && !isObsMode);
@@ -421,6 +476,7 @@ export function App() {
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('params');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [privacyConfirmOpen, setPrivacyConfirmOpen] = useState<boolean>(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -473,17 +529,9 @@ export function App() {
     ...DEFAULT_PHYSICS_CONFIG,
   }));
 
-  const [trackingConfig, setTrackingConfig] = useState<FaceTrackingConfig>({
-    mode: 'cursor',
-    mirror: true,
-    privacyMode: false,
-    smoothing: 0.35,
-    headSensitivity: 1.15,
-    eyeSensitivity: 1.15,
-    mouthSensitivity: 1.15,
-    showLandmarks: true,
-    audioLipSync: false,
-  });
+  const [trackingConfig, setTrackingConfig] = useState<FaceTrackingConfig>(() =>
+    createDefaultTrackingConfig()
+  );
 
   const [partStates, setPartStates] = useState<Record<string, { visible: boolean; opacity: number }>>({});
   const [uiParams, setUiParams] = useState<ParamValues>(() => createDefaultParams());
@@ -542,6 +590,24 @@ export function App() {
   const stageCastRef = useRef(stageCast);
   stageCastRef.current = stageCast;
   const [castPanelOpen, setCastPanelOpen] = useState(false);
+  const [accessoryPanelOpen, setAccessoryPanelOpen] = useState(false);
+  const [activeAccessoryRepo, setActiveAccessoryRepo] = useState<string>(() => {
+    if (initialQueryRef.current.accessoriesRepo) return initialQueryRef.current.accessoriesRepo;
+    try {
+      const saved = window.localStorage.getItem(ACCESSORY_REPO_STORAGE_KEY);
+      return parseGitHubRepoSpec(saved)?.spec ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [wornAccessories, setWornAccessories] = useState<WornAccessory[]>(loadStoredWornAccessories);
+  const wornAccessoriesRef = useRef(wornAccessories);
+  wornAccessoriesRef.current = wornAccessories;
+  /** The rig exactly as authored; `manifest` is this plus the user's worn accessories. */
+  const baseManifestRef = useRef<RigManifest | null>(null);
+  const accessoryCopyRef = useRef(ACCESSORY_COPY[locale]);
+  accessoryCopyRef.current = ACCESSORY_COPY[locale];
+  const wornBlobUrlsRef = useRef<Set<string>>(new Set());
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
   const mainHeldParamsRef = useLazyRef(createDefaultParams);
   const mainScratchParamsRef = useLazyRef(createDefaultParams);
@@ -676,6 +742,10 @@ export function App() {
   const activePack = useMemo(() => getCharacterPack(activeCharacterId), [activeCharacterId]);
   const activeCopy = useMemo(() => resolvePackCopy(activePack, locale), [activePack, locale]);
   const capabilities = manifest?.capabilities ?? EMPTY_CAPABILITIES;
+  const outfitAccessoryIds = useMemo(
+    () => (manifest ? resolveOutfitAccessoryIds(manifest, activePack.props.map((p) => p.id)) : []),
+    [activePack.props, manifest]
+  );
   const isInitialLoading = shownCharacterId === null && loadError === null;
   const pendingCharacterId =
     !loadError && shownCharacterId !== characterRequest.id ? characterRequest.id : null;
@@ -703,6 +773,7 @@ export function App() {
   const requestCharacter = useCallback((id: CharacterId, source: CharacterRequest['source'], retry = false) => {
     if (!retry && characterRequestRef.current.id === id) return;
     characterLoadRef.current?.abort();
+    accessoryLoadRef.current?.abort();
     const request = { id, source };
     characterRequestRef.current = request;
     setLoadError(null);
@@ -722,6 +793,25 @@ export function App() {
     const { name } = resolvePackCopy(getCharacterPack(id), locale);
     showToast(`${t.characterSwitched} ${name}`);
   };
+  const applyTrackingConfigPatch = useCallback(
+    (patch: Partial<FaceTrackingConfig>) => {
+      const next = mergeTrackingConfig(trackingConfigRef.current, patch);
+      trackingConfigRef.current = next;
+      setTrackingConfig(next);
+      pushSharedControl({ trackingConfig: next });
+    },
+    [pushSharedControl]
+  );
+
+  const restorePrivacyMode = useCallback(() => {
+    setPrivacyConfirmOpen(false);
+    const cur = trackingConfigRef.current;
+    const next = restorePrivacyModeConfig(cur);
+    if (next === cur) return;
+    trackingConfigRef.current = next;
+    setTrackingConfig(next);
+    pushSharedControl({ trackingConfig: next });
+  }, [pushSharedControl]);
 
   const syncHistoryMeta = useCallback(() => {
     setHistoryMeta({
@@ -836,11 +926,13 @@ export function App() {
           setPetStatus(msg.status);
           if (prev.open && !msg.status.open) {
             setTelemetry(IDLE_TELEMETRY);
+            restorePrivacyMode();
           } else if (msg.status.open && prev.webcamActive !== msg.status.webcamActive) {
             if (msg.status.webcamActive) {
               setTrackingMode('webcam');
             } else {
               setTelemetry(IDLE_TELEMETRY);
+              restorePrivacyMode();
               if (trackingModeRef.current === 'webcam') {
                 setTrackingMode('cursor');
               }
@@ -867,7 +959,7 @@ export function App() {
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [isObsMode, requestCharacter]);
+  }, [isObsMode, requestCharacter, restorePrivacyMode]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
@@ -1030,13 +1122,27 @@ export function App() {
           if (signal.aborted) return;
           if (!restored) throw new Error('WebGL context unavailable');
           renderer.updatePartState(partStatesRef.current);
+          const base = baseManifestRef.current;
+          if (base) applyAccessoryGeometry(renderer, base, wornAccessoriesRef.current);
+          setRestoredRigTick(contextRestoreTick);
         }
         if (previous?.packId === pack.id) return;
 
         const res = await fetch(pack.rigUrl, { signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const rawJson: unknown = await res.json();
-        const data = parseRigManifest(rawJson, pack.id);
+        const baseData = parseRigManifest(rawJson, pack.id);
+        // A deleted / hidden community accessory must never take the whole character down with it.
+        const wantedAccessories = wornAccessoriesRef.current;
+        const wearable = await filterLoadableAccessories(wantedAccessories);
+        if (signal.aborted) return;
+        if (wearable.length !== wantedAccessories.length) {
+          const kept = new Set(wearable.map((w) => w.key));
+          const dropped = new Set(wantedAccessories.filter((w) => !kept.has(w.key)).map((w) => w.key));
+          setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
+          showToast(accessoryCopyRef.current.expired);
+        }
+        const data = augmentRigManifest(baseData, wearable);
         const loaded = await renderer.loadRig(data, pack.render, signal);
         if (signal.aborted) return;
         if (!loaded) throw new Error('WebGL context unavailable');
@@ -1055,6 +1161,8 @@ export function App() {
         }
 
         renderer.updatePartState(initialParts);
+        applyAccessoryGeometry(renderer, baseData, wornAccessoriesRef.current);
+        baseManifestRef.current = baseData;
         committedRigRef.current = data;
         partStatesRef.current = initialParts;
         if (characterRequest.source === 'pet') suppressNextCharSyncRef.current = true;
@@ -1079,7 +1187,137 @@ export function App() {
       controller.abort();
       if (characterLoadRef.current === controller) characterLoadRef.current = null;
     };
-  }, [characterRequest, contextRestoreTick, isObsMode, physicsRef, pushSharedControl, syncHistoryMeta]);
+  }, [characterRequest, contextRestoreTick, isObsMode, physicsRef, pushSharedControl, showToast, syncHistoryMeta]);
+
+
+  // Wear / take off user accessories on the loaded rig. Only a change of pictures rebuilds parts;
+  // moving or resizing is applied in place by the effect below.
+  const wornStructureKey = wornAccessories.map((w) => `${accessoryPartId(w.anchor, w.key)}@${w.src}`).join(',');
+  useEffect(() => {
+    const base = baseManifestRef.current;
+    const renderer = rendererRef.current;
+    if (
+      !base || !renderer?.hasRig() || shownCharacterId !== base.packId ||
+      characterRequest.id !== base.packId || characterRequestRef.current !== characterRequest
+    ) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    accessoryLoadRef.current = controller;
+    const wanted = wornAccessoriesRef.current;
+    void (async () => {
+      const wearable = await filterLoadableAccessories(wanted);
+      if (signal.aborted) return;
+      if (wearable.length !== wanted.length) {
+        const kept = new Set(wearable.map((w) => w.key));
+        const dropped = new Set(wanted.filter((w) => !kept.has(w.key)).map((w) => w.key));
+        setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
+        showToast(accessoryCopyRef.current.expired);
+        return;
+      }
+      const next = augmentRigManifest(base, wearable);
+      if (committedRigRef.current?.contentHash === next.contentHash) return;
+      try {
+        const loaded = await renderer.loadRig(next, getCharacterPack(base.packId).render, signal);
+        if (!loaded || signal.aborted) return;
+      } catch {
+        return;
+      }
+      const states: Record<string, { visible: boolean; opacity: number }> = {};
+      for (const p of next.parts) {
+        states[p.id] = partStatesRef.current[p.id] ?? { visible: p.visible, opacity: p.opacity };
+      }
+      renderer.updatePartState(states);
+      applyAccessoryGeometry(renderer, base, wornAccessoriesRef.current);
+      committedRigRef.current = next;
+      partStatesRef.current = states;
+      setManifest(next);
+      setPartStates(states);
+    })();
+    return () => {
+      controller.abort();
+      if (accessoryLoadRef.current === controller) accessoryLoadRef.current = null;
+    };
+  }, [characterRequest, restoredRigTick, shownCharacterId, showToast, wornStructureKey]);
+
+  useEffect(() => {
+    const base = baseManifestRef.current;
+    if (base && rendererRef.current) applyAccessoryGeometry(rendererRef.current, base, wornAccessories);
+
+    // Local try-on drafts are blob URLs: free each one as soon as nothing wears it any more.
+    const live = new Set(wornAccessories.map((w) => w.src).filter((src) => src.startsWith('blob:')));
+    for (const url of wornBlobUrlsRef.current) {
+      if (!live.has(url)) URL.revokeObjectURL(url);
+    }
+    wornBlobUrlsRef.current = live;
+
+    if (!isObsMode) {
+      try {
+        window.localStorage.setItem(WORN_STORAGE_KEY, serializeWorn(wornAccessories));
+      } catch {
+        /* storage blocked: accessories last for this visit only */
+      }
+    }
+  }, [isObsMode, rendererRef, wornAccessories]);
+
+  // Auto-load & wear custom accessories when `?accessories=owner/repo` is supplied in the URL.
+  useEffect(() => {
+    const queryRepo = initialQueryRef.current.accessoriesRepo;
+    if (!queryRepo) return;
+    let cancelled = false;
+    const ctrl = new AbortController();
+    (async () => {
+      try {
+        const loaded = await fetchGitHubAccessoryRepo(queryRepo, ctrl.signal);
+        if (cancelled || loaded.items.length === 0) return;
+        const resolved: WornAccessory[] = [];
+        for (const item of loaded.items.slice(0, MAX_WORN_ACCESSORIES)) {
+          try {
+            const { width, height } = await probeImageDimensions(item.src);
+            if (cancelled) return;
+            resolved.push({
+              key: item.key,
+              libraryId: null,
+              name: resolveRepoAccessoryName(item, locale),
+              anchor: item.anchor,
+              placement: item.placement,
+              src: item.src,
+              width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
+              height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
+            });
+          } catch {
+            // Skip unreachable individual PNG
+          }
+        }
+        if (cancelled || resolved.length === 0) return;
+        setWornAccessories((prev) => {
+          let next = prev;
+          for (const acc of resolved) {
+            next = wearAccessory(next, acc) ?? next;
+          }
+          return next;
+        });
+        showToast(accessoryCopyRef.current.repoLoaded.replace('{count}', String(resolved.length)));
+      } catch (err) {
+        if (cancelled || ctrl.signal.aborted) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(accessoryCopyRef.current.repoLoadFailed.replace('{msg}', msg));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+    };
+  }, [initialQueryRef, locale, showToast]);
+
+  // The OBS / stream window mirrors what the studio tab is wearing.
+  useEffect(() => {
+    if (!isObsMode) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === WORN_STORAGE_KEY) setWornAccessories(parseWorn(e.newValue));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [isObsMode]);
 
   useEffect(() => {
     rendererRef.current?.updatePartState(partStates);
@@ -1140,7 +1378,12 @@ export function App() {
         setMockTrackingActive(true);
         trackingModeRef.current = 'webcam';
         setTrackingMode('webcam');
-        setTrackingConfig((c) => ({ ...c, privacyMode: true, showLandmarks: true }));
+        const nextMockCfg = mergeTrackingConfig(trackingConfigRef.current, {
+          privacyMode: true,
+          showLandmarks: true,
+        });
+        trackingConfigRef.current = nextMockCfg;
+        setTrackingConfig(nextMockCfg);
       },
       setRenderView: (zoom: number, panX = 0, panY = -0.06) => {
         setRenderOptions((p) => ({ ...p, zoom, panX, panY }));
@@ -1546,7 +1789,8 @@ export function App() {
     trackerRef.current.stop();
     setWebcamRunning(false);
     setCameraStarting(false);
-  }, [trackerRef]);
+    restorePrivacyMode();
+  }, [restorePrivacyMode, trackerRef]);
 
   const showCameraError = useCallback((err: unknown) => {
     const error = err instanceof Error ? err.message : t.toastCameraFailed;
@@ -1636,8 +1880,11 @@ export function App() {
       });
       if (!nextStop) {
         setTrackingMode('webcam');
-      } else if (trackingModeRef.current === 'webcam') {
-        setTrackingMode('cursor');
+      } else {
+        restorePrivacyMode();
+        if (trackingModeRef.current === 'webcam') {
+          setTrackingMode('cursor');
+        }
       }
       return;
     }
@@ -1646,7 +1893,7 @@ export function App() {
     } else {
       void startWebcam();
     }
-  }, [startWebcam, stopWebcam, trackerRef]);
+  }, [restorePrivacyMode, startWebcam, stopWebcam, trackerRef]);
 
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => requestCharacter(id, 'studio', loadError !== null),
@@ -1668,13 +1915,34 @@ export function App() {
 
   const handleChangeTrackingConfig = useCallback(
     (patch: Partial<FaceTrackingConfig>) => {
-      setTrackingConfig((c) => {
-        const next = { ...c, ...patch };
-        pushSharedControl({ trackingConfig: next });
-        return next;
-      });
+      if (
+        shouldPromptBeforeDisablingPrivacy({
+          currentPrivacyMode: trackingConfigRef.current.privacyMode,
+          requestedPrivacyMode: patch.privacyMode,
+          warnDismissed: readPrivacyWarnDismissed(),
+        })
+      ) {
+        setPrivacyConfirmOpen(true);
+        return;
+      }
+      applyTrackingConfigPatch(patch);
     },
-    [pushSharedControl]
+    [applyTrackingConfigPatch]
+  );
+
+  const handleCancelPrivacyOff = useCallback(() => {
+    setPrivacyConfirmOpen(false);
+  }, []);
+
+  const handleConfirmPrivacyOff = useCallback(
+    (dontShowAgain: boolean) => {
+      if (dontShowAgain) {
+        writePrivacyWarnDismissed();
+      }
+      setPrivacyConfirmOpen(false);
+      applyTrackingConfigPatch({ privacyMode: false });
+    },
+    [applyTrackingConfigPatch]
   );
 
   const handleChangePartState = useCallback(
@@ -1747,6 +2015,32 @@ export function App() {
     [activePack.props, extras.propsTitle, extras.toastPropsAllOff, extras.toastPropsAllOn, pushHistory, pushSharedControl, showToast]
   );
 
+  /** One tap takes every outfit accessory off; tapping again once all are off puts them back. */
+  const handleToggleOutfitAccessories = useCallback(() => {
+    if (outfitAccessoryIds.length === 0) return;
+    const visible = countWornOutfitAccessories(outfitAccessoryIds, partStatesRef.current) === 0;
+    pushHistory(extras.outfitAccessoriesTitle);
+    const visPatch: Record<string, boolean> = {};
+    for (const id of outfitAccessoryIds) visPatch[id] = visible;
+    setPartStates((prev) => {
+      const next = { ...prev };
+      for (const id of outfitAccessoryIds) {
+        next[id] = { ...(next[id] ?? { visible: true, opacity: 1 }), visible };
+      }
+      return next;
+    });
+    pushSharedControl({ partVisibility: visPatch });
+    showToast(visible ? extras.toastOutfitAccessoriesOn : extras.toastOutfitAccessoriesOff, { canUndo: true });
+  }, [
+    extras.outfitAccessoriesTitle,
+    extras.toastOutfitAccessoriesOff,
+    extras.toastOutfitAccessoriesOn,
+    outfitAccessoryIds,
+    pushHistory,
+    pushSharedControl,
+    showToast,
+  ]);
+
   const handleResetParts = useCallback(() => {
     if (!manifest) return;
     pushHistory(extras.resetLayers);
@@ -1790,12 +2084,14 @@ export function App() {
       });
       if (plan.stopWebcam) {
         clearCamera();
+      } else if (src === 'iphone') {
+        restorePrivacyMode();
       }
       if (plan.resetTelemetry) {
         setTelemetry(IDLE_TELEMETRY);
       }
     },
-    [clearCamera, trackerRef]
+    [clearCamera, restorePrivacyMode, trackerRef]
   );
 
   const stopGyro = useCallback(
@@ -1818,8 +2114,11 @@ export function App() {
         setTrackingMode(nextMode);
         if (nextMode === 'webcam' && !petStatusRef.current.webcamActive) {
           petSocketRef.current?.send({ type: 'tracking:command', action: 'start-webcam' });
-        } else if (nextMode !== 'webcam' && petStatusRef.current.webcamActive) {
-          petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
+        } else if (shouldRestorePrivacyOnModeChange(nextMode)) {
+          if (petStatusRef.current.webcamActive) {
+            petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
+          }
+          restorePrivacyMode();
         }
         return;
       }
@@ -1833,6 +2132,8 @@ export function App() {
         if (trackerRef.current.isRunning() || cameraStartRef.current) {
           clearCamera();
           setTelemetry(IDLE_TELEMETRY);
+        } else {
+          restorePrivacyMode();
         }
         const seq = ++gyroStartSeqRef.current;
         void gyroTrackerRef.current
@@ -1886,9 +2187,12 @@ export function App() {
         stopGyro(false);
       }
 
-      if (mode !== 'webcam' && (trackerRef.current.isRunning() || cameraStartRef.current)) {
+      if (shouldRestorePrivacyOnModeChange(mode) && (trackerRef.current.isRunning() || cameraStartRef.current)) {
         stopWebcam(mode);
         return;
+      }
+      if (shouldRestorePrivacyOnModeChange(mode)) {
+        restorePrivacyMode();
       }
       if (
         shouldResetTelemetryOnModeChange({
@@ -1919,6 +2223,7 @@ export function App() {
       clearCamera,
       gyroTrackerRef,
       isObsMode,
+      restorePrivacyMode,
       showToast,
       startWebcam,
       stopGyro,
@@ -1934,9 +2239,9 @@ export function App() {
 
   const handleStartPrivacyTracking = useCallback(() => {
     handleChangeTrackingSource('webcam');
-    setTrackingConfig((c) => ({ ...c, privacyMode: true }));
+    applyTrackingConfigPatch({ privacyMode: true });
     handleChangeMode('webcam');
-  }, [handleChangeMode, handleChangeTrackingSource]);
+  }, [applyTrackingConfigPatch, handleChangeMode, handleChangeTrackingSource]);
 
   const handleSelectExpression = useCallback(
     (id: string) => {
@@ -2094,6 +2399,7 @@ export function App() {
         const res = await requestClosePet();
         if (res.status) setPetStatus(res.status);
         setTelemetry(IDLE_TELEMETRY);
+        restorePrivacyMode();
         showToast(t.toastPetClosed);
       } else {
         const hadWebcam = trackerRef.current.isRunning() || Boolean(cameraStartRef.current);
@@ -2111,6 +2417,9 @@ export function App() {
         const initialState = buildPetSyncState({
           webcamEnabled: hadWebcam,
           audioLipSyncEnabled: hadAudio,
+          ...(hadWebcam
+            ? { trackingConfig: restorePrivacyModeConfig(trackingConfigRef.current) }
+            : {}),
         });
         const res = await requestOpenPet(initialState);
         if (res.ok && res.status) {
@@ -2134,6 +2443,7 @@ export function App() {
     buildPetSyncState,
     clearCamera,
     petBusy,
+    restorePrivacyMode,
     showToast,
     t.toastPetClosed,
     t.toastPetElectronMissing,
@@ -2317,6 +2627,7 @@ export function App() {
       url.searchParams.set('bg', renderOptions.backgroundStyle);
     }
     if (stageCast.guests.length > 0) url.searchParams.set('cast', encodeCast(stageCast));
+    if (activeAccessoryRepo) url.searchParams.set('accessories', activeAccessoryRepo);
     if (holoCardOpen) {
       url.searchParams.set('card', '1');
     }
@@ -2438,7 +2749,9 @@ export function App() {
             });
           }
           if (ctrl.trackingConfig) {
-            setTrackingConfig((c) => ({ ...c, ...ctrl.trackingConfig }));
+            const nextCtrlCfg = mergeTrackingConfig(trackingConfigRef.current, ctrl.trackingConfig);
+            trackingConfigRef.current = nextCtrlCfg;
+            setTrackingConfig(nextCtrlCfg);
           }
           if (ctrl.calibrateSeq && ctrl.calibrateSeq > lastAppliedCalibrateSeqRef.current) {
             lastAppliedCalibrateSeqRef.current = ctrl.calibrateSeq;
@@ -2943,8 +3256,20 @@ export function App() {
   const handleChangeCast = useCallback((updater: (prev: StageCast) => StageCast) => {
     setStageCast(updater);
   }, []);
-  const handleToggleCastPanel = useCallback(() => setCastPanelOpen((v) => !v), []);
+  const handleToggleCastPanel = useCallback(() => {
+    setAccessoryPanelOpen(false);
+    setCastPanelOpen((v) => !v);
+  }, []);
   const handleCloseCastPanel = useCallback(() => setCastPanelOpen(false), []);
+  const handleToggleAccessoryPanel = useCallback(() => {
+    setCastPanelOpen(false);
+    setAccessoryPanelOpen((v) => !v);
+  }, []);
+  const handleCloseAccessoryPanel = useCallback(() => setAccessoryPanelOpen(false), []);
+  const handleChangeWornAccessories = useCallback(
+    (updater: (prev: WornAccessory[]) => WornAccessory[]) => setWornAccessories(updater),
+    []
+  );
   const handleGuestLoadError = useCallback(
     (message: string) => showToast(stageCopy.guestLoadFailed.replace('{msg}', message)),
     [showToast, stageCopy.guestLoadFailed]
@@ -3008,6 +3333,13 @@ export function App() {
   useEffect(() => {
     if (isObsMode) return;
     const onKey = (e: KeyboardEvent) => {
+      if (privacyConfirmOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setPrivacyConfirmOpen(false);
+        }
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -3065,6 +3397,9 @@ export function App() {
       } else if (lower === 'h') {
         e.preventDefault();
         handleToggleChrome();
+      } else if (lower === 'a' && outfitAccessoryIds.length > 0) {
+        e.preventDefault();
+        handleToggleOutfitAccessories();
       } else if (e.key === '0') {
         e.preventDefault();
         handleResetView();
@@ -3089,9 +3424,12 @@ export function App() {
     handleSelectExpression,
     handleToggleChrome,
     handleToggleInspector,
+    handleToggleOutfitAccessories,
     handleToggleTheme,
     handleUndo,
     isObsMode,
+    outfitAccessoryIds.length,
+    privacyConfirmOpen,
     shortcutsOpen,
   ]);
 
@@ -3129,6 +3467,9 @@ export function App() {
             castOpen={castPanelOpen}
             castCount={stageCast.guests.length + 1}
             onToggleCast={handleToggleCastPanel}
+            accessoryOpen={accessoryPanelOpen}
+            accessoryCount={wornAccessories.length}
+            onToggleAccessories={handleToggleAccessoryPanel}
             onUploadBackground={handlePickBackground}
             onChangeRenderOptions={handleChangeRenderOptions}
             musicChoice={musicChoice}
@@ -3164,6 +3505,8 @@ export function App() {
                 partStates={partStates}
                 onToggleProp={handleToggleProp}
                 onToggleAllProps={handleToggleAllProps}
+                outfitAccessoryIds={outfitAccessoryIds}
+                onToggleOutfitAccessories={handleToggleOutfitAccessories}
                 trackingConfig={trackingConfig}
                 onChangeTrackingConfig={handleChangeTrackingConfig}
                 telemetry={telemetry}
@@ -3246,6 +3589,8 @@ export function App() {
           characterProps={activePack.props}
           onToggleProp={handleToggleProp}
           onToggleAllProps={handleToggleAllProps}
+          outfitAccessoryIds={outfitAccessoryIds}
+          onToggleOutfitAccessories={handleToggleOutfitAccessories}
           activeSheet={mobileSheet}
           onChangeSheet={setMobileSheet}
           trackingMode={trackingMode}
@@ -3255,6 +3600,8 @@ export function App() {
           onUploadBackground={handlePickBackground}
           castCount={stageCast.guests.length + 1}
           onToggleCast={handleToggleCastPanel}
+          accessoryCount={wornAccessories.length}
+          onToggleAccessories={handleToggleAccessoryPanel}
           onChangeRenderOptions={handleChangeRenderOptions}
           musicChoice={musicChoice}
           hasCustomMusic={Boolean(customMusicUrl)}
@@ -3739,6 +4086,19 @@ export function App() {
         />
       )}
 
+      {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && (
+        <AccessoryLibraryPanel
+          open={accessoryPanelOpen}
+          onClose={handleCloseAccessoryPanel}
+          isMobile={isMobile}
+          worn={wornAccessories}
+          onChangeWorn={handleChangeWornAccessories}
+          activeRepoSpec={activeAccessoryRepo}
+          onChangeActiveRepoSpec={setActiveAccessoryRepo}
+          onToast={showToast}
+        />
+      )}
+
       <input
         ref={backgroundFileRef}
         type="file"
@@ -3778,6 +4138,8 @@ export function App() {
           partStates={partStates}
           onToggleProp={handleToggleProp}
           onToggleAllProps={handleToggleAllProps}
+          outfitAccessoryIds={outfitAccessoryIds}
+          onToggleOutfitAccessories={handleToggleOutfitAccessories}
           trackingMode={trackingMode}
           onChangeMode={handleChangeMode}
           onStartPrivacyTracking={handleStartPrivacyTracking}
@@ -3788,6 +4150,7 @@ export function App() {
           onChangeRenderOptions={handleChangeRenderOptions}
           onUploadBackground={handlePickBackground}
           onToggleCast={handleToggleCastPanel}
+          onToggleAccessories={handleToggleAccessoryPanel}
           musicChoice={musicChoice}
           hasCustomMusic={Boolean(customMusicUrl)}
           onChangeMusic={handleChangeMusic}
@@ -3840,6 +4203,13 @@ export function App() {
       {/* Keyboard Shortcuts Reference Modal (?) */}
       {!isObsMode && <ShortcutHelpModal open={shortcutsOpen} onClose={handleCloseShortcuts} />}
       {!isObsMode && <CubismExportDialog result={cubismExportResult} onClose={handleCloseCubismExport} />}
+      {!isObsMode && (
+        <PrivacyConfirmDialog
+          open={privacyConfirmOpen}
+          onCancel={handleCancelPrivacyOff}
+          onConfirm={handleConfirmPrivacyOff}
+        />
+      )}
       {!isObsMode && !isMobile && (
         <StudioTour open={tourOpen} isMobile={false} onClose={handleCloseTour} />
       )}

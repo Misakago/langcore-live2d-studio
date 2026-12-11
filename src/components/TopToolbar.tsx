@@ -16,6 +16,7 @@ import {
   Sparkles,
   Sun,
   Users,
+  Ribbon,
   Video,
 } from 'lucide-react';
 import type { CharacterId, RenderOptions, TrackingMode } from '../types/live2d';
@@ -36,6 +37,7 @@ import {
 } from './BrandLinkWithGuide';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { STAGE_COPY } from '../stage/stageI18n';
+import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import { OptionMenu, type MusicChoice } from './OptionMenu';
 
 interface TopToolbarProps {
@@ -48,6 +50,9 @@ interface TopToolbarProps {
   castOpen?: boolean;
   castCount?: number;
   onToggleCast?: () => void;
+  accessoryOpen?: boolean;
+  accessoryCount?: number;
+  onToggleAccessories?: () => void;
   onUploadBackground: () => void;
   onChangeRenderOptions: (patch: Partial<RenderOptions>) => void;
   musicChoice: MusicChoice;
@@ -144,6 +149,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     castOpen = false,
     castCount = 1,
     onToggleCast,
+    accessoryOpen = false,
+    accessoryCount = 0,
+    onToggleAccessories,
     onUploadBackground,
     onChangeRenderOptions,
     musicChoice,
@@ -282,6 +290,30 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               <Users className="w-3.5 h-3.5" />
               <span className="hidden min-[1440px]:inline">{stageCopy.castButton}</span>
               {castCount > 1 && <span className="tabular-nums">{castCount}</span>}
+            </button>
+          )}
+
+          {onToggleAccessories && (
+            <button
+              type="button"
+              data-accessory-library-toggle=""
+              onClick={onToggleAccessories}
+              aria-pressed={accessoryOpen}
+              className="md3-interactive flex items-center gap-1.5 h-8.5 px-2.5 rounded-full text-[12px] font-medium cursor-pointer"
+              style={{
+                background: accessoryOpen || accessoryCount > 0
+                  ? 'var(--md-sys-color-primary-container)'
+                  : 'var(--md-sys-color-surface-container)',
+                color: accessoryOpen || accessoryCount > 0
+                  ? 'var(--md-sys-color-on-primary-container)'
+                  : 'var(--md-sys-color-on-surface-variant)',
+                border: '1px solid var(--md-sys-color-outline-variant)',
+              }}
+              title={ACCESSORY_COPY[locale].title}
+            >
+              <Ribbon className="w-3.5 h-3.5" />
+              <span className="hidden min-[1440px]:inline">{ACCESSORY_COPY[locale].button}</span>
+              {accessoryCount > 0 && <span className="tabular-nums">{accessoryCount}</span>}
             </button>
           )}
 

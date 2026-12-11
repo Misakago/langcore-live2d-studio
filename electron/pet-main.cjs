@@ -9,42 +9,15 @@ const {
   scaleBoundsFromTopLeft,
   validateBoundsOnDisplays,
 } = require('./petBounds.cjs');
+const {
+  createPlatformInput,
+  resolveLockedPassthroughState,
+  shouldForwardLockedMouseEvents,
+} = require('./petInput.cjs');
 
-// Optional Win32 FFI via koffi (non-intrusive Ctrl/mouse polling + Win11 DWM frameless titlebar suppression)
-const VK_LBUTTON = 0x01;
-const VK_CONTROL = 0x11;
+let platformInput = null;
 let win32Api = null;
-if (process.platform === 'win32') {
-  try {
-    const koffi = require('koffi');
-    const user32 = koffi.load('user32.dll');
-    const dwmapi = koffi.load('dwmapi.dll');
-    win32Api = {
-      GetAsyncKeyState: user32.func('short __stdcall GetAsyncKeyState(int vKey)'),
-      GetWindowLongW: user32.func('int __stdcall GetWindowLongW(void* hWnd, int nIndex)'),
-      SetWindowLongW: user32.func(
-        'int __stdcall SetWindowLongW(void* hWnd, int nIndex, int dwNewLong)'
-      ),
-      SetWindowPos: user32.func(
-        'int __stdcall SetWindowPos(void* hWnd, void* hWndInsertAfter, int X, int Y, int cx, int cy, uint32 uFlags)'
-      ),
-      DwmSetWindowAttribute: dwmapi.func(
-        'long __stdcall DwmSetWindowAttribute(void* hWnd, uint32 dwAttribute, const uint32* pvAttribute, uint32 cbAttribute)'
-      ),
-    };
-  } catch {
-    win32Api = null;
-  }
-}
-
-function isKeyDown(vk) {
-  if (!win32Api) return false;
-  try {
-    return (win32Api.GetAsyncKeyState(vk) & 0x8000) !== 0;
-  } catch {
-    return false;
-  }
-}
+let lockedForwardFallback = false;
 
 /**
  * Strip Windows 11 DWM non-client caption bar / border / rounded-corner artifacts
@@ -114,6 +87,14 @@ if (!gotSingleInstanceLock) {
   process.exit(0);
 }
 
+// Cross-platform optional FFI via koffi (Win32 user32/dwmapi, macOS CoreGraphics, Linux X11)
+platformInput = createPlatformInput();
+win32Api = platformInput.win32Api;
+lockedForwardFallback = shouldForwardLockedMouseEvents({
+  platform: process.platform,
+  hasNativeControlPolling: platformInput.hasControlPolling,
+});
+
 let win = null;
 let tray = null;
 let cursorTimer = null;
@@ -121,6 +102,7 @@ let gestureTimer = null;
 let saveBoundsTimer = null;
 let isQuitting = false;
 let currentPassthrough = true;
+let currentForward = true;
 let lastCtrlUnlockArmed = false;
 
 let dragState = null;
@@ -208,7 +190,7 @@ function stopGestureLoop(shouldSave = false) {
 
 function stepDragNow() {
   if (!win || win.isDestroyed() || !dragState) return;
-  if (win32Api && !isKeyDown(VK_LBUTTON)) {
+  if (platformInput.hasLeftMousePolling && !platformInput.isLeftMousePressed()) {
     stopGestureLoop(true);
     return;
   }
@@ -231,7 +213,7 @@ function stepDragNow() {
 
 function stepResizeNow() {
   if (!win || win.isDestroyed() || !resizeState) return;
-  if (win32Api && !isKeyDown(VK_LBUTTON)) {
+  if (platformInput.hasLeftMousePolling && !platformInput.isLeftMousePressed()) {
     stopGestureLoop(true);
     return;
   }
@@ -250,27 +232,33 @@ function stepResizeNow() {
   applyWindowShape(win, next);
 }
 
-function applyPassthrough(passthrough) {
+function setWindowIgnoreMouseEvents(passthrough, forward) {
   if (!win || win.isDestroyed()) return;
-  if (trayState.clickThroughLocked && !lastCtrlUnlockArmed) {
-    if (!currentPassthrough) {
-      currentPassthrough = true;
-      win.setIgnoreMouseEvents(true);
-    }
-    return;
-  }
-  const next = Boolean(passthrough);
-  if (next === currentPassthrough) return;
-  currentPassthrough = next;
-  if (next) {
-    if (trayState.clickThroughLocked) {
-      win.setIgnoreMouseEvents(true);
-    } else {
+  if (passthrough === currentPassthrough && forward === currentForward) return;
+  currentPassthrough = passthrough;
+  currentForward = forward;
+  if (passthrough) {
+    if (forward) {
       win.setIgnoreMouseEvents(true, { forward: true });
+    } else {
+      win.setIgnoreMouseEvents(true);
     }
   } else {
     win.setIgnoreMouseEvents(false);
   }
+}
+
+function applyPassthrough(passthrough, rendererCtrlArmed = false) {
+  if (!win || win.isDestroyed()) return;
+  const next = resolveLockedPassthroughState({
+    clickThroughLocked: trayState.clickThroughLocked,
+    hasNativeControlPolling: platformInput.hasControlPolling,
+    nativeCtrlArmed: lastCtrlUnlockArmed,
+    rendererCtrlArmed,
+    allowForwardFallback: lockedForwardFallback,
+    requestedPassthrough: passthrough,
+  });
+  setWindowIgnoreMouseEvents(next.passthrough, next.forward);
 }
 
 function setClickThroughLocked(locked) {
@@ -281,11 +269,13 @@ function setClickThroughLocked(locked) {
     lastCtrlUnlockArmed = false;
   }
   if (win && !win.isDestroyed()) {
+    const forward = next ? lockedForwardFallback : true;
     currentPassthrough = true;
-    if (next) {
-      win.setIgnoreMouseEvents(true);
-    } else {
+    currentForward = forward;
+    if (forward) {
       win.setIgnoreMouseEvents(true, { forward: true });
+    } else {
+      win.setIgnoreMouseEvents(true);
     }
   }
   rebuildTrayMenu();
@@ -306,6 +296,9 @@ function setWindowVisible(visible) {
   } else {
     stopGestureLoop(false);
     lastCtrlUnlockArmed = false;
+    if (trayState.clickThroughLocked) {
+      setWindowIgnoreMouseEvents(true, lockedForwardFallback);
+    }
     win.hide();
     stopCursorPolling();
   }
@@ -342,19 +335,24 @@ function startCursorPolling() {
       localX >= 0 && localY >= 0 && localX < bounds.width && localY < bounds.height;
 
     // Only poll Ctrl when cursor is inside the pet window bounds (zero interference elsewhere)
-    const ctrlPressed = insideBounds && isKeyDown(VK_CONTROL);
-    const ctrlUnlockArmed = trayState.clickThroughLocked && ctrlPressed;
-    if (lastCtrlUnlockArmed && !ctrlUnlockArmed && trayState.clickThroughLocked) {
-      // Ctrl released or cursor left while locked -> immediately restore pure click-through
-      currentPassthrough = true;
-      win.setIgnoreMouseEvents(true);
+    let ctrlPressed = false;
+    if (platformInput.hasControlPolling) {
+      ctrlPressed = insideBounds && platformInput.isControlPressed();
+      const ctrlUnlockArmed = trayState.clickThroughLocked && ctrlPressed;
+      if (lastCtrlUnlockArmed && !ctrlUnlockArmed && trayState.clickThroughLocked) {
+        // Ctrl released or cursor left while locked -> immediately restore pure click-through
+        setWindowIgnoreMouseEvents(true, lockedForwardFallback);
+      }
+      lastCtrlUnlockArmed = ctrlUnlockArmed;
+    } else if (!insideBounds && trayState.clickThroughLocked) {
+      setWindowIgnoreMouseEvents(true, lockedForwardFallback);
     }
-    lastCtrlUnlockArmed = ctrlUnlockArmed;
 
     win.webContents.send('pet:cursor-tick', {
       normalized: { x: nx, y: ny },
       local: { x: localX, y: localY, insideBounds },
       ctrlPressed,
+      ctrlPollingAvailable: platformInput.hasControlPolling,
     });
   }, 33);
 }
@@ -510,8 +508,8 @@ function setupMediaPermissions() {
 }
 
 function setupIpc() {
-  ipcMain.on('pet:set-passthrough', (_event, passthrough) => {
-    applyPassthrough(passthrough);
+  ipcMain.on('pet:set-passthrough', (_event, passthrough, ctrlUnlockArmed) => {
+    applyPassthrough(passthrough, Boolean(ctrlUnlockArmed));
   });
 
   ipcMain.on('pet:drag-start', () => {
@@ -673,6 +671,7 @@ function createPetWindow() {
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setIgnoreMouseEvents(true, { forward: true });
   currentPassthrough = true;
+  currentForward = true;
 
   win.once('ready-to-show', () => {
     if (!win || win.isDestroyed()) return;
@@ -694,6 +693,7 @@ function createPetWindow() {
     process.stderr.write(`[pet-main] did-fail-load ${errorCode} ${errorDescription} (${validatedURL})\n`);
   });
   win.webContents.on('render-process-gone', (_event, details) => {
+    stopGestureLoop(false);
     process.stderr.write(`[pet-main] render-process-gone: ${details.reason}\n`);
   });
 
@@ -726,6 +726,7 @@ app.on('before-quit', () => {
   stopGestureLoop(false);
   stopCursorPolling();
   flushSaveBoundsNow();
+  platformInput?.dispose();
   if (tray) {
     tray.destroy();
     tray = null;

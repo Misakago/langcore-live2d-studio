@@ -178,5 +178,20 @@
       "ja": "龍角シスター",
       "ko": "용뿔 수녀"
     }
+  },
+  {
+    "id": "bv1jjcwzfeqj",
+    "platform": "bilibili",
+    "cover": "bv1jjcwzfeqj.jpg",
+    "href": "https://www.bilibili.com/video/BV1JJCWzfEQj/",
+    "author": "一只星立",
+    "date": "2026-12-11",
+    "title": {
+      "zh-CN": "手绘精修 OC",
+      "zh-TW": "手繪精修 OC",
+      "en": "Hand-Retouched OC",
+      "ja": "手描き仕上げ OC",
+      "ko": "손그림 보정 OC"
+    }
   }
 ]

@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Search,
   Shield,
+  Shirt,
   SlidersHorizontal,
   Smile,
   Sparkles,
@@ -30,6 +31,7 @@ import {
   Video,
   Wind,
   X,
+  Ribbon,
 } from 'lucide-react';
 import {
   EXPRESSION_PRESETS,
@@ -39,11 +41,13 @@ import {
 } from '../types/live2d';
 import { CHARACTER_PACKS, resolvePackCopy, resolvePropLabel } from '../characters/registry';
 import type { CharacterPropSpec } from '../characters/types';
+import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 import { useI18n } from '../i18n/translations';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
 import { useStudioExtras } from './studioI18nExtras';
 import type { MusicChoice } from './OptionMenu';
 import { STAGE_COPY } from '../stage/stageI18n';
+import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 
 export interface CommandItem {
   id: string;
@@ -68,6 +72,8 @@ interface CommandPaletteProps {
   partStates: Record<string, { visible: boolean; opacity: number }>;
   onToggleProp: (propId: string) => void;
   onToggleAllProps: (visible: boolean) => void;
+  outfitAccessoryIds: readonly string[];
+  onToggleOutfitAccessories: () => void;
   trackingMode: TrackingMode;
   onChangeMode: (mode: TrackingMode) => void;
   onStartPrivacyTracking: () => void;
@@ -78,6 +84,7 @@ interface CommandPaletteProps {
   onChangeRenderOptions: (patch: Partial<RenderOptions>) => void;
   onUploadBackground: () => void;
   onToggleCast?: () => void;
+  onToggleAccessories?: () => void;
   musicChoice: MusicChoice;
   hasCustomMusic?: boolean;
   onChangeMusic: (choice: MusicChoice) => void;
@@ -153,6 +160,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     partStates,
     onToggleProp,
     onToggleAllProps,
+    outfitAccessoryIds,
+    onToggleOutfitAccessories,
     trackingMode,
     onChangeMode,
     onStartPrivacyTracking,
@@ -163,6 +172,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     onChangeRenderOptions,
     onUploadBackground,
     onToggleCast,
+    onToggleAccessories,
     musicChoice,
     hasCustomMusic = false,
     onChangeMusic,
@@ -304,6 +314,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
         }
       }
 
+      // 3C. Outfit accessories (one command takes them all off / puts them back)
+      if (outfitAccessoryIds.length > 0) {
+        const anyWorn = countWornOutfitAccessories(outfitAccessoryIds, partStates) > 0;
+        items.push({
+          id: 'action-outfit-accessories',
+          group: 'actions',
+          title: `${extras.outfitAccessoriesTitle}: ${anyWorn ? extras.outfitAccessoriesOff : extras.outfitAccessoriesOn}`,
+          keywords:
+            'outfit accessories take off remove detach strap ribbon pouch 配饰 饰品 拆下 拆掉 脱下 摘掉 戴回 飘带 腰包 衣服',
+          shortcut: 'A',
+          active: !anyWorn,
+          icon: <Shirt className="w-4 h-4" />,
+          run: onToggleOutfitAccessories,
+        });
+      }
+
       // 4. Actions (Theme, Wireframe, Background, Snapshot, Reset, Inspector, Undo/Redo, Export)
       items.push(
         ...(onToggleHoloCard
@@ -391,6 +417,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
                 keywords: 'cast multi character stage together duo 同台 多人 多角色 双人 合演 舞台 一起',
                 icon: <Users className="w-4 h-4" />,
                 run: onToggleCast,
+              },
+            ]
+          : []),
+        ...(onToggleAccessories
+          ? [
+              {
+                id: 'action-accessory-library',
+                group: 'actions' as const,
+                title: ACCESSORY_COPY[locale].title,
+                keywords: ACCESSORY_COPY[locale].paletteKeywords,
+                icon: <Ribbon className="w-4 h-4" />,
+                run: onToggleAccessories,
               },
             ]
           : []),
@@ -590,6 +628,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onToggleHoloCard,
       onStartPrivacyTracking,
       onToggleAllProps,
+      onToggleOutfitAccessories,
+      outfitAccessoryIds,
       onToggleAudioLipSync,
       onToggleInspector,
       onToggleProp,
@@ -598,6 +638,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       partStates,
       backgroundStyle,
       onToggleCast,
+      onToggleAccessories,
       showMeshWireframe,
       t,
       theme,

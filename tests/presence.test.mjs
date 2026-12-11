@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAX_PRESENCE_SESSIONS, PRESENCE_TTL_MS, touchPresence } from '../server/presenceCore.ts';
+import {
+  buildStarHistoryUpstreamUrl,
+  MAX_PRESENCE_SESSIONS,
+  PRESENCE_TTL_MS,
+  touchPresence,
+} from '../server/presenceCore.ts';
 import {
   PRESENCE_ID_KEY,
   PRESENCE_ID_PATTERN,
@@ -135,4 +140,21 @@ test('getOrCreatePresenceId persists valid IDs and survives storage + insecure-c
   };
   const fallbackId = getOrCreatePresenceId(throwingStorage, { randomUUID: undefined });
   assert.match(fallbackId, PRESENCE_ID_PATTERN);
+});
+
+test('buildStarHistoryUpstreamUrl normalizes theme and rolls cache bucket every 30 minutes', () => {
+  const t0 = 1_800_000 * 1000; // exact bucket 1000
+  const lightUrl = new URL(buildStarHistoryUpstreamUrl('light', t0));
+  assert.equal(lightUrl.origin + lightUrl.pathname, 'https://api.star-history.com/chart');
+  assert.equal(lightUrl.searchParams.get('repos'), 'misakago/langcore-live2d-studio');
+  assert.equal(lightUrl.searchParams.get('type'), 'date');
+  assert.equal(lightUrl.searchParams.get('theme'), null);
+  assert.equal(lightUrl.searchParams.get('v'), '1000');
+
+  const darkUrl = new URL(buildStarHistoryUpstreamUrl('dark', t0 + 1_800_000));
+  assert.equal(darkUrl.searchParams.get('theme'), 'dark');
+  assert.equal(darkUrl.searchParams.get('v'), '1001');
+
+  const sanitized = new URL(buildStarHistoryUpstreamUrl('evil<script>', t0));
+  assert.equal(sanitized.searchParams.get('theme'), null);
 });

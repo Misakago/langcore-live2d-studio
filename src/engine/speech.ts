@@ -10,6 +10,13 @@
  */
 
 import {
+  analyzeAudioBuffer,
+  alignTimelineToAudio,
+  extractLiveFormantCues,
+  sampleAudioFrame,
+  type AudioLipAnalysis,
+} from './audioLipSync';
+import {
   buildVisemeTimeline,
   findSegmentAt,
   findSegmentByChar,
@@ -28,6 +35,8 @@ export interface SpeechSettings {
   rate: number;
   /** 音高，仅浏览器引擎有效 */
   pitch: number;
+  /** 口型变化速度倍率（0.3–1.5，越小越柔和舒缓，默认 0.65） */
+  lipSpeed: number;
   /** 浏览器音色 voiceURI，空串表示自动匹配 */
   voiceURI: string;
   cloudBaseUrl: string;
@@ -41,6 +50,8 @@ export interface MouthShape {
   form: number;
   funnel: number;
   pucker: number;
+  /** 当前语音能量 [0..1]，可用于驱动轻微说话点头与眉部律动 */
+  energy?: number;
 }
 
 export interface SpeechVoiceOption {
@@ -70,6 +81,7 @@ const DEFAULT_SETTINGS: SpeechSettings = {
   engine: 'browser',
   rate: 1,
   pitch: 1,
+  lipSpeed: 0.75,
   voiceURI: '',
   cloudBaseUrl: 'https://api.openai.com/v1',
   cloudApiKey: '',
@@ -183,13 +195,15 @@ export class SpeechEngine {
   /** 该音色是否支持 boundary；不支持时用实测语速修正估算时间轴 */
   private voiceHasBoundary = false;
   private paceScale = 1;
-  private readonly shape: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
+  private readonly shape: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0, energy: 0 };
+  private speechEnergy = 0;
 
   private ctx: AudioContext | null = null;
   private source: AudioBufferSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
-  private pcm: Uint8Array<ArrayBuffer> | null = null;
-  private amplitude = 0;
+  private freqDb: Float32Array<ArrayBuffer> | null = null;
+  private audioAnalysis: AudioLipAnalysis | null = null;
+  private audioStartCtxTime = 0;
 
   constructor() {
     this.settings = loadSettings();
@@ -290,14 +304,60 @@ export class SpeechEngine {
     let tForm = VISEME_SHAPES.REST.form;
     let tFunnel = 0;
     let tPucker = 0;
+    let targetEnergy = 0;
+    let isSilenceRelease = !this.speaking;
 
     if (this.speaking) {
-      // 浏览器引擎直接看合成器是否在出声：分块之间、或音频已停但 onend 还没来时立刻闭嘴
-      if (this.isAudioAudible()) {
-        let elapsed = now - this.startedAt - this.shiftMs;
+      if (this.audioAnalysis && this.ctx) {
+        // 云端 TTS 真实音频时钟 + 42ms 视觉提前量（Lookahead）+ 预扫描波形 VAD + 实时 FFT 共振峰微调
+        const LOOKAHEAD_MS = 42;
+        const playMs = Math.max(0, (this.ctx.currentTime - this.audioStartCtxTime) * 1000);
+        const lookFrame = sampleAudioFrame(this.audioAnalysis, playMs + LOOKAHEAD_MS);
+        const liveFrame = sampleAudioFrame(this.audioAnalysis, playMs);
+        const voiceEnv = Math.max(lookFrame.energy, liveFrame.energy * 0.85);
+        const isAudioSilent = !lookFrame.voiced && !liveFrame.voiced && voiceEnv < 0.055;
+
+        if (isAudioSilent) {
+          isSilenceRelease = true;
+        } else {
+          const seg = findSegmentAt(this.timeline, playMs + LOOKAHEAD_MS);
+          const viseme = seg?.viseme ?? 'REST';
+          const target = VISEME_SHAPES[viseme];
+          const formant = this.readFormantCues();
+
+          // 如果文本估到短停顿但音频实际在发声（如语气词/笑声），给自然柔和的开口兜底
+          if (viseme === 'REST' && voiceEnv > 0.22) {
+            tOpen = clamp(voiceEnv * 0.62, 0, 0.72);
+            tForm = 0.25 + formant.formBias * 0.35;
+            tFunnel = formant.roundBias * 0.45;
+            tPucker = formant.roundBias * 0.22;
+          } else {
+            tOpen = target.open;
+            tForm = target.form;
+            tFunnel = target.funnel;
+            tPucker = target.pucker;
+          }
+
+          // 真实音量包络调制（零托底，轻声收小、重音放大）+ 齿擦音（s/sh/x/f）自动收小下巴开度
+          const loudnessGain = 0.24 + 0.88 * voiceEnv;
+          const sib = Math.max(lookFrame.sibilant, formant.sibilance * formant.confidence);
+          const sibDamp = 1 - sib * 0.42;
+          tOpen = clamp(tOpen * loudnessGain * sibDamp, 0, 1);
+
+          // 叠加约 18% 实时频谱共振峰微调，保留拼音口型准确度的同时增强声学灵动感
+          if (formant.confidence > 0.18) {
+            const blend = 0.18 * formant.confidence;
+            tForm = clamp(tForm + (formant.formBias * 0.55 - tForm) * blend, -1, 1);
+            tFunnel = clamp(tFunnel + (formant.roundBias * 0.65 - tFunnel) * blend * 0.7, 0, 1);
+            tPucker = clamp(tPucker + (formant.roundBias * 0.35 - tPucker) * blend * 0.5, 0, 1);
+          }
+          targetEnergy = voiceEnv;
+        }
+      } else if (this.isAudioAudible()) {
+        // 浏览器内置 TTS：始终按真实 1.0x 进度走（保留 boundary 校准）+ 35ms 视觉提前量
+        const elapsedRaw = Math.max(0, now - this.startedAt - this.shiftMs + 35);
         const total = this.timeline.totalMs;
-        // 估算时间轴跑完了但音频还在播：循环驱动，保证「有声就有口型」，不会提前闭嘴
-        if (total > 0 && elapsed > total) elapsed %= total;
+        const elapsed = total > 0 && elapsedRaw > total ? elapsedRaw % total : elapsedRaw;
         const seg = findSegmentAt(this.timeline, elapsed);
         if (seg) {
           const target = VISEME_SHAPES[seg.viseme];
@@ -305,26 +365,38 @@ export class SpeechEngine {
           tForm = target.form;
           tFunnel = target.funnel;
           tPucker = target.pucker;
+          targetEnergy = seg.viseme === 'REST' ? 0 : Math.min(1, target.open * 0.85);
+          isSilenceRelease = seg.viseme === 'REST';
         }
-      }
-      if (this.analyser) {
-        const amp = this.readAmplitude();
-        tOpen = clamp(tOpen * (0.45 + 0.75 * amp), 0, 1);
+      } else {
+        isSilenceRelease = true;
       }
     }
 
-    const k = this.speaking ? 26 : 16;
-    const alpha = 1 - Math.exp(-k * Math.max(0.001, dtSec));
+    // 非对称肌肉动力学：开口利落（快 Attack），闭口柔和（慢 Release），静音停顿干脆收拢
+    // lipSpeed 只调肌肉响应柔和度，不再拖慢时间轴导致音画脱节
+    const lipSpeed = clamp(this.settings.lipSpeed ?? 0.75, 0.3, 1.5);
+    const dt = Math.max(0.001, dtSec);
+    const kOpenUp = 13 + 15 * lipSpeed;
+    const kOpenDown = isSilenceRelease ? 14 + 10 * lipSpeed : 8 + 10 * lipSpeed;
+    const kShape = 7 + 10 * lipSpeed;
+
     const s = this.shape;
-    s.open += (tOpen - s.open) * alpha;
-    s.form += (tForm - s.form) * alpha;
-    s.funnel += (tFunnel - s.funnel) * alpha;
-    s.pucker += (tPucker - s.pucker) * alpha;
+    const aOpen = 1 - Math.exp(-(tOpen >= s.open ? kOpenUp : kOpenDown) * dt);
+    const aShape = 1 - Math.exp(-kShape * dt);
+    const aEnergy = 1 - Math.exp(-10 * dt);
+
+    s.open += (tOpen - s.open) * aOpen;
+    s.form += (tForm - s.form) * aShape;
+    s.funnel += (tFunnel - s.funnel) * aShape;
+    s.pucker += (tPucker - s.pucker) * aShape;
+    this.speechEnergy += (targetEnergy - this.speechEnergy) * aEnergy;
 
     out.open = s.open;
     out.form = s.form;
     out.funnel = s.funnel;
     out.pucker = s.pucker;
+    out.energy = this.speechEnergy;
     return true;
   }
 
@@ -608,26 +680,34 @@ export class SpeechEngine {
       return;
     }
 
+    const analysis = analyzeAudioBuffer(decoded, 10);
     const baseTimeline = await buildVisemeTimeline(text, rate);
-    const actualMs = decoded.duration * 1000;
+    if (token !== this.token) {
+      void ctx.close().catch(() => undefined);
+      return;
+    }
+
+    this.audioAnalysis = analysis;
     this.timeline =
-      baseTimeline.totalMs > 0
-        ? scaleTimeline(baseTimeline, actualMs / baseTimeline.totalMs)
-        : baseTimeline;
+      analysis.islands.length > 0
+        ? alignTimelineToAudio(baseTimeline, analysis)
+        : baseTimeline.totalMs > 0
+          ? scaleTimeline(baseTimeline, analysis.durationMs / baseTimeline.totalMs)
+          : baseTimeline;
     this.shiftMs = 0;
 
     const source = ctx.createBufferSource();
     source.buffer = decoded;
     const analyser = ctx.createAnalyser();
-    analyser.fftSize = 256;
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.45;
     source.connect(analyser);
     analyser.connect(ctx.destination);
 
     this.ctx = ctx;
     this.source = source;
     this.analyser = analyser;
-    this.pcm = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
-    this.amplitude = 0;
+    this.freqDb = new Float32Array(new ArrayBuffer(analyser.frequencyBinCount * 4));
 
     source.onended = () => {
       if (token !== this.token) return;
@@ -637,24 +717,19 @@ export class SpeechEngine {
     await ctx.resume().catch(() => undefined);
     if (token !== this.token) return;
 
-    source.start();
+    this.audioStartCtxTime = ctx.currentTime;
+    source.start(this.audioStartCtxTime);
     this.startedAt = performance.now();
     this.speaking = true;
     this.setStatus('speaking', null);
   }
 
-  private readAmplitude(): number {
-    if (!this.analyser || !this.pcm) return 0;
-    this.analyser.getByteTimeDomainData(this.pcm);
-    let sum = 0;
-    for (let i = 0; i < this.pcm.length; i++) {
-      const n = (this.pcm[i] - 128) / 128;
-      sum += n * n;
+  private readFormantCues() {
+    if (!this.analyser || !this.freqDb || !this.ctx) {
+      return { sibilance: 0, formBias: 0, roundBias: 0, confidence: 0 };
     }
-    const rms = Math.sqrt(sum / this.pcm.length);
-    const raw = clamp((rms - 0.018) * 6.5, 0, 1);
-    this.amplitude += (raw - this.amplitude) * 0.38;
-    return this.amplitude;
+    this.analyser.getFloatFrequencyData(this.freqDb);
+    return extractLiveFormantCues(this.freqDb, this.ctx.sampleRate);
   }
 
   private finish(): void {
@@ -688,7 +763,9 @@ export class SpeechEngine {
       this.source = null;
     }
     this.analyser = null;
-    this.pcm = null;
+    this.freqDb = null;
+    this.audioAnalysis = null;
+    this.audioStartCtxTime = 0;
 
     if (this.ctx) {
       void this.ctx.close().catch(() => undefined);
@@ -697,7 +774,7 @@ export class SpeechEngine {
 
     this.speaking = false;
     this.awaitingStart = false;
-    this.amplitude = 0;
+    this.speechEnergy = 0;
   }
 }
 

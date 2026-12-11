@@ -129,7 +129,11 @@ const LATIN_DIGRAPHS: Record<string, Viseme[]> = {
 
 interface SyllableShape {
   visemes: Viseme[];
-  /** 以鼻音/卷舌收尾，需要一个短促的闭合段 */
+  /** 每个元音占比（与 visemes 等长，和为 1；缺省时均分） */
+  weights?: number[];
+  /** 双唇闭锁类型：b/p/m 为 full，f 为 light，其余声母连读不强行闭死 */
+  bilabial?: 'full' | 'light' | 'none';
+  /** 以鼻音/卷舌收尾 */
   closed: boolean;
 }
 
@@ -164,49 +168,138 @@ function emitSyllable(
   closureMs: number
 ): void {
   const n = Math.max(1, s.visemes.length);
-  const tail = s.closed ? closureMs : 0;
-  const body = Math.max(40, totalMs - closureMs - tail);
-  b.push('REST', closureMs, charIndex);
-  const each = body / n;
-  for (const v of s.visemes) b.push(v, each, charIndex);
-  if (tail > 0) b.push('REST', tail, charIndex);
+  // 仅双唇音（b/p/m）与轻唇齿音（f）插入显式闭唇；其余辅音连读不强行咔哒闭嘴
+  let leadRest = 0;
+  if (s.bilabial === 'full') {
+    leadRest = closureMs;
+  } else if (s.bilabial === 'light') {
+    leadRest = closureMs * 0.55;
+  } else if (s.bilabial === undefined) {
+    // 兼容日文/英文调用方传参
+    leadRest = closureMs * 0.45;
+  }
+
+  const body = Math.max(45, totalMs - leadRest);
+  if (leadRest > 2) {
+    b.push('REST', leadRest, charIndex);
+  }
+  const weights = s.weights && s.weights.length === n ? s.weights : null;
+  const wSum = weights ? weights.reduce((a, c) => a + c, 0) : n;
+  for (let i = 0; i < n; i++) {
+    const share = weights ? weights[i] / Math.max(0.01, wSum) : 1 / n;
+    b.push(s.visemes[i], body * share, charIndex);
+  }
 }
 
+const APICAL_INITIALS = new Set(['zh', 'ch', 'sh', 'r', 'z', 'c', 's']);
+
 function pinyinToVisemes(syllable: string): SyllableShape {
-  let s = syllable.toLowerCase().replace(/ü/g, 'v').replace(/[^a-z]/g, '');
-  const out: Viseme[] = [];
+  const raw = syllable.toLowerCase().replace(/ü/g, 'v').replace(/[^a-z]/g, '');
+  let s = raw;
+  let initial = '';
+  let bilabial: 'full' | 'light' | 'none' = 'none';
 
   if (s.startsWith('yu')) {
-    out.push('U');
-    s = s.slice(2);
-  } else if (s.startsWith('y')) {
-    out.push('I');
-    s = s.slice(1);
-  } else if (s.startsWith('w')) {
-    out.push('U');
-    s = s.slice(1);
+    // yu / yue / yuan / yun 均以撮口 U 起音
+    const rest = s.slice(2);
+    if (rest === '' || rest === 'n') return { visemes: ['U'], bilabial: 'none', closed: rest === 'n' };
+    if (rest === 'e') return { visemes: ['U', 'E'], weights: [0.32, 0.68], bilabial: 'none', closed: false };
+    if (rest.startsWith('an')) return { visemes: ['U', 'A'], weights: [0.34, 0.66], bilabial: 'none', closed: true };
+  }
+
+  if (s.startsWith('y') || s.startsWith('w')) {
+    initial = s[0];
   } else {
     for (const ini of PINYIN_INITIALS) {
       if (s.startsWith(ini)) {
+        initial = ini;
         s = s.slice(ini.length);
         break;
       }
     }
   }
 
-  let closed = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === 'a') out.push('A');
-    else if (c === 'o') out.push('O');
-    else if (c === 'e') out.push('E');
-    else if (c === 'i') out.push('I');
-    else if (c === 'u' || c === 'v') out.push('U');
-    else if (c === 'n' || c === 'g' || c === 'r') closed = true;
+  if (initial === 'b' || initial === 'p' || initial === 'm') bilabial = 'full';
+  else if (initial === 'f') bilabial = 'light';
+
+  // 舌尖元音 zhi / chi / shi / ri / zi / ci / si：不是展唇“衣(I)”，而是自然微收的 E
+  if (APICAL_INITIALS.has(initial) && s === 'i') {
+    return { visemes: ['E'], bilabial, closed: false };
   }
 
-  const deduped = out.filter((v, i) => i === 0 || v !== out[i - 1]);
-  return { visemes: deduped.length > 0 ? deduped : ['E'], closed };
+  // 把 y/w 介音归一为标准韵母串
+  if (initial === 'y') {
+    s = s.slice(1);
+    if (s === 'i' || s === 'in' || s === 'ing') {
+      return { visemes: ['I'], bilabial, closed: s.length > 1 };
+    }
+    s = 'i' + s;
+  } else if (initial === 'w') {
+    s = s.slice(1);
+    if (s === 'u') return { visemes: ['U'], bilabial, closed: false };
+    s = 'u' + s;
+  }
+
+  const closed = /[ngr]$/.test(s);
+  const core = s.replace(/[ngr]+$/, '');
+
+  // 汉语高频复韵母主元音加权表（每个汉字最多 2 个清晰形态，彻底消除三元音快速碎抖）
+  switch (core) {
+    case 'a':
+      return { visemes: ['A'], bilabial, closed };
+    case 'o':
+      return { visemes: ['O'], bilabial, closed };
+    case 'e':
+      return { visemes: ['E'], bilabial, closed };
+    case 'i':
+      return { visemes: ['I'], bilabial, closed };
+    case 'u':
+    case 'v':
+      return { visemes: ['U'], bilabial, closed };
+    case 'ai':
+      return { visemes: ['A', 'I'], weights: [0.68, 0.32], bilabial, closed };
+    case 'ei':
+      return { visemes: ['E', 'I'], weights: [0.68, 0.32], bilabial, closed };
+    case 'ao':
+      return { visemes: ['A', 'O'], weights: [0.62, 0.38], bilabial, closed };
+    case 'ou':
+      return { visemes: ['O', 'U'], weights: [0.64, 0.36], bilabial, closed };
+    case 'ia':
+      return { visemes: ['I', 'A'], weights: [0.30, 0.70], bilabial, closed };
+    case 'ie':
+      return { visemes: ['I', 'E'], weights: [0.30, 0.70], bilabial, closed };
+    case 'iao':
+      return { visemes: ['A', 'O'], weights: [0.58, 0.42], bilabial, closed };
+    case 'iu':
+    case 'iou':
+      return { visemes: ['I', 'U'], weights: [0.32, 0.68], bilabial, closed };
+    case 'io':
+      return { visemes: ['O', 'U'], weights: [0.72, 0.28], bilabial, closed };
+    case 'ua':
+      return { visemes: ['U', 'A'], weights: [0.32, 0.68], bilabial, closed };
+    case 'uo':
+      return { visemes: ['U', 'O'], weights: [0.30, 0.70], bilabial, closed };
+    case 'ui':
+    case 'uei':
+      return { visemes: ['U', 'I'], weights: [0.34, 0.66], bilabial, closed };
+    case 'uai':
+      return { visemes: ['U', 'A'], weights: [0.34, 0.66], bilabial, closed };
+    case 'ue':
+    case 've':
+      return { visemes: ['U', 'E'], weights: [0.32, 0.68], bilabial, closed };
+    default: {
+      const out: Viseme[] = [];
+      for (const c of core) {
+        if (c === 'a') out.push('A');
+        else if (c === 'o') out.push('O');
+        else if (c === 'e') out.push('E');
+        else if (c === 'i') out.push('I');
+        else if (c === 'u' || c === 'v') out.push('U');
+      }
+      const deduped = out.filter((v, i) => i === 0 || v !== out[i - 1]).slice(0, 2);
+      return { visemes: deduped.length > 0 ? deduped : ['E'], bilabial, closed };
+    }
+  }
 }
 
 function fallbackVisemes(ch: string): SyllableShape {

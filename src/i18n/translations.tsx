@@ -142,6 +142,11 @@ export interface TranslationDict {
   waitingFace: string;
   privacy: string;
   privacyLandmarksOnly: string;
+  privacyOffPromptTitle: string;
+  privacyOffPromptBody: string;
+  privacyOffPromptDontShow: string;
+  privacyOffPromptCancel: string;
+  privacyOffPromptConfirm: string;
   calibrate: string;
   mirror: string;
   audioLipSync: string;
@@ -429,6 +434,11 @@ const ZH_CN: TranslationDict = {
   waitingFace: '等待人脸',
   privacy: '隐私',
   privacyLandmarksOnly: '仅捕捉点',
+  privacyOffPromptTitle: '关闭隐私模式？',
+  privacyOffPromptBody: '关闭后将直接展示摄像头实际拍摄的画面。如果正在共享屏幕、录屏或直播，请注意保护隐私。',
+  privacyOffPromptDontShow: '不再提示',
+  privacyOffPromptCancel: '保持隐私模式',
+  privacyOffPromptConfirm: '确认关闭',
   calibrate: '校准',
   mirror: '镜像',
   audioLipSync: '音捕',
@@ -764,6 +774,11 @@ const ZH_TW: TranslationDict = {
   waitingFace: '等待人臉',
   privacy: '隱私',
   privacyLandmarksOnly: '僅捕捉點',
+  privacyOffPromptTitle: '關閉隱私模式？',
+  privacyOffPromptBody: '關閉後將直接顯示攝影機實際拍攝的畫面。如果正在分享螢幕、錄影或直播，請注意保護隱私。',
+  privacyOffPromptDontShow: '不再提示',
+  privacyOffPromptCancel: '保持隱私模式',
+  privacyOffPromptConfirm: '確認關閉',
   calibrate: '校準',
   mirror: '鏡像',
   audioLipSync: '音捕',
@@ -1099,6 +1114,11 @@ const EN: TranslationDict = {
   waitingFace: 'No Face',
   privacy: 'Privacy',
   privacyLandmarksOnly: 'Mesh Only',
+  privacyOffPromptTitle: 'Turn off Privacy Mode?',
+  privacyOffPromptBody: 'Your live camera feed will be displayed directly on screen. Be careful if you are screen-sharing, recording, or streaming.',
+  privacyOffPromptDontShow: 'Don’t show again',
+  privacyOffPromptCancel: 'Keep Privacy On',
+  privacyOffPromptConfirm: 'Turn Off',
   calibrate: 'Zero',
   mirror: 'Mirror',
   audioLipSync: 'Audio',
@@ -1434,6 +1454,11 @@ const JA: TranslationDict = {
   waitingFace: '顔待機中',
   privacy: '非表示',
   privacyLandmarksOnly: '点群のみ',
+  privacyOffPromptTitle: 'プライバシーモードをオフにしますか？',
+  privacyOffPromptBody: 'オフにするとカメラの実際の映像が画面に表示されます。画面共有・録画・配信中はご注意ください。',
+  privacyOffPromptDontShow: '今後表示しない',
+  privacyOffPromptCancel: 'オンのままにする',
+  privacyOffPromptConfirm: 'オフにする',
   calibrate: '補正',
   mirror: '反転',
   audioLipSync: '音声',
@@ -1769,6 +1794,11 @@ const KO: TranslationDict = {
   waitingFace: '얼굴 대기',
   privacy: '익명',
   privacyLandmarksOnly: '포인트만',
+  privacyOffPromptTitle: '프라이버시 모드를 끌까요?',
+  privacyOffPromptBody: '끄면 카메라로 촬영되는 실제 화면이 그대로 표시됩니다. 화면 공유·녹화·방송 중에는 주의해 주세요.',
+  privacyOffPromptDontShow: '다시 보지 않기',
+  privacyOffPromptCancel: '프라이버시 유지',
+  privacyOffPromptConfirm: '끄기',
   calibrate: '보정',
   mirror: '좌우반전',
   audioLipSync: '음성',

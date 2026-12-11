@@ -4,12 +4,19 @@ import {
   type Live2DPartMeta,
   type ParamId,
   type ParamValues,
+  type PartRect,
   type RenderOptions,
   type RigManifest,
 } from '../types/live2d';
 import type { RigBustConfig, EyeGazeConfig } from '../characters/types';
 import { resolveCanvasPixelCoords } from '../types/petBridge';
 import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
+import {
+  computeClosedEyeOpacity,
+  computeStarryEyeOpacity,
+  isClosedEyePartId,
+  isStarryEyePartId,
+} from './eyeLayerOpacity';
 
 const enum PartRole {
   BODY_INNER = 0,
@@ -433,7 +440,7 @@ function classifyPartRole(meta: Live2DPartMeta): {
   // 1. Eyes (exact + prefix sub-parts including eye_L/R_iris_glow)
   if (id.startsWith('eye_L_') || id.startsWith('eye_R_')) {
     sideSign = id.startsWith('eye_L_') ? 1 : -1;
-    if (id.startsWith('eye_L_closed') || id.startsWith('eye_R_closed')) {
+    if (isClosedEyePartId(id)) {
       return { role: PartRole.EYE_CLOSED, sideSign, isExactId: id === 'eye_L_closed' || id === 'eye_R_closed' };
     }
     if (id.startsWith('eye_L_sclera') || id.startsWith('eye_R_sclera')) {
@@ -462,7 +469,7 @@ function classifyPartRole(meta: Live2DPartMeta): {
     if (id.startsWith('eye_L_highlight_sub') || id.startsWith('eye_R_highlight_sub')) {
       return { role: PartRole.EYE_HIGHLIGHT_SUB, sideSign, isExactId: id === 'eye_L_highlight_sub' || id === 'eye_R_highlight_sub' };
     }
-    if (id.startsWith('eye_L_starry') || id.startsWith('eye_R_starry')) {
+    if (isStarryEyePartId(id)) {
       return { role: PartRole.EYE_STARRY, sideSign, isExactId: id === 'eye_L_starry' || id === 'eye_R_starry' };
     }
     if (id.startsWith('eye_L_lashes_upper') || id.startsWith('eye_R_lashes_upper')) {
@@ -1390,6 +1397,33 @@ export class Live2DWebGLRenderer {
     return true;
   }
 
+  /**
+   * Moves / resizes one loaded part in place (no texture reload): rebuilds its rest-pose grid from
+   * the stored UVs and re-roots its pivot. Used for live placement of user-attached accessories.
+   */
+  public updatePartGeometry(partId: string, bounds: PartRect, pivot: readonly [number, number]): boolean {
+    const part = this.partMap.get(partId);
+    if (!part) return false;
+    part.meta.bounds = { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h };
+    part.meta.pivot = [pivot[0], pivot[1]];
+    part.rootX = pivot[0];
+    part.rootY = pivot[1];
+    const base = part.basePositions;
+    const uvs = part.uvs;
+    for (let i = 0; i < base.length; i += 2) {
+      base[i] = bounds.x + uvs[i] * bounds.w;
+      base[i + 1] = bounds.y + uvs[i + 1] * bounds.h;
+    }
+    part.bustAnchorX = bounds.x + bounds.w * 0.5;
+    part.bustAnchorY = bounds.y + bounds.h * 0.75;
+    const bustMode = classifyBustMode(part.role, part.meta, this.manifest?.bust ?? null);
+    part.bustMode = bustMode === BustMode.SOFT ? BustMode.RIGID : bustMode;
+    part.needsDeform = true;
+    part.bufferDirty = true;
+    this.lastParamsValid = false;
+    return true;
+  }
+
   public updatePartState(partStates: Record<string, { visible: boolean; opacity: number }>): void {
     let anyAnimProp = false;
     for (const p of this.parts) {
@@ -1836,8 +1870,7 @@ export class Live2DWebGLRenderer {
     const eyeClosedF = isLeftPart ? this.fClosedFactorL : this.fClosedFactorR;
 
     if (role === PartRole.EYE_CLOSED) {
-      const closedBase = part.meta.opacity > 0.001 ? part.meta.opacity : 1.0;
-      opacity = closedBase * Math.min(1, eyeClosedF);
+      opacity = computeClosedEyeOpacity(part.meta.opacity, eyeClosedF);
     } else if (
       role === PartRole.EYE_SCLERA ||
       role === PartRole.EYE_IRIS ||
@@ -1852,11 +1885,8 @@ export class Live2DWebGLRenderer {
       const closeFade = eyeOpenVal < 0.16 ? Math.max(0, (eyeOpenVal - 0.04) / 0.12) : 1;
       opacity *= Math.max(0, 1 - eyeClosedF * 1.15) * closeFade;
     } else if (role === PartRole.EYE_STARRY) {
-      // Support rigs (like Dafeiyu) where eye_*_starry defaults to opacity: 0 in manifest
-      const starryBase = part.meta.opacity > 0.001 ? part.meta.opacity : 1.0;
       const eyeOpenVal = isLeftPart ? openL : openR;
-      const closeFade = eyeOpenVal < 0.16 ? Math.max(0, (eyeOpenVal - 0.04) / 0.12) : 1;
-      opacity = starryBase * starry * Math.max(0, 1 - eyeClosedF * 1.2) * closeFade;
+      opacity = computeStarryEyeOpacity(part.meta.opacity, starry, eyeClosedF, eyeOpenVal);
     } else if (role === PartRole.EYE_CREASE) {
       opacity *= Math.max(0.28, 1 - eyeClosedF * 0.7);
     }
