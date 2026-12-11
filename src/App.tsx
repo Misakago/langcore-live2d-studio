@@ -71,6 +71,7 @@ import {
   restorePrivacyModeConfig,
   shouldPromptBeforeDisablingPrivacy,
   shouldResetTelemetryOnModeChange,
+  shouldRestorePrivacyOnModeChange,
   writePrivacyWarnDismissed,
 } from './engine/trackingSourceState';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
@@ -702,23 +703,22 @@ export function App() {
 
   const applyTrackingConfigPatch = useCallback(
     (patch: Partial<FaceTrackingConfig>) => {
-      setTrackingConfig((c) => {
-        const next = mergeTrackingConfig(c, patch);
-        pushSharedControl({ trackingConfig: next });
-        return next;
-      });
+      const next = mergeTrackingConfig(trackingConfigRef.current, patch);
+      trackingConfigRef.current = next;
+      setTrackingConfig(next);
+      pushSharedControl({ trackingConfig: next });
     },
     [pushSharedControl]
   );
 
   const restorePrivacyMode = useCallback(() => {
     setPrivacyConfirmOpen(false);
-    setTrackingConfig((c) => {
-      const next = restorePrivacyModeConfig(c);
-      if (next === c) return c;
-      pushSharedControl({ trackingConfig: next });
-      return next;
-    });
+    const cur = trackingConfigRef.current;
+    const next = restorePrivacyModeConfig(cur);
+    if (next === cur) return;
+    trackingConfigRef.current = next;
+    setTrackingConfig(next);
+    pushSharedControl({ trackingConfig: next });
   }, [pushSharedControl]);
 
   const syncHistoryMeta = useCallback(() => {
@@ -1134,7 +1134,12 @@ export function App() {
         setMockTrackingActive(true);
         trackingModeRef.current = 'webcam';
         setTrackingMode('webcam');
-        setTrackingConfig((c) => ({ ...c, privacyMode: true, showLandmarks: true }));
+        const nextMockCfg = mergeTrackingConfig(trackingConfigRef.current, {
+          privacyMode: true,
+          showLandmarks: true,
+        });
+        trackingConfigRef.current = nextMockCfg;
+        setTrackingConfig(nextMockCfg);
       },
       setRenderView: (zoom: number, panX = 0, panY = -0.06) => {
         setRenderOptions((p) => ({ ...p, zoom, panX, panY }));
@@ -1801,8 +1806,10 @@ export function App() {
         setTrackingMode(nextMode);
         if (nextMode === 'webcam' && !petStatusRef.current.webcamActive) {
           petSocketRef.current?.send({ type: 'tracking:command', action: 'start-webcam' });
-        } else if (nextMode !== 'webcam' && petStatusRef.current.webcamActive) {
-          petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
+        } else if (shouldRestorePrivacyOnModeChange(nextMode)) {
+          if (petStatusRef.current.webcamActive) {
+            petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
+          }
           restorePrivacyMode();
         }
         return;
@@ -1817,6 +1824,8 @@ export function App() {
         if (trackerRef.current.isRunning() || cameraStartRef.current) {
           clearCamera();
           setTelemetry(IDLE_TELEMETRY);
+        } else {
+          restorePrivacyMode();
         }
         const seq = ++gyroStartSeqRef.current;
         void gyroTrackerRef.current
@@ -1870,9 +1879,12 @@ export function App() {
         stopGyro(false);
       }
 
-      if (mode !== 'webcam' && (trackerRef.current.isRunning() || cameraStartRef.current)) {
+      if (shouldRestorePrivacyOnModeChange(mode) && (trackerRef.current.isRunning() || cameraStartRef.current)) {
         stopWebcam(mode);
         return;
+      }
+      if (shouldRestorePrivacyOnModeChange(mode)) {
+        restorePrivacyMode();
       }
       if (
         shouldResetTelemetryOnModeChange({
@@ -2425,7 +2437,9 @@ export function App() {
             });
           }
           if (ctrl.trackingConfig) {
-            setTrackingConfig((c) => mergeTrackingConfig(c, ctrl.trackingConfig));
+            const nextCtrlCfg = mergeTrackingConfig(trackingConfigRef.current, ctrl.trackingConfig);
+            trackingConfigRef.current = nextCtrlCfg;
+            setTrackingConfig(nextCtrlCfg);
           }
           if (ctrl.calibrateSeq && ctrl.calibrateSeq > lastAppliedCalibrateSeqRef.current) {
             lastAppliedCalibrateSeqRef.current = ctrl.calibrateSeq;
@@ -2996,6 +3010,13 @@ export function App() {
   useEffect(() => {
     if (isObsMode) return;
     const onKey = (e: KeyboardEvent) => {
+      if (privacyConfirmOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setPrivacyConfirmOpen(false);
+        }
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -3014,10 +3035,6 @@ export function App() {
         return;
       }
       if (e.key === 'Escape') {
-        if (privacyConfirmOpen) {
-          setPrivacyConfirmOpen(false);
-          return;
-        }
         if (commandPaletteOpen) {
           setCommandPaletteOpen(false);
           return;
@@ -3028,7 +3045,7 @@ export function App() {
         }
         return;
       }
-      if (commandPaletteOpen || shortcutsOpen || privacyConfirmOpen) return;
+      if (commandPaletteOpen || shortcutsOpen) return;
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||

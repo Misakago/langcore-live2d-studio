@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ShieldAlert } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
@@ -16,11 +16,15 @@ export const PrivacyConfirmDialog: React.FC<PrivacyConfirmDialogProps> = ({
 }) => {
   const { t } = useI18n();
   const [dontShowAgain, setDontShowAgain] = useState(false);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setDontShowAgain(false);
-    }
+    if (!open) return;
+    setDontShowAgain(false);
+    const raf = window.requestAnimationFrame(() => {
+      cancelBtnRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [open]);
 
   if (!open) return null;
@@ -75,6 +79,7 @@ export const PrivacyConfirmDialog: React.FC<PrivacyConfirmDialogProps> = ({
 
         <div className="flex items-center justify-end gap-2">
           <button
+            ref={cancelBtnRef}
             type="button"
             onClick={onCancel}
             className="md3-interactive h-8 px-3 rounded-full text-[12px] font-medium cursor-pointer"

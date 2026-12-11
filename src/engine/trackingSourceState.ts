@@ -232,3 +232,12 @@ export function restorePrivacyModeConfig(
   if (current.privacyMode) return current;
   return { ...current, privacyMode: true };
 }
+
+/**
+ * Switching into any non-webcam tracking mode (`cursor` / `demo` / `manual` / `gyro`)
+ * should restore `privacyMode: true` even if the camera was not yet started,
+ * while entering `'webcam'` preserves an explicit pre-start toggle.
+ */
+export function shouldRestorePrivacyOnModeChange(nextMode: TrackingMode): boolean {
+  return nextMode !== 'webcam';
+}

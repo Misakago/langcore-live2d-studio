@@ -17,6 +17,7 @@ import {
   restorePrivacyModeConfig,
   shouldPromptBeforeDisablingPrivacy,
   shouldResetTelemetryOnModeChange,
+  shouldRestorePrivacyOnModeChange,
   writePrivacyWarnDismissed,
 } from '../src/engine/trackingSourceState.ts';
 
@@ -564,4 +565,11 @@ test('readPrivacyWarnDismissed / writePrivacyWarnDismissed persist cleanly and s
   };
   assert.equal(readPrivacyWarnDismissed(throwingStorage), false);
   assert.doesNotThrow(() => writePrivacyWarnDismissed(throwingStorage));
+});
+
+test('shouldRestorePrivacyOnModeChange restores privacy on all non-webcam modes and preserves pre-start webcam toggle', () => {
+  for (const mode of /** @type {const} */ (['cursor', 'demo', 'manual', 'gyro'])) {
+    assert.equal(shouldRestorePrivacyOnModeChange(mode), true);
+  }
+  assert.equal(shouldRestorePrivacyOnModeChange('webcam'), false);
 });
