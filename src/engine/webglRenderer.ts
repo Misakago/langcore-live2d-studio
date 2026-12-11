@@ -24,6 +24,11 @@ import {
   resolveBangsPassPlanInto,
   type BangsPassPlan,
 } from './bangsPassPlan';
+import {
+  resolveEyeGazeConfig,
+  resolveStarryEyeGazeX,
+  resolveStarryEyeGazeY,
+} from './eyeGazeConfig';
 
 const enum PartRole {
   BODY_INNER = 0,
@@ -84,32 +89,6 @@ const PARAM_KEYS: readonly ParamId[] = PARAM_DEFINITIONS.map((d) => d.id);
 
 const DEFAULT_RENDER_CONFIG: CharacterRenderConfig = {
   bangsShadow: { alpha: 0.2, offsetY: 11 },
-};
-
-const DEFAULT_EYE_GAZE_LEGACY: EyeGazeConfig = {
-  irisX: 9.5,
-  irisUpY: 6.5,
-  irisDownY: 6.5,
-  pupilX: 9.5,
-  pupilUpY: 6.5,
-  pupilDownY: 6.5,
-  highlightMainX: 10.0,
-  highlightMainY: 6.8,
-  highlightSubX: 9.0,
-  highlightSubY: 6.0,
-};
-
-const DEFAULT_EYE_GAZE_LAYERED: EyeGazeConfig = {
-  irisX: 4.4,
-  irisUpY: 2.4,
-  irisDownY: 3.2,
-  pupilX: 10.4,
-  pupilUpY: 6.6,
-  pupilDownY: 5.4,
-  highlightMainX: 9.2,
-  highlightMainY: 5.8,
-  highlightSubX: 5.0,
-  highlightSubY: 3.2,
 };
 
 interface TailSpineMetrics {
@@ -1419,10 +1398,9 @@ export class Live2DWebGLRenderer {
     );
   }
 
-  private eyeGazeForSide(isLeftPart: boolean): EyeGazeConfig {
-    if (this.renderConfig.eyeGaze) return this.renderConfig.eyeGaze;
+  private eyeGazeForSide(isLeftPart: boolean): Readonly<EyeGazeConfig> {
     const hasIndependentPupil = isLeftPart ? this.hasIndependentPupilsL : this.hasIndependentPupilsR;
-    return hasIndependentPupil ? DEFAULT_EYE_GAZE_LAYERED : DEFAULT_EYE_GAZE_LEGACY;
+    return resolveEyeGazeConfig(this.renderConfig.eyeGaze, hasIndependentPupil);
   }
 
   private rotate2DInPlace(x: number, y: number, px: number, py: number, rad: number): void {
@@ -2293,12 +2271,8 @@ export class Live2DWebGLRenderer {
         case PartRole.EYE_HIGHLIGHT_MAIN: {
           const eg = this.eyeGazeForSide(isLeftPart);
           const open = isLeftPart ? openL : openR;
-          const gazeX =
-            p.ParamEyeBallX * (this.renderConfig.eyeGaze ? eg.highlightMainX : 10.0) +
-            p.ParamEyeJellyX * 3.6;
-          const gazeY =
-            -p.ParamEyeBallY * (this.renderConfig.eyeGaze ? eg.highlightMainY : 6.8) +
-            p.ParamEyeJellyY * 3.0;
+          const gazeX = p.ParamEyeBallX * eg.highlightMainX + p.ParamEyeJellyX * 3.6;
+          const gazeY = -p.ParamEyeBallY * eg.highlightMainY + p.ParamEyeJellyY * 3.0;
           const blinkSquishY = 0.68 + Math.min(1, open) * 0.32;
           const blinkSpreadX = 1 + (1 - Math.min(1, open)) * 0.18;
           x = boxCx + (x - boxCx) * blinkSpreadX + gazeX;
@@ -2312,10 +2286,8 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.EYE_HIGHLIGHT_SUB: {
           const eg = this.eyeGazeForSide(isLeftPart);
-          x += p.ParamEyeBallX * (this.renderConfig.eyeGaze ? eg.highlightSubX : 9.0) - p.ParamEyeJellyX * 1.8;
-          y +=
-            -p.ParamEyeBallY * (this.renderConfig.eyeGaze ? eg.highlightSubY : 6.0) +
-            p.ParamEyeJellyY * 2.2;
+          x += p.ParamEyeBallX * eg.highlightSubX - p.ParamEyeJellyX * 1.8;
+          y += -p.ParamEyeBallY * eg.highlightSubY + p.ParamEyeJellyY * 2.2;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
           this.applyHeadTransformInPlace(x, y, 0.75, 0.70, 0.05);
@@ -2324,14 +2296,16 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.EYE_STARRY: {
-          const eg = this.eyeGazeForSide(isLeftPart);
+          const hasIndependentPupil = isLeftPart
+            ? this.hasIndependentPupilsL
+            : this.hasIndependentPupilsR;
           const twinkle = 0.62 + 0.08 * Math.sin(timeSec * 5.2 + (isLeftPart ? 0.8 : 0));
           const starRot = Math.sin(timeSec * 2.4 + (isLeftPart ? 0.5 : 0)) * 0.07;
           const gazeX =
-            p.ParamEyeBallX * (this.renderConfig.eyeGaze ? eg.highlightMainX : 9.6) +
+            p.ParamEyeBallX * resolveStarryEyeGazeX(this.renderConfig.eyeGaze, hasIndependentPupil) +
             p.ParamEyeJellyX * 3.0;
           const gazeY =
-            -p.ParamEyeBallY * (this.renderConfig.eyeGaze ? eg.highlightMainY : 6.5) +
+            -p.ParamEyeBallY * resolveStarryEyeGazeY(this.renderConfig.eyeGaze, hasIndependentPupil) +
             p.ParamEyeJellyY * 2.6;
           x = boxCx + (x - boxCx) * twinkle;
           y = boxCy + (y - boxCy) * twinkle;
