@@ -1,4 +1,4 @@
-import type { TrackingMode, TrackingSource } from '../types/live2d';
+import type { FaceTrackingConfig, TrackingMode, TrackingSource } from '../types/live2d';
 
 export interface EffectiveTrackingSourceInput {
   trackingSource: TrackingSource;
@@ -167,4 +167,68 @@ export function isDockSourceTelemetryActive(
     return input.cameraActive;
   }
   return input.telemetryActive && (input.iphoneConnected || input.iphoneReceiving);
+}
+
+export const PRIVACY_OFF_WARN_DISMISSED_KEY = 'live2d-studio-privacy-off-warn-dismissed';
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+function resolveDefaultStorage(): StorageLike | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readPrivacyWarnDismissed(storage?: StorageLike | null): boolean {
+  try {
+    const target = storage === undefined ? resolveDefaultStorage() : storage;
+    return target?.getItem(PRIVACY_OFF_WARN_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writePrivacyWarnDismissed(storage?: StorageLike | null): void {
+  try {
+    const target = storage === undefined ? resolveDefaultStorage() : storage;
+    target?.setItem(PRIVACY_OFF_WARN_DISMISSED_KEY, '1');
+  } catch {
+    // ignore storage errors (e.g. private browsing / restricted storage)
+  }
+}
+
+export interface PrivacyOffPromptInput {
+  currentPrivacyMode: boolean;
+  requestedPrivacyMode?: boolean;
+  warnDismissed: boolean;
+}
+
+/**
+ * Determines whether disabling Privacy Mode should show a confirmation prompt
+ * warning that raw camera video will be displayed directly.
+ */
+export function shouldPromptBeforeDisablingPrivacy(
+  input: PrivacyOffPromptInput
+): boolean {
+  return (
+    input.currentPrivacyMode &&
+    input.requestedPrivacyMode === false &&
+    !input.warnDismissed
+  );
+}
+
+/**
+ * Restores `privacyMode` to `true` when face tracking stops or transitions away,
+ * returning the same object reference if already in privacy mode.
+ */
+export function restorePrivacyModeConfig(
+  current: FaceTrackingConfig
+): FaceTrackingConfig {
+  if (current.privacyMode) return current;
+  return { ...current, privacyMode: true };
 }

@@ -377,7 +377,10 @@ export function PetApp() {
         setTrackingMode(state.trackingMode);
       }
       if (state.trackingConfig) {
-        trackingConfigRef.current = mergeTrackingConfig(DEFAULT_TRACKING_CONFIG, state.trackingConfig);
+        trackingConfigRef.current = mergeTrackingConfig(
+          trackingConfigRef.current,
+          state.trackingConfig
+        );
       }
       if (state.physicsConfig) {
         physicsConfigRef.current = state.physicsConfig;

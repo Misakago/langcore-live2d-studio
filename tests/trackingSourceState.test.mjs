@@ -6,13 +6,18 @@ import {
   mergeTrackingConfig,
 } from '../src/types/live2d.ts';
 import {
+  PRIVACY_OFF_WARN_DISMISSED_KEY,
   evaluateIphoneStatusAutoMode,
   isDockSourceTelemetryActive,
   planTrackingSourceSwitch,
+  readPrivacyWarnDismissed,
   resolveEffectiveTrackingSource,
   resolveInitialTrackingSource,
   resolveWebcamUiActive,
+  restorePrivacyModeConfig,
+  shouldPromptBeforeDisablingPrivacy,
   shouldResetTelemetryOnModeChange,
+  writePrivacyWarnDismissed,
 } from '../src/engine/trackingSourceState.ts';
 
 test('resolveEffectiveTrackingSource forces webcam on non-OBS mobile while preserving OBS and desktop', () => {
@@ -427,7 +432,7 @@ test('createDefaultTrackingConfig enables privacyMode by default across Studio a
   assert.equal(withUndefined.smoothing, 0.5);
 });
 
-test('mergeTrackingConfig preserves privacyMode default on partial syncs while allowing explicit opt-out', () => {
+test('mergeTrackingConfig preserves privacyMode default on partial/malformed syncs while allowing explicit opt-out', () => {
   const base = createDefaultTrackingConfig();
 
   // Empty, nullish, or partial bridge/control payloads keep privacyMode enabled
@@ -440,9 +445,123 @@ test('mergeTrackingConfig preserves privacyMode default on partial syncs while a
     true
   );
 
+  // Malformed JSON types (null, wrong types, NaN, invalid mode) must not corrupt config or unset privacyMode
+  const malformed = mergeTrackingConfig(base, /** @type {any} */ ({
+    mode: 'invalid-mode',
+    mirror: 'false',
+    privacyMode: null,
+    smoothing: Number.NaN,
+    headSensitivity: Number.POSITIVE_INFINITY,
+    eyeSensitivity: '1.5',
+    mouthSensitivity: null,
+    showLandmarks: 0,
+    audioLipSync: 'yes',
+  }));
+  assert.deepEqual(malformed, base);
+
+  // Incremental partial sync preserves previously synced fields (PetApp partial state:sync case)
+  const synced = mergeTrackingConfig(base, { smoothing: 0.72, headSensitivity: 1.45, mirror: false });
+  const partialFollowUp = mergeTrackingConfig(synced, { audioLipSync: true });
+  assert.equal(partialFollowUp.privacyMode, true);
+  assert.equal(partialFollowUp.smoothing, 0.72);
+  assert.equal(partialFollowUp.headSensitivity, 1.45);
+  assert.equal(partialFollowUp.mirror, false);
+  assert.equal(partialFollowUp.audioLipSync, true);
+
   // Explicit user opt-out and opt-back-in are honored
   const optedOut = mergeTrackingConfig(base, { privacyMode: false });
   assert.equal(optedOut.privacyMode, false);
   assert.equal(mergeTrackingConfig(optedOut, { smoothing: 0.45 }).privacyMode, false);
   assert.equal(mergeTrackingConfig(optedOut, { privacyMode: true }).privacyMode, true);
+});
+
+test('restorePrivacyModeConfig restores privacyMode to true after tracking stops and preserves other fields', () => {
+  const active = createDefaultTrackingConfig({ smoothing: 0.55 });
+  // Already in privacy mode -> returns same reference (no-op)
+  assert.equal(restorePrivacyModeConfig(active), active);
+
+  // Manually opted out -> restored to privacyMode: true while preserving sensitivity/mirror settings
+  const optedOut = mergeTrackingConfig(active, { privacyMode: false, mirror: false });
+  const restored = restorePrivacyModeConfig(optedOut);
+  assert.equal(restored.privacyMode, true);
+  assert.equal(restored.mirror, false);
+  assert.equal(restored.smoothing, 0.55);
+});
+
+test('shouldPromptBeforeDisablingPrivacy prompts only on privacy true -> false when not dismissed', () => {
+  // Turning privacy OFF when not yet dismissed -> prompt required
+  assert.equal(
+    shouldPromptBeforeDisablingPrivacy({
+      currentPrivacyMode: true,
+      requestedPrivacyMode: false,
+      warnDismissed: false,
+    }),
+    true
+  );
+
+  // Already dismissed via "Don't show again" -> skip prompt
+  assert.equal(
+    shouldPromptBeforeDisablingPrivacy({
+      currentPrivacyMode: true,
+      requestedPrivacyMode: false,
+      warnDismissed: true,
+    }),
+    false
+  );
+
+  // Re-enabling privacy, already off, or unrelated config patch -> never prompt
+  assert.equal(
+    shouldPromptBeforeDisablingPrivacy({
+      currentPrivacyMode: false,
+      requestedPrivacyMode: true,
+      warnDismissed: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldPromptBeforeDisablingPrivacy({
+      currentPrivacyMode: false,
+      requestedPrivacyMode: false,
+      warnDismissed: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldPromptBeforeDisablingPrivacy({
+      currentPrivacyMode: true,
+      requestedPrivacyMode: undefined,
+      warnDismissed: false,
+    }),
+    false
+  );
+});
+
+test('readPrivacyWarnDismissed / writePrivacyWarnDismissed persist cleanly and survive storage errors', () => {
+  const store = new Map();
+  const mockStorage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, val) => {
+      store.set(key, val);
+    },
+  };
+
+  assert.equal(readPrivacyWarnDismissed(mockStorage), false);
+  writePrivacyWarnDismissed(mockStorage);
+  assert.equal(store.get(PRIVACY_OFF_WARN_DISMISSED_KEY), '1');
+  assert.equal(readPrivacyWarnDismissed(mockStorage), true);
+
+  // Null or throwing storage (private browsing / quota errors) never throw and fail closed (still prompt)
+  assert.equal(readPrivacyWarnDismissed(null), false);
+  assert.doesNotThrow(() => writePrivacyWarnDismissed(null));
+
+  const throwingStorage = {
+    getItem: () => {
+      throw new Error('SecurityError');
+    },
+    setItem: () => {
+      throw new Error('QuotaExceededError');
+    },
+  };
+  assert.equal(readPrivacyWarnDismissed(throwingStorage), false);
+  assert.doesNotThrow(() => writePrivacyWarnDismissed(throwingStorage));
 });

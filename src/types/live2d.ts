@@ -184,25 +184,45 @@ export const DEFAULT_FACE_TRACKING_CONFIG: Readonly<FaceTrackingConfig> = Object
   audioLipSync: false,
 });
 
+const VALID_TRACKING_MODES: ReadonlySet<string> = new Set<TrackingMode>([
+  'cursor',
+  'demo',
+  'webcam',
+  'manual',
+  'gyro',
+]);
+
+function isTrackingMode(value: unknown): value is TrackingMode {
+  return typeof value === 'string' && VALID_TRACKING_MODES.has(value);
+}
+
 /**
- * Merges a partial tracking config update without letting `undefined` fields
- * overwrite defined values (keeping `privacyMode` safely defaulted).
+ * Merges a partial tracking config update while ignoring `undefined`, `null`,
+ * or wrong-typed fields (keeping `privacyMode` safely defaulted across bridge syncs).
  */
 export function mergeTrackingConfig(
   base: FaceTrackingConfig,
   patch?: Partial<FaceTrackingConfig> | null
 ): FaceTrackingConfig {
-  if (!patch) return { ...base };
+  if (!patch || typeof patch !== 'object') return { ...base };
   const next: FaceTrackingConfig = { ...base };
-  if (patch.mode !== undefined) next.mode = patch.mode;
-  if (patch.mirror !== undefined) next.mirror = patch.mirror;
-  if (patch.privacyMode !== undefined) next.privacyMode = patch.privacyMode;
-  if (patch.smoothing !== undefined) next.smoothing = patch.smoothing;
-  if (patch.headSensitivity !== undefined) next.headSensitivity = patch.headSensitivity;
-  if (patch.eyeSensitivity !== undefined) next.eyeSensitivity = patch.eyeSensitivity;
-  if (patch.mouthSensitivity !== undefined) next.mouthSensitivity = patch.mouthSensitivity;
-  if (patch.showLandmarks !== undefined) next.showLandmarks = patch.showLandmarks;
-  if (patch.audioLipSync !== undefined) next.audioLipSync = patch.audioLipSync;
+  if (isTrackingMode(patch.mode)) next.mode = patch.mode;
+  if (typeof patch.mirror === 'boolean') next.mirror = patch.mirror;
+  if (typeof patch.privacyMode === 'boolean') next.privacyMode = patch.privacyMode;
+  if (typeof patch.smoothing === 'number' && Number.isFinite(patch.smoothing)) {
+    next.smoothing = patch.smoothing;
+  }
+  if (typeof patch.headSensitivity === 'number' && Number.isFinite(patch.headSensitivity)) {
+    next.headSensitivity = patch.headSensitivity;
+  }
+  if (typeof patch.eyeSensitivity === 'number' && Number.isFinite(patch.eyeSensitivity)) {
+    next.eyeSensitivity = patch.eyeSensitivity;
+  }
+  if (typeof patch.mouthSensitivity === 'number' && Number.isFinite(patch.mouthSensitivity)) {
+    next.mouthSensitivity = patch.mouthSensitivity;
+  }
+  if (typeof patch.showLandmarks === 'boolean') next.showLandmarks = patch.showLandmarks;
+  if (typeof patch.audioLipSync === 'boolean') next.audioLipSync = patch.audioLipSync;
   return next;
 }
 
