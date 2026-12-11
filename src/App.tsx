@@ -58,6 +58,14 @@ import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
 import { DeviceGyroTracker } from './engine/gyroTracker';
 import { IPhoneVtsTracker } from './engine/iphoneTracker';
+import {
+  evaluateIphoneStatusAutoMode,
+  planTrackingSourceSwitch,
+  resolveEffectiveTrackingSource,
+  resolveInitialTrackingSource,
+  resolveWebcamUiActive,
+  shouldResetTelemetryOnModeChange,
+} from './engine/trackingSourceState';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
@@ -381,16 +389,21 @@ export function App() {
 
   const [trackingMode, setTrackingMode] = useState<TrackingMode>(initialQueryRef.current.mode);
   const [trackingSource, setTrackingSource] = useState<TrackingSource>(() => {
-    if (initialQueryRef.current.source) return initialQueryRef.current.source;
-    if (initialQueryRef.current.obsMode) return 'iphone';
+    let savedSource: string | null = null;
     try {
-      const saved = window.localStorage.getItem(TRACKING_SOURCE_STORAGE_KEY);
-      if (saved === 'webcam' || saved === 'iphone') return saved;
+      savedSource = window.localStorage.getItem(TRACKING_SOURCE_STORAGE_KEY);
     } catch {
       // ignore storage errors
     }
-    return 'webcam';
+    return resolveInitialTrackingSource({
+      querySource: initialQueryRef.current.source,
+      obsMode: initialQueryRef.current.obsMode,
+      isMobile: getIsMobileViewport(),
+      savedSource,
+    });
   });
+  const [webcamRunning, setWebcamRunning] = useState<boolean>(false);
+  const [mockTrackingActive, setMockTrackingActive] = useState<boolean>(false);
   const [iphoneBridgeAvailable, setIphoneBridgeAvailable] = useState<boolean | null>(null);
   const [iphoneStatus, setIphoneStatus] = useState<IPhoneBridgeStatus>(INITIAL_IPHONE_STATUS);
   const [iphoneIpInput, setIphoneIpInput] = useState<string>(() => {
@@ -533,6 +546,8 @@ export function App() {
   targetCharacterIdRef.current = targetCharacterId;
   const trackingSourceRef = useRef(trackingSource);
   trackingSourceRef.current = trackingSource;
+  const telemetryActiveRef = useRef(telemetry.active);
+  telemetryActiveRef.current = telemetry.active;
   const iphoneStatusRef = useRef(iphoneStatus);
   iphoneStatusRef.current = iphoneStatus;
   const physicsConfigRef = useRef(physicsConfig);
@@ -561,6 +576,17 @@ export function App() {
   const capabilities = manifest?.capabilities ?? EMPTY_CAPABILITIES;
   const isInitialLoading = shownCharacterId === null && loadError === null;
   const isSwitchingCharacter = shownCharacterId !== null && targetCharacterId !== shownCharacterId;
+  const effectiveTrackingSource = resolveEffectiveTrackingSource({
+    trackingSource,
+    isMobile,
+    isObsMode,
+  });
+  const webcamActive = resolveWebcamUiActive({
+    petOpen: petStatus.open,
+    petWebcamActive: petStatus.webcamActive,
+    webcamRunning,
+    mockTrackingActive,
+  });
 
   const showToast = useCallback((message: string, opts?: { canUndo?: boolean }) => {
     window.clearTimeout(toastTimerRef.current);
@@ -777,7 +803,21 @@ export function App() {
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 1023px)');
     const onChange = (e: MediaQueryListEvent) => {
+      isMobileRef.current = e.matches;
       setIsMobile(e.matches);
+      if (
+        e.matches &&
+        !isObsMode &&
+        !petOpenRef.current &&
+        !trackerRef.current.isRunning() &&
+        !mockTrackingRef.current?.enabled
+      ) {
+        setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
+        if (trackingModeRef.current === 'webcam') {
+          trackingModeRef.current = 'cursor';
+          setTrackingMode('cursor');
+        }
+      }
       setRenderOptions((p) => ({
         ...p,
         zoom: e.matches ? MOBILE_STAGE.zoom : DESKTOP_STAGE.zoom,
@@ -787,7 +827,7 @@ export function App() {
     };
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
-  }, []);
+  }, [isObsMode, trackerRef]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -944,6 +984,7 @@ export function App() {
       ) => {
         if (!payload || !payload.enabled) {
           mockTrackingRef.current = null;
+          setMockTrackingActive(false);
           setTelemetry((prev) => ({ ...prev, active: false, faceDetected: false, fps: 0 }));
           return;
         }
@@ -964,6 +1005,8 @@ export function App() {
           },
           landmarks: payload.landmarks ?? [],
         };
+        setMockTrackingActive(true);
+        trackingModeRef.current = 'webcam';
         setTrackingMode('webcam');
         setTrackingConfig((c) => ({ ...c, privacyMode: true, showLandmarks: true }));
       },
@@ -1055,6 +1098,7 @@ export function App() {
     let lastTime = activeWin.performance.now();
     let uiSyncAccum = 0;
     let lastDetectedState = false;
+    let hadLiveTelemetry = false;
 
     const frame = (now: number) => {
       rafId = activeWin.requestAnimationFrame(frame);
@@ -1129,13 +1173,18 @@ export function App() {
       }
 
       let latestTelemetry: TrackingTelemetry | null = null;
+      const effectiveSource = resolveEffectiveTrackingSource({
+        trackingSource: trackingSourceRef.current,
+        isMobile: isMobileRef.current,
+        isObsMode,
+      });
       const useIphoneNow =
         iphoneTrackerRef.current.isReceiving() &&
-        (isObsMode || (mode === 'webcam' && trackingSourceRef.current === 'iphone'));
+        (isObsMode || (mode === 'webcam' && effectiveSource === 'iphone'));
       const iphoneWaiting =
         !isObsMode &&
         mode === 'webcam' &&
-        trackingSourceRef.current === 'iphone' &&
+        effectiveSource === 'iphone' &&
         iphoneStatusRef.current.connected;
 
       if (mode === 'webcam' && mockTrackingRef.current?.enabled) {
@@ -1241,14 +1290,20 @@ export function App() {
       uiSyncAccum += dt;
       const detectedChanged =
         latestTelemetry !== null && latestTelemetry.faceDetected !== lastDetectedState;
-      if (uiSyncAccum >= 0.066 || detectedChanged) {
+      const telemetryDropped = latestTelemetry === null && hadLiveTelemetry;
+      if (uiSyncAccum >= 0.066 || detectedChanged || telemetryDropped) {
         if (uiSyncAccum >= 0.066) {
           uiSyncAccum = 0;
           setUiParams({ ...finalParams });
         }
         if (latestTelemetry) {
+          hadLiveTelemetry = true;
           lastDetectedState = latestTelemetry.faceDetected;
           setTelemetry(latestTelemetry);
+        } else if (hadLiveTelemetry) {
+          hadLiveTelemetry = false;
+          lastDetectedState = false;
+          setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
         }
       }
     };
@@ -1266,11 +1321,13 @@ export function App() {
   const clearCamera = useCallback(() => {
     cameraStartRef.current = null;
     trackerRef.current.stop();
+    setWebcamRunning(false);
     setCameraStarting(false);
   }, [trackerRef]);
 
   const showCameraError = useCallback((err: unknown) => {
     const error = err instanceof Error ? err.message : t.toastCameraFailed;
+    setWebcamRunning(false);
     setTelemetry({ ...IDLE_TELEMETRY, error });
     showToast(t.toastCameraFailed);
   }, [showToast, t.toastCameraFailed]);
@@ -1302,8 +1359,14 @@ export function App() {
     try {
       await start;
       if (cameraStartRef.current !== start || !tracker.isRunning()) return;
+      if (!isObsMode && trackingSourceRef.current !== 'webcam') {
+        trackingSourceRef.current = 'webcam';
+        setTrackingSource('webcam');
+      }
+      trackingModeRef.current = 'webcam';
+      setWebcamRunning(true);
       setTrackingMode('webcam');
-      setTelemetry((prev) => ({ ...prev, active: true, error: undefined }));
+      setTelemetry({ ...IDLE_TELEMETRY, active: true });
       showToast(t.toastTrackingOn);
     } catch (err) {
       if (cameraStartRef.current === start) showCameraError(err);
@@ -1313,11 +1376,12 @@ export function App() {
         setCameraStarting(false);
       }
     }
-  }, [showCameraError, showToast, t.cameraUnsupported, t.toastTrackingOn, trackerRef]);
+  }, [isObsMode, showCameraError, showToast, t.cameraUnsupported, t.toastTrackingOn, trackerRef]);
 
   const stopWebcam = useCallback((nextMode: TrackingMode = 'cursor') => {
     clearCamera();
     setTelemetry(IDLE_TELEMETRY);
+    trackingModeRef.current = nextMode;
     setTrackingMode(nextMode);
     showToast(t.toastTrackingOff);
   }, [clearCamera, showToast, t.toastTrackingOff]);
@@ -1478,19 +1542,25 @@ export function App() {
 
   const handleChangeTrackingSource = useCallback(
     (src: TrackingSource) => {
+      trackingSourceRef.current = src;
       setTrackingSource(src);
       try {
         window.localStorage.setItem(TRACKING_SOURCE_STORAGE_KEY, src);
       } catch {
         // ignore storage errors
       }
-      if (src === 'iphone') {
-        if (trackerRef.current.isRunning() || cameraStartRef.current) {
-          clearCamera();
-        }
-        if (!iphoneStatusRef.current.connected) {
-          setTelemetry(IDLE_TELEMETRY);
-        }
+      const plan = planTrackingSourceSwitch({
+        nextSource: src,
+        webcamRunning: trackerRef.current.isRunning(),
+        webcamStarting: Boolean(cameraStartRef.current),
+        iphoneConnected: iphoneStatusRef.current.connected,
+        petOpen: petOpenRef.current,
+      });
+      if (plan.stopWebcam) {
+        clearCamera();
+      }
+      if (plan.resetTelemetry) {
+        setTelemetry(IDLE_TELEMETRY);
       }
     },
     [clearCamera, trackerRef]
@@ -1539,6 +1609,7 @@ export function App() {
               if (gyroStartSeqRef.current !== seq) return;
               setGyroActive(false);
               if (trackingModeRef.current === 'gyro') {
+                trackingModeRef.current = 'cursor';
                 setTrackingMode('cursor');
               }
               showToast(t.toastGyroUnsupported);
@@ -1560,7 +1631,19 @@ export function App() {
               }
               return;
             }
+            if (
+              shouldResetTelemetryOnModeChange({
+                nextMode: 'gyro',
+                petOpen: petOpenRef.current,
+                webcamRunning: trackerRef.current.isRunning(),
+                webcamStarting: Boolean(cameraStartRef.current),
+                telemetryActive: telemetryActiveRef.current,
+              })
+            ) {
+              setTelemetry(IDLE_TELEMETRY);
+            }
             setGyroActive(true);
+            trackingModeRef.current = 'gyro';
             setTrackingMode('gyro');
             showToast(t.toastGyroOn);
           });
@@ -1575,8 +1658,25 @@ export function App() {
         stopWebcam(mode);
         return;
       }
+      if (
+        shouldResetTelemetryOnModeChange({
+          nextMode: mode,
+          petOpen: petOpenRef.current,
+          webcamRunning: trackerRef.current.isRunning(),
+          webcamStarting: Boolean(cameraStartRef.current),
+          telemetryActive: telemetryActiveRef.current,
+        })
+      ) {
+        setTelemetry(IDLE_TELEMETRY);
+      }
+      trackingModeRef.current = mode;
       setTrackingMode(mode);
-      if (mode === 'webcam' && trackingSourceRef.current === 'webcam' && !trackerRef.current.isRunning()) {
+      const effectiveSource = resolveEffectiveTrackingSource({
+        trackingSource: trackingSourceRef.current,
+        isMobile: isMobileRef.current,
+        isObsMode,
+      });
+      if (mode === 'webcam' && effectiveSource === 'webcam' && !trackerRef.current.isRunning()) {
         if (isMobileRef.current) {
           setMobileSheet('tracking');
         }
@@ -1586,6 +1686,7 @@ export function App() {
     [
       clearCamera,
       gyroTrackerRef,
+      isObsMode,
       showToast,
       startWebcam,
       stopGyro,
@@ -1600,10 +1701,10 @@ export function App() {
   );
 
   const handleStartPrivacyTracking = useCallback(() => {
-    setTrackingSource('webcam');
+    handleChangeTrackingSource('webcam');
     setTrackingConfig((c) => ({ ...c, privacyMode: true }));
     handleChangeMode('webcam');
-  }, [handleChangeMode]);
+  }, [handleChangeMode, handleChangeTrackingSource]);
 
   const handleSelectExpression = useCallback(
     (id: string) => {
@@ -1920,7 +2021,9 @@ export function App() {
       const st = await iphoneTrackerRef.current.connectPhone(cleanIp, portNum);
       setIphoneBridgeAvailable(true);
       setIphoneStatus(st);
+      trackingSourceRef.current = 'iphone';
       setTrackingSource('iphone');
+      trackingModeRef.current = 'webcam';
       setTrackingMode('webcam');
       const partVis: Record<string, boolean> = {};
       for (const [id, ps] of Object.entries(partStatesRef.current)) {
@@ -2013,10 +2116,11 @@ export function App() {
   }, [showToast, t.toastObsUrlCopied, targetCharacterId]);
 
   // Probe & subscribe to the local Vite iPhone UDP -> SSE bridge (gracefully skipped on static hosts)
-  const shouldProbeBridge = isObsMode || trackingSource === 'iphone' || isLocalBridgeHost();
+  const shouldProbeBridge = isObsMode || effectiveTrackingSource === 'iphone' || isLocalBridgeHost();
   useEffect(() => {
     if (!shouldProbeBridge) return;
     let cancelled = false;
+    let prevIphoneReceiving = false;
     const tracker = iphoneTrackerRef.current;
 
     async function initBridge() {
@@ -2038,17 +2142,28 @@ export function App() {
           if (st.iphoneIp) {
             setIphoneIpInput((cur) => cur || st.iphoneIp);
           }
-          if (
-            !isObsMode &&
-            st.receiving &&
-            trackingSourceRef.current === 'iphone' &&
-            trackingModeRef.current !== 'webcam'
-          ) {
+          const effectiveSource = resolveEffectiveTrackingSource({
+            trackingSource: trackingSourceRef.current,
+            isMobile: isMobileRef.current,
+            isObsMode,
+          });
+          const autoMode = evaluateIphoneStatusAutoMode({
+            isObsMode,
+            petOpen: petOpenRef.current,
+            effectiveSource,
+            trackingMode: trackingModeRef.current,
+            receiving: st.receiving,
+            wasIphoneReceiving: prevIphoneReceiving,
+          });
+          prevIphoneReceiving = autoMode.nextIphoneReceiving;
+          if (autoMode.shouldEnterWebcamMode) {
+            trackingModeRef.current = 'webcam';
             setTrackingMode('webcam');
           }
           if (
             !st.connected &&
-            trackingSourceRef.current === 'iphone' &&
+            !petOpenRef.current &&
+            effectiveSource === 'iphone' &&
             !trackerRef.current.isRunning()
           ) {
             setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
@@ -2748,6 +2863,7 @@ export function App() {
             trackingConfig={trackingConfig}
             onChangeTrackingConfig={handleChangeTrackingConfig}
             telemetry={telemetry}
+            webcamActive={webcamActive}
             cameraStarting={cameraStarting}
             onToggleCamera={handleToggleCamera}
             onCalibrate={handleCalibrate}
@@ -2848,6 +2964,7 @@ export function App() {
           trackingConfig={trackingConfig}
           onChangeTrackingConfig={handleChangeTrackingConfig}
           telemetry={telemetry}
+          webcamActive={webcamActive}
           cameraStarting={cameraStarting}
           onToggleCamera={handleToggleCamera}
           onCalibrate={handleCalibrate}
@@ -3533,9 +3650,9 @@ export function App() {
             renderConfig={activePack.render}
             partStates={partStates}
             showMeshWireframe={renderOptions.showMeshWireframe}
-            webcamActive={trackingMode === 'webcam' && (telemetry.active || cameraStarting)}
+            webcamActive={webcamActive || cameraStarting}
             cameraStarting={cameraStarting}
-            faceDetected={telemetry.faceDetected}
+            faceDetected={webcamActive && telemetry.faceDetected}
             renderHookRef={miniStageRenderRef}
             pipVideoRef={pipVideoRef}
             onToggleCamera={handleToggleCamera}

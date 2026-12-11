@@ -122,6 +122,7 @@ interface MobileStudioChromeProps {
   trackingConfig: FaceTrackingConfig;
   onChangeTrackingConfig: (patch: Partial<FaceTrackingConfig>) => void;
   telemetry: TrackingTelemetry;
+  webcamActive?: boolean;
   cameraStarting: boolean;
   onToggleCamera: () => void;
   onCalibrate: () => void;
@@ -213,6 +214,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   trackingConfig,
   onChangeTrackingConfig,
   telemetry,
+  webcamActive,
   cameraStarting,
   onToggleCamera,
   onCalibrate,
@@ -320,7 +322,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
 
   const activeParams = filterParamDefinitionsForCapabilities(paramGroup, capabilities);
 
-  const showPiP = telemetry.active;
+  const cameraActive = webcamActive ?? telemetry.active;
+  const showPiP = cameraActive;
   const pipExpanded = activeSheet === 'tracking';
 
   const handleHeaderTouchStart = (e: React.TouchEvent) => {
@@ -569,7 +572,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           opacity: showPiP ? 1 : 0,
           pointerEvents: showPiP ? 'auto' : 'none',
           background:
-            telemetry.active && trackingConfig.privacyMode
+            cameraActive && trackingConfig.privacyMode
               ? 'radial-gradient(circle at 50% 45%, #162238 0%, #0a101c 100%)'
               : 'var(--md-sys-color-surface-container-highest)',
           border: showPiP ? '1px solid var(--hig-glass-border)' : 'none',
@@ -584,7 +587,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           className="w-full h-full object-cover"
           style={{
             transform: trackingConfig.mirror ? 'scaleX(-1)' : 'none',
-            opacity: telemetry.active && !trackingConfig.privacyMode ? 1 : 0,
+            opacity: cameraActive && !trackingConfig.privacyMode ? 1 : 0,
           }}
         />
         <canvas
@@ -595,12 +598,12 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           style={{
             transform: trackingConfig.mirror ? 'scaleX(-1)' : 'none',
             opacity:
-              telemetry.active && (trackingConfig.showLandmarks || trackingConfig.privacyMode)
+              cameraActive && (trackingConfig.showLandmarks || trackingConfig.privacyMode)
                 ? 1
                 : 0,
           }}
         />
-        {telemetry.active && (
+        {cameraActive && (
           <div
             className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full text-[9px] font-mono-num font-semibold flex items-center gap-1"
             style={{
@@ -615,7 +618,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             {trackingConfig.privacyMode ? t.privacy : telemetry.faceDetected ? `${telemetry.fps || 30}` : t.waitingFace}
           </div>
         )}
-        {!telemetry.active && showPiP && (
+        {!cameraActive && showPiP && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
             <VideoOff className="w-3.5 h-3.5 text-[var(--md-sys-color-on-surface-variant)] opacity-70" />
             <span className="text-[9.5px] text-[var(--md-sys-color-on-surface-variant)]">
@@ -709,7 +712,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   {activeSheet === 'parts' && `${t.layersCount} (${sortedParts.length})`}
                   {activeSheet === 'physics' && t.physicsEngine}
                 </h2>
-                {activeSheet === 'tracking' && telemetry.active && (
+                {activeSheet === 'tracking' && cameraActive && (
                   <span
                     className="font-mono-num text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1"
                     style={{
@@ -944,18 +947,18 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     disabled={cameraStarting}
                     className="md3-interactive flex-1 h-10 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                     style={{
-                      background: telemetry.active
+                      background: cameraActive
                         ? 'var(--md-sys-color-error-container)'
                         : 'var(--md-sys-color-primary)',
-                      color: telemetry.active
+                      color: cameraActive
                         ? 'var(--md-sys-color-on-error-container)'
                         : 'var(--md-sys-color-on-primary)',
                       opacity: cameraStarting ? 0.7 : 1,
                     }}
                   >
-                    {telemetry.active ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
+                    {cameraActive ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
                     <span>
-                      {cameraStarting ? t.startingCamera : telemetry.active ? t.stopTracking : t.startFrontTracking}
+                      {cameraStarting ? t.startingCamera : cameraActive ? t.stopTracking : t.startFrontTracking}
                     </span>
                   </button>
                 </div>
@@ -984,7 +987,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   <button
                     type="button"
                     onClick={onCalibrate}
-                    disabled={!telemetry.active}
+                    disabled={!cameraActive}
                     className="md3-interactive h-11 rounded-[12px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer disabled:opacity-40"
                     style={{
                       background: 'var(--md-sys-color-surface-container)',
@@ -1033,7 +1036,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   </button>
                 </div>
 
-                {telemetry.active && (
+                {cameraActive && (
                   <div
                     className="grid grid-cols-3 gap-1 p-1.5 rounded-[12px] text-center"
                     style={{ background: 'var(--md-sys-color-surface-container)' }}
@@ -1432,7 +1435,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                 }}
               >
                 {tabItem.icon}
-                {tabItem.id === 'tracking' && telemetry.active && (
+                {tabItem.id === 'tracking' && cameraActive && (
                   <span
                     className="absolute top-1 right-2.5 w-2 h-2 rounded-full"
                     style={{ background: telemetry.faceDetected ? '#49C936' : '#BA1A1A' }}

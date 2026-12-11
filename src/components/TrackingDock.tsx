@@ -32,6 +32,7 @@ import { useI18n } from '../i18n/translations';
 import type { CharacterPropSpec } from '../characters/types';
 import { resolvePropLabel } from '../characters/registry';
 import { useStudioExtras } from './studioI18nExtras';
+import { isDockSourceTelemetryActive } from '../engine/trackingSourceState';
 
 interface TrackingDockProps {
   activeExpressionId: string;
@@ -45,6 +46,7 @@ interface TrackingDockProps {
   trackingConfig: FaceTrackingConfig;
   onChangeTrackingConfig: (patch: Partial<FaceTrackingConfig>) => void;
   telemetry: TrackingTelemetry;
+  webcamActive?: boolean;
   cameraStarting: boolean;
   onToggleCamera: () => void;
   onCalibrate: () => void;
@@ -77,6 +79,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   trackingConfig,
   onChangeTrackingConfig,
   telemetry,
+  webcamActive,
   cameraStarting,
   onToggleCamera,
   onCalibrate,
@@ -101,7 +104,15 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   const [expressionsOpen, setExpressionsOpen] = useState(true);
   const [trackingOpen, setTrackingOpen] = useState(true);
   const expressionName = t.exprNames[activeExpressionId] ?? activeExpressionId;
-  const trackingOn = telemetry.active;
+  const cameraActive = webcamActive ?? telemetry.active;
+  const trackingOn = isDockSourceTelemetryActive({
+    trackingSource,
+    cameraActive,
+    iphoneConnected: iphoneStatus.connected,
+    iphoneReceiving: iphoneStatus.receiving,
+    telemetryActive: telemetry.active,
+  });
+  const activeTelemetry = trackingOn ? telemetry : null;
   const showCameraViewport = trackingOpen && trackingSource !== 'iphone';
 
   return (
@@ -288,22 +299,22 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             </div>
 
             <div className="flex items-center gap-1.5">
-              {telemetry.active && (
+              {activeTelemetry && (
                 <span
                   className="font-mono-num text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1"
                   style={{
-                    background: telemetry.faceDetected
+                    background: activeTelemetry.faceDetected
                       ? 'var(--md-sys-color-tertiary-container)'
                       : 'var(--md-sys-color-error-container)',
-                    color: telemetry.faceDetected
+                    color: activeTelemetry.faceDetected
                       ? 'var(--md-sys-color-on-tertiary-container)'
                       : 'var(--md-sys-color-on-error-container)',
                   }}
                 >
-                  {telemetry.faceDetected ? (
+                  {activeTelemetry.faceDetected ? (
                     <>
                       <CheckCircle2 className="w-3 h-3" />
-                      {telemetry.fps > 0 ? `${telemetry.fps} FPS` : t.captured}
+                      {activeTelemetry.fps > 0 ? `${activeTelemetry.fps} FPS` : t.captured}
                     </>
                   ) : (
                     t.waitingFace
@@ -335,7 +346,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             <Video className="w-3.5 h-3.5 shrink-0 text-[var(--md-sys-color-primary)]" />
             <span className="text-[12px] font-semibold shrink-0">{t.tracking}</span>
             <span className="text-[11px] truncate" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-              {trackingOn ? (telemetry.faceDetected ? t.captured : t.waitingFace) : t.cameraOff}
+              {activeTelemetry ? (activeTelemetry.faceDetected ? t.captured : t.waitingFace) : t.cameraOff}
             </span>
             <ChevronDown className="w-3.5 h-3.5 ml-auto shrink-0" />
           </button>
@@ -397,7 +408,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             showCameraViewport
               ? {
                   background:
-                    telemetry.active && trackingConfig.privacyMode
+                    cameraActive && trackingConfig.privacyMode
                       ? 'radial-gradient(circle at 50% 45%, #162238 0%, #0a101c 100%)'
                       : 'var(--md-sys-color-surface-container-highest)',
                   border: '1px solid var(--md-sys-color-outline-variant)',
@@ -413,7 +424,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             className="w-full h-full object-cover transition-opacity duration-200"
             style={{
               transform: trackingConfig.mirror ? 'scaleX(-1)' : 'none',
-              opacity: telemetry.active && !trackingConfig.privacyMode ? 1 : 0,
+              opacity: cameraActive && !trackingConfig.privacyMode ? 1 : 0,
             }}
           />
           <canvas
@@ -424,14 +435,14 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             style={{
               transform: trackingConfig.mirror ? 'scaleX(-1)' : 'none',
               opacity:
-                showCameraViewport && telemetry.active && (trackingConfig.showLandmarks || trackingConfig.privacyMode)
+                showCameraViewport && cameraActive && (trackingConfig.showLandmarks || trackingConfig.privacyMode)
                   ? 1
                   : 0,
             }}
           />
 
           {/* Privacy Mode Indicator Pill inside preview */}
-          {showCameraViewport && telemetry.active && trackingConfig.privacyMode && (
+          {showCameraViewport && cameraActive && trackingConfig.privacyMode && (
             <div
               className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-medium flex items-center gap-1 pointer-events-none"
               style={{
@@ -445,7 +456,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             </div>
           )}
 
-          {showCameraViewport && !telemetry.active && (
+          {showCameraViewport && !cameraActive && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5">
               <VideoOff className="w-4 h-4 text-[var(--md-sys-color-on-surface-variant)] opacity-70" />
               <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
@@ -585,18 +596,18 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             disabled={cameraStarting}
             className="md3-interactive w-full h-8.5 rounded-full text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
             style={{
-              background: telemetry.active
+              background: cameraActive
                 ? 'var(--md-sys-color-error-container)'
                 : 'var(--md-sys-color-primary)',
-              color: telemetry.active
+              color: cameraActive
                 ? 'var(--md-sys-color-on-error-container)'
                 : 'var(--md-sys-color-on-primary)',
               opacity: cameraStarting ? 0.7 : 1,
             }}
           >
-            {telemetry.active ? <VideoOff className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
+            {cameraActive ? <VideoOff className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
             <span>
-              {cameraStarting ? t.startingCamera : telemetry.active ? t.stopTracking : t.startTracking}
+              {cameraStarting ? t.startingCamera : cameraActive ? t.stopTracking : t.startTracking}
             </span>
           </button>
         )}
@@ -627,7 +638,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
           <button
             type="button"
             onClick={onCalibrate}
-            disabled={!telemetry.active}
+            disabled={!trackingOn}
             className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[11px] text-[10px] font-medium cursor-pointer disabled:opacity-40"
             style={{
               background: 'var(--md-sys-color-surface-container)',
@@ -676,7 +687,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
           </button>
         </div>
 
-        {telemetry.active && (
+        {activeTelemetry && (
           <div
             className="grid grid-cols-3 gap-1 p-1.5 rounded-[11px] text-center"
             style={{ background: 'var(--md-sys-color-surface-container)' }}
@@ -684,19 +695,19 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             <div>
               <div className="text-[9px] text-[var(--md-sys-color-on-surface-variant)]">YAW</div>
               <div className="font-mono-num text-[11px] font-semibold">
-                {telemetry.headYaw.toFixed(1)}°
+                {activeTelemetry.headYaw.toFixed(1)}°
               </div>
             </div>
             <div>
               <div className="text-[9px] text-[var(--md-sys-color-on-surface-variant)]">PITCH</div>
               <div className="font-mono-num text-[11px] font-semibold">
-                {telemetry.headPitch.toFixed(1)}°
+                {activeTelemetry.headPitch.toFixed(1)}°
               </div>
             </div>
             <div>
               <div className="text-[9px] text-[var(--md-sys-color-on-surface-variant)]">ROLL</div>
               <div className="font-mono-num text-[11px] font-semibold">
-                {telemetry.headRoll.toFixed(1)}°
+                {activeTelemetry.headRoll.toFixed(1)}°
               </div>
             </div>
           </div>
