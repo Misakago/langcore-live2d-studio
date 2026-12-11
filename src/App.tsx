@@ -18,7 +18,9 @@ import {
 } from 'lucide-react';
 import {
   createDefaultParams,
+  createDefaultTrackingConfig,
   EXPRESSION_PRESETS,
+  mergeTrackingConfig,
   type CharacterId,
   type FaceTrackingConfig,
   type HoloCardSettings,
@@ -464,17 +466,9 @@ export function App() {
     ...DEFAULT_PHYSICS_CONFIG,
   }));
 
-  const [trackingConfig, setTrackingConfig] = useState<FaceTrackingConfig>({
-    mode: 'cursor',
-    mirror: true,
-    privacyMode: false,
-    smoothing: 0.35,
-    headSensitivity: 1.15,
-    eyeSensitivity: 1.15,
-    mouthSensitivity: 1.15,
-    showLandmarks: true,
-    audioLipSync: false,
-  });
+  const [trackingConfig, setTrackingConfig] = useState<FaceTrackingConfig>(() =>
+    createDefaultTrackingConfig()
+  );
 
   const [partStates, setPartStates] = useState<Record<string, { visible: boolean; opacity: number }>>({});
   const [uiParams, setUiParams] = useState<ParamValues>(() => createDefaultParams());
@@ -1602,7 +1596,7 @@ export function App() {
   const handleChangeTrackingConfig = useCallback(
     (patch: Partial<FaceTrackingConfig>) => {
       setTrackingConfig((c) => {
-        const next = { ...c, ...patch };
+        const next = mergeTrackingConfig(c, patch);
         pushSharedControl({ trackingConfig: next });
         return next;
       });
@@ -1867,9 +1861,9 @@ export function App() {
 
   const handleStartPrivacyTracking = useCallback(() => {
     handleChangeTrackingSource('webcam');
-    setTrackingConfig((c) => ({ ...c, privacyMode: true }));
+    handleChangeTrackingConfig({ privacyMode: true });
     handleChangeMode('webcam');
-  }, [handleChangeMode, handleChangeTrackingSource]);
+  }, [handleChangeMode, handleChangeTrackingConfig, handleChangeTrackingSource]);
 
   const handleSelectExpression = useCallback(
     (id: string) => {
@@ -2368,7 +2362,7 @@ export function App() {
             });
           }
           if (ctrl.trackingConfig) {
-            setTrackingConfig((c) => ({ ...c, ...ctrl.trackingConfig }));
+            setTrackingConfig((c) => mergeTrackingConfig(c, ctrl.trackingConfig));
           }
           if (ctrl.calibrateSeq && ctrl.calibrateSeq > lastAppliedCalibrateSeqRef.current) {
             lastAppliedCalibrateSeqRef.current = ctrl.calibrateSeq;

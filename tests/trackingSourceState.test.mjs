@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_FACE_TRACKING_CONFIG,
+  createDefaultTrackingConfig,
+  mergeTrackingConfig,
+} from '../src/types/live2d.ts';
+import {
   evaluateIphoneStatusAutoMode,
   isDockSourceTelemetryActive,
   planTrackingSourceSwitch,
@@ -396,4 +401,48 @@ test('isDockSourceTelemetryActive prevents cross-source telemetry leaks on both 
     }),
     false
   );
+});
+
+test('createDefaultTrackingConfig enables privacyMode by default across Studio and Pet configs', () => {
+  assert.equal(Object.isFrozen(DEFAULT_FACE_TRACKING_CONFIG), true);
+  assert.equal(DEFAULT_FACE_TRACKING_CONFIG.privacyMode, true);
+
+  const studioDefaults = createDefaultTrackingConfig();
+  assert.equal(studioDefaults.privacyMode, true);
+  assert.equal(studioDefaults.showLandmarks, true);
+  assert.equal(studioDefaults.mirror, true);
+
+  // Desktop Pet overrides showLandmarks while keeping privacyMode enabled by default
+  const petDefaults = createDefaultTrackingConfig({ showLandmarks: false });
+  assert.equal(petDefaults.privacyMode, true);
+  assert.equal(petDefaults.showLandmarks, false);
+
+  // Each call returns an independent object so mutations cannot leak across consumers
+  studioDefaults.privacyMode = false;
+  assert.equal(createDefaultTrackingConfig().privacyMode, true);
+
+  // Undefined override values must not unset default privacyMode
+  const withUndefined = createDefaultTrackingConfig({ privacyMode: undefined, smoothing: 0.5 });
+  assert.equal(withUndefined.privacyMode, true);
+  assert.equal(withUndefined.smoothing, 0.5);
+});
+
+test('mergeTrackingConfig preserves privacyMode default on partial syncs while allowing explicit opt-out', () => {
+  const base = createDefaultTrackingConfig();
+
+  // Empty, nullish, or partial bridge/control payloads keep privacyMode enabled
+  assert.equal(mergeTrackingConfig(base, null).privacyMode, true);
+  assert.equal(mergeTrackingConfig(base, undefined).privacyMode, true);
+  assert.equal(mergeTrackingConfig(base, {}).privacyMode, true);
+  assert.equal(mergeTrackingConfig(base, { smoothing: 0.6 }).privacyMode, true);
+  assert.equal(
+    mergeTrackingConfig(base, { privacyMode: undefined, headSensitivity: 1.4 }).privacyMode,
+    true
+  );
+
+  // Explicit user opt-out and opt-back-in are honored
+  const optedOut = mergeTrackingConfig(base, { privacyMode: false });
+  assert.equal(optedOut.privacyMode, false);
+  assert.equal(mergeTrackingConfig(optedOut, { smoothing: 0.45 }).privacyMode, false);
+  assert.equal(mergeTrackingConfig(optedOut, { privacyMode: true }).privacyMode, true);
 });

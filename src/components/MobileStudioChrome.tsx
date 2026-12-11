@@ -1020,6 +1020,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                 <div className="grid grid-cols-4 gap-1.5">
                   <button
                     type="button"
+                    aria-pressed={trackingConfig.privacyMode}
+                    title={t.privacyLandmarksOnly}
                     onClick={() =>
                       onChangeTrackingConfig({ privacyMode: !trackingConfig.privacyMode })
                     }

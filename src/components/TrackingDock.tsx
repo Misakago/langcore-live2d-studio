@@ -616,6 +616,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
         <div className="grid grid-cols-4 gap-1">
           <button
             type="button"
+            aria-pressed={trackingConfig.privacyMode}
             onClick={() =>
               onChangeTrackingConfig({ privacyMode: !trackingConfig.privacyMode })
             }

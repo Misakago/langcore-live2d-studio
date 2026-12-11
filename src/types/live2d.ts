@@ -172,6 +172,46 @@ export interface FaceTrackingConfig {
   audioLipSync: boolean;
 }
 
+export const DEFAULT_FACE_TRACKING_CONFIG: Readonly<FaceTrackingConfig> = Object.freeze({
+  mode: 'cursor',
+  mirror: true,
+  privacyMode: true,
+  smoothing: 0.35,
+  headSensitivity: 1.15,
+  eyeSensitivity: 1.15,
+  mouthSensitivity: 1.15,
+  showLandmarks: true,
+  audioLipSync: false,
+});
+
+/**
+ * Merges a partial tracking config update without letting `undefined` fields
+ * overwrite defined values (keeping `privacyMode` safely defaulted).
+ */
+export function mergeTrackingConfig(
+  base: FaceTrackingConfig,
+  patch?: Partial<FaceTrackingConfig> | null
+): FaceTrackingConfig {
+  if (!patch) return { ...base };
+  const next: FaceTrackingConfig = { ...base };
+  if (patch.mode !== undefined) next.mode = patch.mode;
+  if (patch.mirror !== undefined) next.mirror = patch.mirror;
+  if (patch.privacyMode !== undefined) next.privacyMode = patch.privacyMode;
+  if (patch.smoothing !== undefined) next.smoothing = patch.smoothing;
+  if (patch.headSensitivity !== undefined) next.headSensitivity = patch.headSensitivity;
+  if (patch.eyeSensitivity !== undefined) next.eyeSensitivity = patch.eyeSensitivity;
+  if (patch.mouthSensitivity !== undefined) next.mouthSensitivity = patch.mouthSensitivity;
+  if (patch.showLandmarks !== undefined) next.showLandmarks = patch.showLandmarks;
+  if (patch.audioLipSync !== undefined) next.audioLipSync = patch.audioLipSync;
+  return next;
+}
+
+export function createDefaultTrackingConfig(
+  overrides?: Partial<FaceTrackingConfig> | null
+): FaceTrackingConfig {
+  return mergeTrackingConfig(DEFAULT_FACE_TRACKING_CONFIG, overrides);
+}
+
 export interface TrackingTelemetry {
   active: boolean;
   fps: number;

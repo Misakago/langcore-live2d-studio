@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createDefaultParams,
+  createDefaultTrackingConfig,
   EXPRESSION_PRESETS,
+  mergeTrackingConfig,
   type FaceTrackingConfig,
   type ParamId,
   type ParamValues,
@@ -51,17 +53,9 @@ const DEFAULT_PHYSICS: PhysicsConfig = {
   ledPulse: true,
 };
 
-const DEFAULT_TRACKING_CONFIG: FaceTrackingConfig = {
-  mode: 'cursor',
-  mirror: true,
-  privacyMode: false,
-  smoothing: 0.35,
-  headSensitivity: 1.15,
-  eyeSensitivity: 1.15,
-  mouthSensitivity: 1.15,
+const DEFAULT_TRACKING_CONFIG: FaceTrackingConfig = createDefaultTrackingConfig({
   showLandmarks: false,
-  audioLipSync: false,
-};
+});
 
 const PET_RENDER_OPTIONS: RenderOptions = {
   showMeshWireframe: false,
@@ -383,7 +377,7 @@ export function PetApp() {
         setTrackingMode(state.trackingMode);
       }
       if (state.trackingConfig) {
-        trackingConfigRef.current = state.trackingConfig;
+        trackingConfigRef.current = mergeTrackingConfig(DEFAULT_TRACKING_CONFIG, state.trackingConfig);
       }
       if (state.physicsConfig) {
         physicsConfigRef.current = state.physicsConfig;
