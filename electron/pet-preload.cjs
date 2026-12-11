@@ -11,8 +11,8 @@ function subscribe(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld('petAPI', {
-  setMousePassthrough(passthrough) {
-    ipcRenderer.send('pet:set-passthrough', Boolean(passthrough));
+  setMousePassthrough(passthrough, ctrlUnlockArmed) {
+    ipcRenderer.send('pet:set-passthrough', Boolean(passthrough), Boolean(ctrlUnlockArmed));
   },
   startDrag() {
     ipcRenderer.send('pet:drag-start');

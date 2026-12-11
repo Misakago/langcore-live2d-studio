@@ -18,13 +18,14 @@ import {
   resolvePackCopy,
 } from './characters/registry';
 import { parseRigManifest } from './characters/parseRig';
-import type {
-  PetBridgeMessage,
-  PetCharacterOption,
-  PetLiveFrame,
-  PetMainAction,
-  PetPartStateMap,
-  PetSyncState,
+import {
+  shouldSuppressPetContextMenu,
+  type PetBridgeMessage,
+  type PetCharacterOption,
+  type PetLiveFrame,
+  type PetMainAction,
+  type PetPartStateMap,
+  type PetSyncState,
 } from './types/petBridge';
 import { Live2DPhysicsEngine } from './engine/physics';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
@@ -169,14 +170,17 @@ export function PetApp() {
   const hoveredRef = useRef(false);
   hoveredRef.current = hovered;
   const ctrlPressedRef = useRef(false);
+  const hasNativeCtrlPollingRef = useRef(true);
   const ctrlUnlockReadyRef = useRef(false);
   ctrlUnlockReadyRef.current = ctrlUnlockReady;
+  const suppressContextMenuUntilRef = useRef(0);
 
   const isDraggingRef = useRef(false);
   const isResizingRef = useRef(false);
   const hoverHideTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastPassthroughRef = useRef<boolean>(true);
+  const lastPassthroughCtrlArmedRef = useRef<boolean>(false);
   const lastPointerHitCheckRef = useRef<number>(0);
   const webcamStartPromiseRef = useRef<Promise<void> | null>(null);
   const audioStartPromiseRef = useRef<Promise<void> | null>(null);
@@ -522,10 +526,16 @@ export function PetApp() {
   }, [characterId]);
 
   // Dual-insured pixel-accurate passthrough evaluation + Ctrl-unlock readiness
-  const setPassthrough = useCallback((passthrough: boolean) => {
-    if (lastPassthroughRef.current === passthrough) return;
+  const setPassthrough = useCallback((passthrough: boolean, ctrlUnlockArmed = false) => {
+    if (
+      lastPassthroughRef.current === passthrough &&
+      lastPassthroughCtrlArmedRef.current === ctrlUnlockArmed
+    ) {
+      return;
+    }
     lastPassthroughRef.current = passthrough;
-    window.petAPI?.setMousePassthrough(passthrough);
+    lastPassthroughCtrlArmedRef.current = ctrlUnlockArmed;
+    window.petAPI?.setMousePassthrough(passthrough, ctrlUnlockArmed);
   }, []);
 
   const scheduleHoverHide = useCallback(() => {
@@ -559,16 +569,16 @@ export function PetApp() {
         // Only arm Ctrl+Click unlock when Ctrl is held AND cursor is over opaque character pixels
         if (!insideBounds || !ctrlPressed) {
           if (ctrlUnlockReadyRef.current) setCtrlUnlockReady(false);
-          setPassthrough(true);
+          setPassthrough(true, false);
           return;
         }
         const overChar = Boolean(rendererRef.current?.isOpaqueAtClientPoint(x, y, 12));
         if (overChar) {
           if (!ctrlUnlockReadyRef.current) setCtrlUnlockReady(true);
-          setPassthrough(false);
+          setPassthrough(false, true);
         } else {
           if (ctrlUnlockReadyRef.current) setCtrlUnlockReady(false);
-          setPassthrough(true);
+          setPassthrough(true, false);
         }
         return;
       }
@@ -621,12 +631,18 @@ export function PetApp() {
 
     const offCursor = api.onCursorTick((tick) => {
       cursorTargetRef.current = tick.normalized;
-      ctrlPressedRef.current = Boolean(tick.ctrlPressed);
+      const pollingAvailable = tick.ctrlPollingAvailable !== false;
+      hasNativeCtrlPollingRef.current = pollingAvailable;
+      if (pollingAvailable) {
+        ctrlPressedRef.current = Boolean(tick.ctrlPressed);
+      } else if (!tick.local.insideBounds) {
+        ctrlPressedRef.current = false;
+      }
       evaluatePointerAt(
         tick.local.x,
         tick.local.y,
         tick.local.insideBounds,
-        Boolean(tick.ctrlPressed)
+        ctrlPressedRef.current
       );
     });
 
@@ -650,7 +666,9 @@ export function PetApp() {
         }
       } else if (action.type === 'lock-changed') {
         cancelActiveGestures();
+        ctrlPressedRef.current = false;
         lastPassthroughRef.current = true;
+        lastPassthroughCtrlArmedRef.current = false;
         setCtrlUnlockReady(false);
         setClickThroughLocked(action.locked);
         if (action.locked) {
@@ -662,6 +680,11 @@ export function PetApp() {
       } else if (action.type === 'visibility-changed') {
         if (!action.visible) {
           cancelActiveGestures();
+          if (clickThroughLockedRef.current) {
+            ctrlPressedRef.current = false;
+            lastPassthroughRef.current = true;
+            lastPassthroughCtrlArmedRef.current = false;
+          }
           setHovered(false);
           setCtrlUnlockReady(false);
         }
@@ -850,9 +873,10 @@ export function PetApp() {
     const isCtrl = e.ctrlKey || ctrlPressedRef.current;
     const overChar = Boolean(rendererRef.current?.isOpaqueAtClientPoint(e.clientX, e.clientY, 12));
 
-    // Ctrl + Left Click toggles click-through lock without triggering a drag
+    // Ctrl + Left Click toggles click-through lock without triggering a drag or macOS context menu
     if (isCtrl && overChar) {
       e.preventDefault();
+      suppressContextMenuUntilRef.current = performance.now() + 500;
       window.petAPI?.setClickThroughLocked(!clickThroughLockedRef.current);
       return;
     }
@@ -873,8 +897,12 @@ export function PetApp() {
       return;
     }
     const now = performance.now();
-    if (now - lastPointerHitCheckRef.current < 20) return;
+    const ctrlChanged = !hasNativeCtrlPollingRef.current && e.ctrlKey !== ctrlPressedRef.current;
+    if (!ctrlChanged && now - lastPointerHitCheckRef.current < 20) return;
     lastPointerHitCheckRef.current = now;
+    if (!hasNativeCtrlPollingRef.current) {
+      ctrlPressedRef.current = e.ctrlKey;
+    }
     evaluatePointerAt(e.clientX, e.clientY, true, e.ctrlKey || ctrlPressedRef.current);
   };
 
@@ -892,6 +920,15 @@ export function PetApp() {
 
   const handleStageContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
+    if (
+      shouldSuppressPetContextMenu({
+        ctrlKey: e.ctrlKey,
+        nowMs: performance.now(),
+        suppressUntilMs: suppressContextMenuUntilRef.current,
+      })
+    ) {
+      return;
+    }
     if (clickThroughLockedRef.current) return;
     if (!rendererRef.current?.isOpaqueAtClientPoint(e.clientX, e.clientY, 12)) return;
     window.petAPI?.showContextMenu();
