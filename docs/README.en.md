@@ -273,14 +273,14 @@ Huge thanks to the community contributors shipping features, fixes, and docs to 
 
 ## Contributing
 
-**Issue first, then PR.** CI rejects pull requests that do not say `Fixes #N` (or `Closes` / `Resolves`) pointing at an Issue in this repo. See [CONTRIBUTING.md](../.github/CONTRIBUTING.md).
+**Issue first, then PR.** Link the issue in the PR body with `Fixes #N`. See the [module map, checks and media guidelines](../.github/CONTRIBUTING.md#where-should-a-change-go).
 
 ## License
 
-This project uses a **Code + Assets Dual-Scope License**:
+Can I accept commissions for my own work? Check the [delivery guide for original characters, export ZIPs, the player and hosted builds](./ASSETS_LICENSE.md#original-characters).
 
-- **Source Code (`src/`, `scripts/`, `.agents/`, configs)**: Licensed under **[GNU AGPL-3.0](../LICENSE)**. Deploying a modified version as a hosted SaaS requires open-sourcing your modifications; for closed-source commercial or proprietary SaaS licensing, please contact the maintainers.
-- **Character Artwork & Model Assets (`public/model/`, `docs/*.png|jpg|gif`, future `presets/`)**: Licensed separately under **[CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)** (non-commercial learning & showcase only; commercial use requires written permission).
+- **Studio source and engine** use [GNU AGPL-3.0](../LICENSE). Provide corresponding source when distributing builds. A modified network service must prominently offer its complete corresponding source to remote users at no charge.
+- **Bundled character art** uses [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md) by default. Check [individual pack terms](../public/characters/CREDITS.md), including the AI Girls collection.
 - **Third-Party MediaPipe Assets (`public/mediapipe/`)**: Apache-2.0.
 
 <details>

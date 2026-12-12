@@ -235,7 +235,7 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 
 - **Contributing**: [CONTRIBUTING.md](../.github/CONTRIBUTING.md) — `Fixes #N` 없는 PR은 CI에서 실패합니다.
 
-[AGPL-3.0](../LICENSE) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+코드에는 [AGPL-3.0](../LICENSE)이 적용됩니다. 기본 제공 캐릭터는 [팩별 이용 조건](../public/characters/CREDITS.md)을 확인하세요. [직접 만든 모델, 내보낸 ZIP, 플레이어 배포 안내](./ASSETS_LICENSE.md#original-characters)
 
 <details>
 <summary>Studio UI — 우연이 아님</summary>

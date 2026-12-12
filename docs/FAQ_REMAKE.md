@@ -21,7 +21,11 @@
 - **原因**：原设定图过于复杂或局部重叠严重时，生图模型会在眼白/睫毛交界留下残线。
 - **快速修复**：直接在 `public/characters/<your_pack>/parts/` 中找到对应的单个 PNG（例如 `eye_L_sclera.png` 或 `face_base.png`），用任意画图软件手动擦除 10 秒，保存后刷新浏览器即可立即生效，无需重跑整套流程。
 
-## 4. 提交 PR 登上顶栏胶囊前的自检清单
+## 4. 自己制作的角色可以接商单吗？
+
+画稿、分层 PNG 和绑定数据全部原创且权利归你时，单独交付这些文件可以自行定价、约定许可，也可以用于收益直播。把作品放进本地 `public/characters/<id>/` 不会自动套用官方胶囊协议。交付整个 ZIP、播放器或修改版服务时，请按[交付类型与源码说明](./ASSETS_LICENSE.md#original-characters)核对随附文件。
+
+## 5. 提交 PR 登上顶栏胶囊前的自检清单
 1. 先开 [角色胶囊申请](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)，等维护者回复确认后再提 PR。
 2. PR 正文必须包含 `Fixes #<Issue编号>`。
 3. 角色资源完全独立放在 `src/characters/<id>/` 与 `public/characters/<id>/`，包含 5 语配置与 `LICENSE.md`（匹配 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)），不修改核心引擎或硬编码角色 ID。
@@ -39,7 +43,8 @@
 1. **503 / Image Quota Limits**: Generate 2K/4K part sheets in **Google AI Studio** or **Google Flow**, then drop them into your local workspace for Antigravity / `rigkit` to finish alignment and rigging.
 2. **Green / Cyan Outfits**: Prefer native RGBA transparent PNGs (default in `nb3-live2d-studio`). If falling back to matte keying on green/cyan characters, use a **pure white background + boundary flood-fill** instead of `#00FF00` green screen.
 3. **Minor Artifacts (eye lines / sleeve edges)**: Edit the individual PNG directly under `public/characters/<id>/parts/` and reload — no need to rerun the full pipeline.
-4. **Before Opening a Character Pack PR**: Open an Issue first, include `Fixes #<issue>` in the PR body, keep the pack decoupled under `src/characters/<id>/` + `public/characters/<id>/`, and verify `npm run check:packs && npm test && npm run build`.
+4. **Original work**. You choose the terms for independent artwork and new rig data you own. See the [delivery checklist](./ASSETS_LICENSE.md#original-characters) for paid work, complete exports, the runtime and hosted versions.
+5. **Official capsule**. Apply first and wait for confirmation, include `Fixes #<issue>` in the PR body, keep the pack decoupled under `src/characters/<id>/` + `public/characters/<id>/`, and verify `npm run check:packs && npm test && npm run build`.
 
 ---
 

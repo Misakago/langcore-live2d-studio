@@ -235,7 +235,7 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 - **Contributing**：[CONTRIBUTING.md](../.github/CONTRIBUTING.md) — `Fixes #N` のない PR は CI で失敗します。
 
-[AGPL-3.0](../LICENSE) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+コードは [AGPL-3.0](../LICENSE) です。同梱のキャラクターは[各パックのライセンス](../public/characters/CREDITS.md)をご確認ください。[自作モデル、書き出し ZIP、プレイヤーの配布条件](./ASSETS_LICENSE.md#original-characters)
 
 <details>
 <summary>Studio UI — 偶然ではない</summary>

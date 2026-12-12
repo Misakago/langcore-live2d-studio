@@ -4,20 +4,36 @@ Copyright (c) 2026 Misakago / LangCore Live2D Studio Contributors. All Rights Re
 
 This repository uses a **Dual-Scope Licensing Model** that separates **Source Code** from **Character Artwork, Model Assets, and Brand Media**.
 
+## Original characters
+
+**Can I sell my own model or use it in a monetized stream?** Yes, as far as Studio's licenses are concerned, if you control the rights to the art and new rig data and have used no bundled artwork, rig data or code in that deliverable. You can take commissions and choose your own terms for those files. Using Studio or saving a pack in your local `public/characters/<id>/` does not change its license. [AGPL §2](../LICENSE#L142-L151) looks at what the output contains. Check any third-party inputs and agreements separately.
+
+| Deliverable | What to include |
+|---|---|
+| Independent model | Your original PNGs and newly created rig data, your own `LICENSE.md` and any required credits. Match the license field in `pack.json` to your terms. |
+| Official capsule submission | Follow the [application](../.github/ISSUE_TEMPLATE/05-capsule-slot.yml) and wait for approval. The standard submission includes CC BY-NC-ND 4.0 distribution, original creator credit and permission for credited non-commercial promotion. Check [individual terms](../public/characters/CREDITS.md) for exceptions. Workshop attribution is separate. |
+| Complete VTube Studio export ZIP | Keep the Studio helpers and instructions in source form, including `get-vts-kit.py`, `AGENTS.md`, `CLAUDE.md` and `PROMPT.md`, with `STUDIO-NOTICE.md` and `licenses/AGPL-3.0.txt`. Add the model's own terms. Preserve applicable notices and identify changes and dates if you modify the helpers. The separately downloaded [conversion kit](https://github.com/BEIzzI-awa/langcore-vts-kit) has its own license. |
+| Player or renderer, including a browser build | The Studio code is AGPL-3.0-only. Keep the license, copyright and warranty notices. For source copies follow [§§4–5](../LICENSE#L183-L232). For compiled or bundled code, provide [Corresponding Source](../LICENSE#L100-L140) for the exact build under [§6](../LICENSE#L233-L277), including the source and scripts needed to build and install it. For a download, one option is equivalent access to that source alongside the build at no extra charge. This applies to unmodified builds too. |
+| Modified runtime or hosted Studio | Distribute covered modifications under the AGPL with change notices and dates. For a modified version supporting remote interaction, prominently offer all remote users free network access to the complete corresponding source of the running version under [§13](../LICENSE#L540-L549). A link to an unrelated upstream revision cannot supply local changes. |
+
+**自己的角色可以接单或开收益直播吗？** 就本项目协议而言，如果画稿、拆件和新建绑定数据的权利都由你掌握，交付物中没有使用仓库自带美术、绑定数据或程序代码，你可以自行约定这些原创文件的许可与收费方式。在本机使用 `public/characters/<id>/` 目录不会自动改变许可。第三方素材及服务条款需单独核对。
+
+独立包请自附授权。申请内置胶囊须按申请表确认署名和分发范围。交付完整导出 ZIP 时请保留辅助脚本、说明和随附的代码许可。若交付播放器或引擎，请按上表提供对应版本源码和构建脚本。修改版提供网络交互时，须向远程用户显著提供免费获取对应源码的入口。
+
 ---
 
 ## 1. Source Code (`LICENSE`)
 
 All source code, WebGL2 rendering engine, physics simulation, face-tracking integration, build scripts, and Agent Skills (including but not limited to `src/`, `scripts/`, `.agents/`, `index.html`, and configuration files) are licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [`../LICENSE`](../LICENSE) for the full text.
 
-- If you run a modified version of this software as a **network service / hosted SaaS** (commercial or non-commercial), AGPL-3.0 requires you to make the complete corresponding source code of your modified version available to users.
+- For distribution and network use, see the [delivery checklist](#original-characters) and the full [AGPL text](../LICENSE).
 - **Commercial Dual License**: If you wish to embed this software into a closed-source commercial product or operate a proprietary SaaS without open-sourcing your modifications under AGPL-3.0, please contact the maintainers to obtain a commercial license.
 
 ---
 
 ## 2. Character Artwork, Live2D Parts & Showcase Media (`CC BY-NC-ND 4.0`)
 
-The following visual, character, and demonstration assets are **excluded from AGPL-3.0** and are licensed separately under **Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0)** (<https://creativecommons.org/licenses/by-nc-nd/4.0/>):
+The following assets **shipped in this repository** are licensed separately under [Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0)](https://creativecommons.org/licenses/by-nc-nd/4.0/) unless the individual pack specifies other terms.
 
 - `public/model/parts/**` (character layered PNG parts)
 - `public/model/rig.json` (character-specific rig configuration)
@@ -26,7 +42,7 @@ The following visual, character, and demonstration assets are **excluded from AG
 - `docs/hero-banner.jpg`, `docs/demo-preview.gif`, `docs/studio-desktop.png`, `docs/studio-mobile.png`
 - Any future community/official character showcase assets placed under `presets/**` or `gallery/**` (unless explicitly marked otherwise inside that preset directory)
 
-**What this means / 这意味着：**
+**For CC BY-NC-ND assets / 适用于 CC BY-NC-ND 素材**
 - ✅ **Allowed / 允许**：Personal learning, non-commercial research, local testing, and sharing with attribution (个人学习、非商业研究、本地运行测试与署名展示).
 - ❌ **Not Allowed / 禁止**：Using the included character designs, layered PNGs, or brand showcase images in commercial products, paid SaaS offerings, merchandise, or redistributing modified character art without explicit written permission (未经书面授权，禁止将仓库内角色立绘、拆分层素材或演示图用于任何商业产品、收费 SaaS、周边售卖或分发修改后的角色美术).
 
