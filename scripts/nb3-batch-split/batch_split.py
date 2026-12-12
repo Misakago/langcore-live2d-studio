@@ -6,17 +6,17 @@ Usage:
 Template (see .agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md). Per image, 4 calls:
     P1 body   (whole image)          -> back hair / body / arms+props / head / headwear
     P2 face   (head crop, after P1)  -> face base / brows / eyes / nose+mouth
-    P3 hair   (head crop, after P1)  -> bangs / side hair x2           (runs alongside P2)
+    P3 hair   (head crop, after P1)  -> bangs / side hair x2 / shadowed rear insert (alongside P2)
     P4 eyes   (eye crop, after P2)   -> sclera / iris / highlight / upper lashes / lower lashes
 Every returned layer is snapped back onto its input with SIFT (Nano Banana 3 often zooms the head layer).
-Each pass is cached in <out>/<name>/raw/<pass>/, so a rerun only redoes what failed.
+Each pass is cached in <out>/<name>/raw/<pass>/<request hash>/.
 Final parts are full-canvas RGBA PNGs in <out>/<name>/parts/, stacked in filename order, named with
 this Studio's part IDs (_R = character's right = viewer's left).
 
-Environment: GEMINI_API_KEY (required, never commit it), NB3_MODEL (default gemini-nano-banana-3).
+Environment: GEMINI_API_KEY (required on cache miss), NB3_MODEL (default gemini-nano-banana-3).
 Prompts live in prompts/<pass>.txt next to this script; edit them there.
 """
-import argparse, base64, io, json, os, pathlib, re, sys, threading, time, traceback, unicodedata, urllib.error, urllib.request
+import argparse, base64, hashlib, io, json, os, pathlib, re, sys, threading, time, traceback, unicodedata, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 try:
@@ -66,13 +66,6 @@ def log(name, msg):
         print(time.strftime("%H:%M:%S"), f"[{name}]", msg, flush=True)
 
 
-def api_key():
-    key = os.environ.get("GEMINI_API_KEY")
-    if not key:
-        sys.exit("Set GEMINI_API_KEY first (never commit it).")
-    return key
-
-
 class Blocked(Exception):
     pass
 
@@ -95,6 +88,34 @@ def strip(node):
     if isinstance(node, list):
         return [strip(v) for v in node]
     return node
+
+
+def request_dir(raw_dir, png, prompt, aspect, n_layers):
+    # 输入、模型或提示变化时保留旧版本，禁止旧拆件冒充新结果。
+    settings = json.dumps([MODEL, URL, "2K", aspect, n_layers, prompt]).encode()
+    return raw_dir / hashlib.sha256(settings + png).hexdigest()
+
+
+def split_pass(img, tag, aspect, raw, n_layers, name, sem, key):
+    # 请求指纹负责版本隔离，底层缓存继续负责完整性校验和原子写入。
+    encoded = io.BytesIO()
+    img.save(encoded, "PNG")
+    prompt = PROMPTS[tag]
+    folder = request_dir(raw / tag, encoded.getvalue(), prompt, aspect, n_layers)
+    layers = call_api(img, prompt, aspect, folder, n_layers, name, sem, key)
+    for index, layer in enumerate(layers[1:], 1):
+        if layer.getchannel("A").getextrema()[0] == 255:
+            raise ValueError(f"{tag} layer {index} needs native transparency. Inspect {folder}")
+    return layers
+
+
+def read_layer(source, index):
+    with Image.open(source) as im:
+        if im.format != "PNG" or (index and im.mode != "RGBA"):
+            raise ValueError(f"Layer {index} must be a native PNG with alpha for foreground parts")
+        if index and im.getchannel("A").getextrema()[0] == 255:
+            raise ValueError(f"Layer {index} has no transparent background")
+        return im.convert("RGBA")
 
 
 def _require_imaging_deps():
@@ -136,6 +157,8 @@ def call_api(img, prompt, aspect, raw_dir, n_layers, name, sem, key):
                     p.unlink(missing_ok=True)
                 except OSError:
                     pass
+    if not key:
+        raise RuntimeError(f"{raw_dir.parent.name}: cache miss, set GEMINI_API_KEY for generation")
     buf = io.BytesIO()
     img.save(buf, "PNG")
     input_png = buf.getvalue()
@@ -194,15 +217,17 @@ def call_api(img, prompt, aspect, raw_dir, n_layers, name, sem, key):
         )
         found = []
         images_in(data.get("steps", data), found)
-        if len(found) < n_layers:
-            last = f"only {len(found)} layers (status {data.get('status')})"
-            log(name, f"{raw_dir.name} attempt {attempt + 1}: {last}, retrying")
+        if len(found) != n_layers:
+            last = f"expected {n_layers} layers, got {len(found)} (status {data.get('status')})"
+            log(name, f"{raw_dir.parent.name} attempt {attempt + 1}: {last}, retrying")
             continue
         try:
             decoded = []
-            for blk in found[:n_layers]:
+            for index, blk in enumerate(found):
                 raw_bytes = base64.b64decode(blk["data"])
                 with Image.open(io.BytesIO(raw_bytes)) as opened:
+                    if opened.format != "PNG" or (index and opened.mode != "RGBA"):
+                        raise ValueError(f"Layer {index} lacks native PNG transparency")
                     im = opened.convert("RGBA")
                 out_buf = io.BytesIO()
                 im.save(out_buf, "PNG")
@@ -224,7 +249,7 @@ def call_api(img, prompt, aspect, raw_dir, n_layers, name, sem, key):
             layers.append(im)
         log(name, f"{raw_dir.name} ok: {len(found)} layers in {took:.0f}s, usage {(data.get('usage') or {}).get('total_tokens')}")
         return layers
-    raise RuntimeError(f"{raw_dir.name} gave up: {last}")
+    raise RuntimeError(f"{raw_dir.parent.name} gave up: {last}")
 
 
 _TLS = threading.local()
@@ -418,7 +443,7 @@ def magenta_sheet(items, path, thumb=360):
     sheet.save(path, quality=88)
 
 
-def process(src_path, name, out_root, sem, key):
+def process(src_path, name, out_root, sem, key, rear_required=True, corrected=None):
     _require_imaging_deps()
     out = out_root / name
     raw = out / "raw"
@@ -444,7 +469,7 @@ def process(src_path, name, out_root, sem, key):
     scale_in = min(1.0, 2752 / max(PW, PH))
     p1_in = padded.resize((max(1, round(PW * scale_in)), max(1, round(PH * scale_in))), Image.LANCZOS) if scale_in < 1 else padded
     t0 = time.time()
-    p1 = call_api(p1_in, PROMPTS["p1_body"], aspect, raw / "p1_body", 6, name, sem, key)
+    p1 = split_pass(p1_in, "p1_body", aspect, raw, 6, name, sem, key)
     p1, rep = register_layers(p1, p1_in, name, "p1_body", use_layer0=False)
     status["passes"]["p1_body"] = {"aspect": aspect, "registration": rep}
     p1_full = [l.resize((PW, PH), Image.LANCZOS).crop((ox, oy, ox + W, oy + H)) for l in p1]
@@ -463,12 +488,28 @@ def process(src_path, name, out_root, sem, key):
     status["head_box"] = head_box
 
     with ThreadPoolExecutor(2) as ex:
-        f2 = ex.submit(call_api, head_in, PROMPTS["p2_face"], "1:1", raw / "p2_face", 5, name, sem, key)
-        f3 = ex.submit(call_api, head_in, PROMPTS["p3_hair"], "1:1", raw / "p3_hair", 4, name, sem, key)
+        f2 = ex.submit(split_pass, head_in, "p2_face", "1:1", raw, 5, name, sem, key)
+        f3 = ex.submit(split_pass, head_in, "p3_hair", "1:1", raw, 5, name, sem, key)
         p2 = f2.result()
         p2, rep = register_layers(p2, head_in, name, "p2_face", use_layer0=True)
         status["passes"]["p2_face"] = {"registration": rep}
         p2_full = [place(l, head_box, (W, H)) for l in p2]
+        p3, rep = register_layers(f3.result(), head_in, name, "p3_hair", use_layer0=True)
+        status["passes"]["p3_hair"] = {"registration": rep}
+        p3_full = [place(l, head_box, (W, H)) for l in p3]
+        if rear_required:
+            from check_rear_hair import inspect_rear_hair
+            back = read_layer(corrected, 1) if corrected else p1_full[1]
+            p1_full[1], check = inspect_rear_hair(back, p2_full[1], out, None if corrected else p3_full[4])
+            status["rear_hair"] = check
+            if corrected:
+                status["rear_hair_source"] = corrected.name
+            log(name, f"Rear hair: {check['missing_pixels']} missing pixels. Inspect shadow in rear_hair.png "
+                      f"(behind jaw {check['behind_jaw_luma']}, nearby {check['nearby_luma']}).")
+            if check["status"] == "repair":
+                raise ValueError(f"Rear hair needs repair before P4. See {out / 'rear_hair.png'}")
+        else:
+            status["rear_hair"] = {"status": "not_applicable"}
         # ---- eye crop from the P2 eyes layer
         eb = robust_bbox(p2_full[3])
         if eb is None:
@@ -478,13 +519,9 @@ def process(src_path, name, out_root, sem, key):
         eyes_in, eye_box = crop_square(src, (ex0 + ex1) / 2, (ey0 + ey1) / 2, eside, 1536, fill)
         status["eye_box"] = eye_box
         status["eye_width_px_in_input"] = round((ex1 - ex0) / eside * 1536)
-        p4 = call_api(eyes_in, PROMPTS["p4_eyes"], "1:1", raw / "p4_eyes", 6, name, sem, key)
+        p4 = split_pass(eyes_in, "p4_eyes", "1:1", raw, 6, name, sem, key)
         p4, rep = register_layers(p4, eyes_in, name, "p4_eyes", use_layer0=True)
         status["passes"]["p4_eyes"] = {"registration": rep}
-        p3 = f3.result()
-        p3, rep = register_layers(p3, head_in, name, "p3_hair", use_layer0=True)
-        status["passes"]["p3_hair"] = {"registration": rep}
-    p3_full = [place(l, head_box, (W, H)) for l in p3]
     # long side locks / braids run past the head crop: continue them with the P1 head layer outside the box
     bx0, by0, bs = head_box
     tail = np.asarray(p1_full[4]).copy()
@@ -561,7 +598,7 @@ def process(src_path, name, out_root, sem, key):
         out / "manifest.json",
         json.dumps(status, ensure_ascii=False, indent=1).encode("utf-8"),
     )
-    log(name, f"DONE {len(finals)} parts, diff char {status['restack_diff_character']}, {status['seconds']}s")
+    log(name, f"REVIEW {len(finals)} parts, diff char {status['restack_diff_character']}, {status['seconds']}s")
     return status
 
 
@@ -681,6 +718,8 @@ def parse_args(argv=None):
         default=None,
         help="Comma-separated substrings to skip (case-insensitive)",
     )
+    parser.add_argument("--no-rear-hair", default="", help="Comma-separated names with intentionally visible background behind the face")
+    parser.add_argument("--rear-hair", type=pathlib.Path, help="Corrected full rear layer at source resolution, single character only")
     ns = parser.parse_args(argv)
     only_tokens = _split_csv(ns.only)
     ns.only = (
@@ -708,11 +747,14 @@ def main(argv=None):
         sys.exit("Output directory cannot be the same as the input folder.")
     workers, only, exclude = args.workers, args.only, args.exclude
     items = [(p, n) for p, n in collect(chars, exclude, out_root=out_root) if only is None or n in only]
+    exceptions = {unicodedata.normalize("NFC", t).lower() for t in _split_csv(args.no_rear_hair)}
+    if args.rear_hair and (len(items) != 1 or exceptions or not args.rear_hair.is_file()):
+        sys.exit("--rear-hair needs an existing PNG and exactly one character with rear hair")
     if not items:
         print("0 images matched; nothing to do.", flush=True)
         return
     out_root.mkdir(parents=True, exist_ok=True)
-    key = api_key()
+    key = os.environ.get("GEMINI_API_KEY")
     sem = threading.Semaphore(workers)
     print(f"{len(items)} images, {workers} concurrent API calls", flush=True)
     results = {}
@@ -720,7 +762,12 @@ def main(argv=None):
     def run(item):
         p, n = item
         try:
-            res = process(p, n, out_root, sem, key)
+            options = {}
+            if n in exceptions:
+                options["rear_required"] = False
+            if args.rear_hair:
+                options["corrected"] = args.rear_hair
+            res = process(p, n, out_root, sem, key, **options)
         except Blocked as e:
             log(n, f"BLOCKED by content filter: {e}")
             res = {"name": n, "error": "blocked", "detail": str(e)}
@@ -733,13 +780,15 @@ def main(argv=None):
 
     with ThreadPoolExecutor(max(1, min(len(items), workers))) as ex:
         list(ex.map(run, items))
-    summary = [{"name": n, **({k: v for k, v in r.items() if k in ("error", "detail", "restack_diff_character", "seconds")})} for n, r in sorted(results.items())]
+    summary = [{"name": n, **({k: v for k, v in r.items() if k in ("error", "detail", "rear_hair", "restack_diff_character", "seconds")})} for n, r in sorted(results.items())]
     _atomic_write_bytes(
         out_root / "summary.json",
         json.dumps(summary, ensure_ascii=False, indent=1).encode("utf-8"),
     )
     ok = sum(1 for s in summary if "error" not in s)
-    print(f"finished: {ok}/{len(summary)} ok", flush=True)
+    print(f"finished: {ok}/{len(summary)} ready for visual review", flush=True)
+    if not summary or ok != len(summary):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

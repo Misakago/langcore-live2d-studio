@@ -373,7 +373,8 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
             with mock.patch.object(batch_split, "call_api", side_effect=fake_call_api), \
                  mock.patch.object(batch_split, "register_layers", side_effect=fake_register), \
                  mock.patch.object(batch_split, "robust_bbox", side_effect=fake_bbox):
-                status = batch_split.process(src_path, "tiny", out_root, threading.Semaphore(1), "fake-key")
+                # The all-transparent eye-box fixture has no face or hair by design.
+                status = batch_split.process(src_path, "tiny", out_root, threading.Semaphore(1), "fake-key", rear_required=False)
 
             self.assertEqual(status["eye_box"][2], 1)
             self.assertEqual(status["eye_width_px_in_input"], 0)
