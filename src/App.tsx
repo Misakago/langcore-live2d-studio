@@ -4317,7 +4317,7 @@ export function App() {
         return;
       }
       if (mod || e.altKey) return;
-      if (e.key === ' ' && e.target instanceof Element && e.target.closest('button, a, summary, input')) return;
+      if (e.key === ' ' && e.target instanceof Element && e.target.closest('button, [role="button"], a, summary, input')) return;
 
       const lower = e.key.toLowerCase();
       if (e.key === '?') {
@@ -4350,7 +4350,7 @@ export function App() {
         handleResetView();
       } else if (e.key === ' ') {
         e.preventDefault();
-        handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
+        if (!e.repeat) handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
       } else {
         const idx = parseInt(e.key, 10);
         if (idx >= 1 && idx <= EXPRESSION_PRESETS.length) {
