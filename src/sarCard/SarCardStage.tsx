@@ -163,6 +163,8 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const exportController = useRef<AbortController | null>(null);
+  const exportButton = useRef<HTMLButtonElement>(null);
+  const restoreExportFocus = useRef(false);
   // at: where the message shows (the library for card actions, the controls for video export).
   const [msg, setMsg] = useState<{ text: string; ok?: boolean; at?: 'lib' } | null>(null);
   const [libOpen, setLibOpen] = useState(() => !matchMedia('(max-width: 1023px)').matches);
@@ -228,6 +230,12 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   useEffect(() => {
     if (busy !== null || video !== null) {
       resetSarPointerState(pointer.current);
+      restoreExportFocus.current = true;
+    } else if (restoreExportFocus.current) {
+      // The export trigger is re-mounted after cancellation, failure or preview dismissal.
+      restoreExportFocus.current = false;
+      const trigger = exportButton.current;
+      (trigger?.getClientRects().length && !trigger.disabled ? trigger : dialog.current)?.focus({ preventScroll: true });
     }
   }, [busy, video]);
 
@@ -1137,7 +1145,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
           </button>
         </div>
       </header>
-      <main className={`sar-main${video ? ' sar-previewing' : ''}${libOpen ? ' sar-has-lib' : ''}`}>
+      <main className={`sar-main${libOpen ? ' sar-has-lib' : ''}`} inert={!!video}>
         {libOpen && (
           <SarLibraryPanel
             locale={locale}
@@ -1207,7 +1215,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
             {!ready && !msg && <p className="sar-loading">{copy.loading}…</p>}
           </div>
           <p className="sar-hint">{copy.hint}</p>
-          <div className="sar-bar" inert={!!video}>
+          <div className="sar-bar">
             <button type="button" className="sar-play" onClick={() => setPlaying((v) => !v)} aria-label={playing ? copy.pause : copy.play} disabled={disabled}>
               {playing ? <Pause /> : <Play />}
             </button>
@@ -1226,24 +1234,8 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
             />
             <span ref={timeRef} className="sar-time" />
           </div>
-          {video && (
-            <div className="sar-modal" role="dialog" aria-label={copy.preview} aria-modal="true" onClick={(e) => e.target === e.currentTarget && setVideo(null)}>
-              <div>
-                <div className="sar-row">
-                  <h2>{copy.preview}</h2>
-                  <button autoFocus type="button" onClick={() => setVideo(null)} aria-label={copy.close}>
-                    <X />
-                  </button>
-                </div>
-                <video src={video.url} controls muted loop playsInline autoPlay />
-                <a className="sar-primary" href={video.url} download={video.name}>
-                  {copy.download(video.ext.toUpperCase())}
-                </a>
-              </div>
-            </div>
-          )}
         </section>
-        <aside className="sar-aside" inert={!!video}>
+        <aside className="sar-aside">
           <div className="sar-row">
             <h2>{copy.controls}</h2>
             <button
@@ -1278,12 +1270,12 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
             {busy ? (
               <div className="sar-row sar-progress">
                 <span role="status">{busy}</span>
-                <button type="button" className="sar-chip" onClick={() => exportController.current?.abort()}>
+                <button autoFocus type="button" className="sar-chip" onClick={() => exportController.current?.abort()}>
                   <X />{ws.cancel}
                 </button>
               </div>
             ) : (
-              <button type="button" className="sar-primary" onClick={() => void exportVideo()} disabled={disabled}>
+              <button ref={exportButton} type="button" className="sar-primary" onClick={() => void exportVideo()} disabled={disabled}>
                 <Video />
                 {ready ? copy.exportVideo : copy.loading}
               </button>
@@ -1292,6 +1284,22 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
           </div>
         </aside>
       </main>
+      {video && (
+        <div className="sar-modal" onClick={(e) => e.target === e.currentTarget && setVideo(null)}>
+          <div role="dialog" aria-modal="true" aria-label={copy.preview}>
+            <div className="sar-row">
+              <h2>{copy.preview}</h2>
+              <button autoFocus type="button" onClick={() => setVideo(null)} aria-label={copy.close}>
+                <X />
+              </button>
+            </div>
+            <video src={video.url} controls muted loop playsInline autoPlay />
+            <a className="sar-primary" href={video.url} download={video.name}>
+              {copy.download(video.ext.toUpperCase())}
+            </a>
+          </div>
+        </div>
+      )}
     </dialog>,
     document.body
   );

@@ -412,17 +412,43 @@
   position: fixed;
   inset: 0;
   z-index: 10;
-  display: grid;
-  place-items: center;
+  box-sizing: border-box;
+  display: flex;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: #040611cd;
   backdrop-filter: blur(12px);
 }
 .sar-modal > div {
+  box-sizing: border-box;
+  margin: auto;
   background: var(--md-sys-color-surface-container-lowest);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 16px;
-  width: min(94vw, 480px);
-  padding: 21px;
+  border: 1px solid var(--sar-line);
+  border-radius: 28px;
+  width: min(100%, 480px);
+  min-width: 0;
+  max-height: 100%;
+  padding: clamp(10px, 3dvh, 18px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 2dvh, 14px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sar-modal > div > .sar-row,
+.sar-modal > div > .sar-primary {
+  flex: none;
+}
+.sar-modal > div > .sar-row button {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  flex: none;
+}
+.sar-modal > div > .sar-row button:hover {
+  background: var(--md-sys-color-surface-container-high);
 }
 .sar-modal h2 {
   margin: 0;
@@ -430,10 +456,13 @@
 }
 .sar-modal video {
   width: 100%;
-  height: min(62vh, 590px);
+  flex: 1 1 auto;
+  /* Flex shrinks the video before either action, even with wrapped labels. */
+  min-height: 96px;
+  max-height: min(590px, 62dvh);
+  object-fit: contain;
   background: #090e19;
   display: block;
-  margin: 18px 0;
   border-radius: 8px;
 }
 .sar-actor {
@@ -952,7 +981,7 @@
   font-size: 12px;
   padding: 0 10px;
 }
-.sar-root :is(.sar-mini, .sar-danger, .sar-modal button) {
+.sar-root :is(.sar-mini, .sar-danger) {
   min-height: 40px;
   min-width: 40px;
   display: inline-flex;
@@ -961,20 +990,6 @@
 }
 .sar-slot label:focus-within {
   outline: 2px solid var(--sar-a);
-}
-.sar-modal {
-  overflow: auto;
-}
-.sar-modal > div {
-  max-height: 95dvh;
-  overflow: auto;
-  border-radius: 28px;
-}
-.sar-modal video {
-  height: min(58dvh, 540px);
-}
-.sar-previewing .sar-lib {
-  visibility: hidden;
 }
 .sar-root :is(.sar-lib-body, .sar-aside) {
   overflow-wrap: anywhere;
