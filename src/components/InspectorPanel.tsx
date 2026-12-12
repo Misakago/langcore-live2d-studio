@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useReducer, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -27,6 +27,7 @@ import {
   type RigManifest,
 } from '../types/live2d';
 import { StudioSlider } from './StudioSlider';
+import { initialLayerGroups, updateLayerGroups, type PartFilter } from './layerGroups';
 import { useI18n } from '../i18n/translations';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
 import { PartPreviewModal } from './PartPreviewModal';
@@ -39,7 +40,6 @@ import {
 } from './studioPanelModel';
 
 export type InspectorTab = 'params' | 'parts' | 'physics' | 'speech';
-type PartFilter = 'all' | 'face' | 'hair' | 'body' | 'accessory';
 
 interface InspectorPanelProps {
   open: boolean;
@@ -64,7 +64,6 @@ interface InspectorPanelProps {
 }
 
 const PARAM_GROUP_ORDER: ParamGroupId[] = ['head', 'eyes', 'mouth', 'brows', 'body', 'physics'];
-const PART_GROUP_ORDER: Live2DPartMeta['group'][] = ['face', 'head', 'hair', 'accessory', 'body'];
 const PART_FILTERS: PartFilter[] = ['all', 'face', 'hair', 'body', 'accessory'];
 
 const ParamSliderRow: React.FC<{
@@ -224,30 +223,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
     const { locale, t, getPartLabel } = useI18n();
     const speechDict = useSpeechDict();
     const extras = useStudioExtras(locale);
-    const [partFilter, setPartFilter] = useState<PartFilter>('all');
-    const [partQuery, setPartQuery] = useState('');
+    const [layers, dispatchLayers] = useReducer(updateLayerGroups, initialLayerGroups);
+    const { filter: partFilter, query: partQuery } = layers;
+    const collapsedPartGroups = layers.matches ?? layers.collapsed;
     const [previewPartId, setPreviewPartId] = useState<string | null>(null);
     const [collapsedParamGroups, setCollapsedParamGroups] = useState<Record<string, boolean>>({
       brows: true,
       physics: true,
     });
-    // Default all 5 layer groups collapsed for clean 117-part browsing & zero initial DOM flood
-    const [collapsedPartGroups, setCollapsedPartGroups] = useState<Record<string, boolean>>({
-      face: true,
-      head: true,
-      hair: true,
-      accessory: true,
-      body: true,
-    });
 
     const toggleParamGroup = useCallback(
       (id: string) => setCollapsedParamGroups((prev) => ({ ...prev, [id]: !prev[id] })),
-      []
-    );
-
-    const togglePartGroup = useCallback(
-      (group: Live2DPartMeta['group']) =>
-        setCollapsedPartGroups((prev) => ({ ...prev, [group]: !prev[group] })),
       []
     );
 
@@ -257,14 +243,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
       () => filterAndGroupParts(manifest?.parts, partFilter, partQuery, getPartLabel),
       [manifest?.parts, partFilter, partQuery, getPartLabel]
     );
-
-    const autoExpandAllGroups = partQuery.trim().length > 0 || partFilter !== 'all';
-
-    const setAllPartGroups = (collapsed: boolean) => {
-      const next: Record<string, boolean> = {};
-      for (const g of PART_GROUP_ORDER) next[g] = collapsed;
-      setCollapsedPartGroups(next);
-    };
 
     const physicsToggles = useMemo(
       () =>
@@ -449,7 +427,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                   <input
                     type="text"
                     value={partQuery}
-                    onChange={(e) => setPartQuery(e.target.value)}
+                    onChange={(e) => dispatchLayers({ type: 'search', query: e.target.value })}
                     placeholder={extras.searchLayersPlaceholder}
                     className="flex-1 bg-transparent text-[11.5px] outline-none min-w-0 placeholder:text-[var(--md-sys-color-on-surface-variant)]"
                     style={{ color: 'var(--md-sys-color-on-surface)' }}
@@ -457,7 +435,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                   {partQuery && (
                     <button
                       type="button"
-                      onClick={() => setPartQuery('')}
+                      onClick={() => dispatchLayers({ type: 'search', query: '' })}
                       aria-label={extras.clearSearch}
                       className="w-5 h-5 rounded-full flex items-center justify-center cursor-pointer"
                     >
@@ -533,7 +511,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                         <button
                           key={fid}
                           type="button"
-                          onClick={() => setPartFilter(fid)}
+                          onClick={() => dispatchLayers({ type: 'filter', filter: fid })}
                           className="md3-interactive px-2 py-0.5 rounded-full text-[11px] font-medium cursor-pointer"
                           style={{
                             background: active
@@ -551,12 +529,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                     })}
                   </div>
 
-                  {!autoExpandAllGroups && groupedParts.length > 1 && (
+                  {!layers.matches && groupedParts.length > 1 && (
                     <button
                       type="button"
                       onClick={() => {
                         const anyOpen = groupedParts.some((g) => !collapsedPartGroups[g.group]);
-                        setAllPartGroups(anyOpen);
+                        dispatchLayers({ type: 'setAll', collapsed: anyOpen });
                       }}
                       className="text-[10.5px] font-medium px-1.5 py-0.5 rounded cursor-pointer hover:underline"
                       style={{ color: 'var(--md-sys-color-primary)' }}
@@ -574,7 +552,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                   </div>
                 ) : (
                   groupedParts.map(({ group, items }) => {
-                    const isCollapsed = autoExpandAllGroups ? false : !!collapsedPartGroups[group];
+                    const isCollapsed = !!collapsedPartGroups[group];
                     const visibleCount = items.reduce(
                       (acc, p) => acc + ((partStates[p.id]?.visible ?? true) ? 1 : 0),
                       0
@@ -597,7 +575,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                         >
                           <button
                             type="button"
-                            onClick={() => togglePartGroup(group)}
+                            aria-expanded={!isCollapsed}
+                            onClick={() => dispatchLayers({ type: 'toggle', group })}
                             className="flex-1 min-w-0 py-0.5 flex items-center gap-1.5 text-left cursor-pointer hover:opacity-90"
                           >
                             {isCollapsed ? (
