@@ -389,20 +389,45 @@
   padding: 6px 10px;
 }
 .sar-modal {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 3;
-  display: grid;
-  place-items: center;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: #040611cd;
   backdrop-filter: blur(12px);
 }
 .sar-modal > div {
+  box-sizing: border-box;
+  margin: auto;
   background: #171c29;
   border: 1px solid #3a4559;
   border-radius: 16px;
-  width: min(94vw, 480px);
-  padding: 21px;
+  width: min(100%, 480px);
+  max-height: 100%;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sar-modal > div > .sar-row,
+.sar-modal > div > .sar-primary {
+  flex: none;
+}
+.sar-modal > div > .sar-row button {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  flex: none;
+}
+.sar-modal > div > .sar-row button:hover {
+  background: #232a3c;
 }
 .sar-modal h2 {
   margin: 0;
@@ -410,10 +435,22 @@
 }
 .sar-modal video {
   width: 100%;
-  height: min(62vh, 590px);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(
+    590px,
+    62dvh,
+    max(
+      96px,
+      calc(
+        100dvh - 156px - max(12px, env(safe-area-inset-top)) -
+          max(12px, env(safe-area-inset-bottom))
+      )
+    )
+  );
+  object-fit: contain;
   background: #090e19;
   display: block;
-  margin: 18px 0;
   border-radius: 8px;
 }
 .sar-actor {

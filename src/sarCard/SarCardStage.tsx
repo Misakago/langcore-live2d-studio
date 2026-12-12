@@ -1006,22 +1006,6 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
             />
             <span ref={timeRef} className="sar-time" />
           </div>
-          {video && (
-            <div className="sar-modal" onClick={(e) => e.target === e.currentTarget && setVideo(null)}>
-              <div>
-                <div className="sar-row">
-                  <h2>{copy.preview}</h2>
-                  <button type="button" onClick={() => setVideo(null)} aria-label={copy.close}>
-                    <X />
-                  </button>
-                </div>
-                <video src={video.url} controls muted loop playsInline autoPlay />
-                <a className="sar-primary" href={video.url} download={video.name}>
-                  {copy.download(video.ext.toUpperCase())}
-                </a>
-              </div>
-            </div>
-          )}
         </section>
         <aside className="sar-aside">
           <div className="sar-row">
@@ -1063,6 +1047,22 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
           </div>
         </aside>
       </main>
+      {video && (
+        <div className="sar-modal" onClick={(e) => e.target === e.currentTarget && setVideo(null)}>
+          <div role="dialog" aria-modal="true" aria-label={copy.preview}>
+            <div className="sar-row">
+              <h2>{copy.preview}</h2>
+              <button type="button" onClick={() => setVideo(null)} aria-label={copy.close}>
+                <X />
+              </button>
+            </div>
+            <video src={video.url} controls muted loop playsInline autoPlay />
+            <a className="sar-primary" href={video.url} download={video.name}>
+              {copy.download(video.ext.toUpperCase())}
+            </a>
+          </div>
+        </div>
+      )}
     </div>,
     document.body
   );
