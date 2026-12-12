@@ -1606,14 +1606,8 @@ export function App() {
 
         working.ParamAngleX = cx * 24;
         working.ParamAngleY = cy * 18;
-        working.ParamAngleZ = cx * -7.5;
-        working.ParamBodyAngleX = cx * 9.5;
-        working.ParamBodyAngleY = cy * 4.5;
-        working.ParamBodyAngleZ = cx * -5.5;
         working.ParamEyeBallX = cx * 0.88;
         working.ParamEyeBallY = cy * 0.75;
-        working.ParamArmL = -cx * 0.14 + cy * 0.08;
-        working.ParamArmR = cx * 0.14 + cy * 0.08;
       } else if (mode === 'gyro' && gyroTrackerRef.current.isRunning()) {
         const gyroSample = gyroTrackerRef.current.step(
           dt,

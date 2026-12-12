@@ -24,7 +24,6 @@ interface CalibrationOffsets {
   yaw: number;
   pitch: number;
   roll: number;
-  posX: number;
   jawOpen: number;
 }
 
@@ -51,8 +50,8 @@ export class IPhoneVtsTracker {
   private lastHotkeyMs = 0;
   private bridgeAvailable = false;
 
-  private calibration: CalibrationOffsets = { yaw: 0, pitch: 0, roll: 0, posX: 0, jawOpen: 0 };
-  private lastRawPose: CalibrationOffsets = { yaw: 0, pitch: 0, roll: 0, posX: 0, jawOpen: 0 };
+  private calibration: CalibrationOffsets = { yaw: 0, pitch: 0, roll: 0, jawOpen: 0 };
+  private lastRawPose: CalibrationOffsets = { yaw: 0, pitch: 0, roll: 0, jawOpen: 0 };
   private filters = new Map<ParamId, OneEuroFilter>();
   private smoothed: Partial<ParamValues> = {};
   private status: IPhoneBridgeStatus = {
@@ -260,10 +259,9 @@ export class IPhoneVtsTracker {
     const rawYaw = pkt.rotation.x;
     const rawPitch = pkt.rotation.y;
     const rawRoll = pkt.rotation.z;
-    const rawPosX = pkt.position.x;
     const rawJaw = bs.jawOpen ?? 0;
 
-    this.lastRawPose = { yaw: rawYaw, pitch: rawPitch, roll: rawRoll, posX: rawPosX, jawOpen: rawJaw };
+    this.lastRawPose = { yaw: rawYaw, pitch: rawPitch, roll: rawRoll, jawOpen: rawJaw };
 
     const mirrorSign = config.mirror ? -1 : 1;
     const headSens = config.headSensitivity;
@@ -273,7 +271,6 @@ export class IPhoneVtsTracker {
     const yawDeg = clamp((rawYaw - this.calibration.yaw) * 1.05 * headSens * mirrorSign, -30, 30);
     const pitchDeg = clamp((rawPitch - this.calibration.pitch) * 1.05 * headSens, -30, 30);
     const rollDeg = clamp((rawRoll - this.calibration.roll) * 1.0 * headSens * mirrorSign, -30, 30);
-    const posLeanX = clamp((rawPosX - this.calibration.posX) * 0.9 * mirrorSign, -8, 8);
 
     // Eyes (Apple TrueDepth ARKit 52)
     const blinkL = bs.eyeBlinkLeft ?? 0;
@@ -331,9 +328,6 @@ export class IPhoneVtsTracker {
       ParamAngleX: yawDeg,
       ParamAngleY: pitchDeg,
       ParamAngleZ: rollDeg,
-      ParamBodyAngleX: clamp(yawDeg * 0.38 + posLeanX * 0.5, -15, 15),
-      ParamBodyAngleY: clamp(pitchDeg * 0.24, -10, 10),
-      ParamBodyAngleZ: clamp(rollDeg * 0.44 + posLeanX * 0.35, -12, 12),
       ParamEyeLOpen: mappedEyeLOpen,
       ParamEyeROpen: mappedEyeROpen,
       ParamEyeLSmile: config.mirror ? smileScoreR : smileScoreL,

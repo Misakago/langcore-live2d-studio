@@ -192,9 +192,6 @@ export function applyLookShift(params: ParamValues, shift: number): void {
   if (shift === 0) return;
   const s = clamp(-shift, -1, 1);
   params.ParamAngleX = clamp(params.ParamAngleX + s * 24, -30, 30);
-  params.ParamAngleZ = clamp(params.ParamAngleZ + s * -7.5, -30, 30);
-  params.ParamBodyAngleX = clamp(params.ParamBodyAngleX + s * 9.5, -15, 15);
-  params.ParamBodyAngleZ = clamp(params.ParamBodyAngleZ + s * -5.5, -10, 10);
   params.ParamEyeBallX = clamp(params.ParamEyeBallX + s * 0.88, -1, 1);
 }
 
