@@ -92,6 +92,7 @@ const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 import type { MusicChoice } from './components/OptionMenu';
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
+import type { HeadAngles } from './components/headDirections';
 import { MiniStagePipView } from './components/MiniStagePipView';
 import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
 import { WorkshopShelf } from './components/WorkshopShelf';
@@ -2629,21 +2630,36 @@ export function App() {
     }
   }, [manualParamsRef]);
 
-  const handleChangeParam = useCallback((id: ParamId, value: number) => {
-    targetExprRef.current = null;
-    manualParamsRef.current[id] = value;
-    setUiParams((prev) => ({ ...prev, [id]: value }));
+  const applyManualParams = useCallback((params: Partial<ParamValues>) => {
+    Object.assign(manualParamsRef.current, params);
+    setUiParams((prev) => ({ ...prev, ...params }));
     if (petOpenRef.current) {
       petSocketRef.current?.send({
         type: 'frame:params',
         frame: {
           source: 'manual',
           mouthOnly: false,
-          params: { [id]: value },
+          params,
           ts: Date.now(),
         },
       });
     }
+  }, [manualParamsRef]);
+
+  const handleChangeHead = useCallback((angles: HeadAngles) => {
+    const current = manualParamsRef.current;
+    if (current.ParamAngleX === angles.ParamAngleX && current.ParamAngleY === angles.ParamAngleY) return;
+    pushHistory(t.paramGroups.head);
+    if (targetExprRef.current) {
+      delete targetExprRef.current.ParamAngleX;
+      delete targetExprRef.current.ParamAngleY;
+    }
+    applyManualParams(angles);
+  }, [applyManualParams, manualParamsRef, pushHistory, t.paramGroups.head]);
+
+  const handleChangeParam = useCallback((id: ParamId, value: number) => {
+    targetExprRef.current = null;
+    applyManualParams({ [id]: value });
     if (
       (trackingModeRef.current === 'cursor' ||
         trackingModeRef.current === 'gyro' ||
@@ -2655,7 +2671,7 @@ export function App() {
     ) {
       handleChangeMode('manual');
     }
-  }, [handleChangeMode, manualParamsRef]);
+  }, [applyManualParams, handleChangeMode]);
 
   const handleResetParamGroup = useCallback((groupId: ParamGroupId) => {
     pushHistory(t.reset);
@@ -4363,6 +4379,7 @@ export function App() {
                 capabilities={capabilities}
                 params={uiParams}
                 onChangeParam={handleChangeParam}
+                onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
                 onResetParamGroup={handleResetParamGroup}
                 manifest={manifest}
                 partStates={partStates}
@@ -4442,6 +4459,7 @@ export function App() {
           overlayCanvasRef={overlayCanvasRef}
           params={uiParams}
           onChangeParam={handleChangeParam}
+          onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
           onResetParams={handleResetParams}
           manifest={manifest}
           partStates={partStates}
