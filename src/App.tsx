@@ -92,6 +92,7 @@ const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 import type { MusicChoice } from './components/OptionMenu';
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
+import { shouldToggleDemo } from './utils/studioShortcuts';
 import { MiniStagePipView } from './components/MiniStagePipView';
 import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
 import { WorkshopShelf } from './components/WorkshopShelf';
@@ -4222,7 +4223,7 @@ export function App() {
       } else if (e.key === '0') {
         e.preventDefault();
         handleResetView();
-      } else if (e.key === ' ') {
+      } else if (shouldToggleDemo(e)) {
         e.preventDefault();
         handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
       } else {
