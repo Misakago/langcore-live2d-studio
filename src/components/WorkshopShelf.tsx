@@ -13,7 +13,7 @@ import {
   shouldDismissWorkshopOnOutsidePointerDown,
 } from '../workshop/workshopShelfLayout';
 
-const COVER_MODULES = import.meta.glob<string>('../../docs/workshop/*.{jpg,jpeg,png,webp}', {
+const COVER_MODULES = import.meta.glob<string>('../../docs/workshop/*.{jpg,jpeg,png,webp,svg}', {
   eager: true,
   import: 'default',
 });
@@ -422,7 +422,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
               <span className="relative block w-full aspect-[16/9] overflow-hidden shrink-0">
                 <img
                   src={piece.src}
-                  alt={piece.title[locale]}
+                  alt=""
                   className="absolute inset-0 w-full h-full object-contain object-center"
                   draggable={false}
                 />

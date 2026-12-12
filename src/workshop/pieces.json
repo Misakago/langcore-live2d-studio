@@ -51,7 +51,7 @@
     "platform": "bilibili",
     "cover": "bv1gnczzsenb.jpg",
     "href": "https://www.bilibili.com/video/BV1GNCzzsEnb/",
-    "author": "BV1GNCzzsEnb",
+    "author": "叫她小仙女以冬",
     "date": "2026-12-10",
     "title": {
       "zh-CN": "制作过程",
@@ -89,6 +89,22 @@
       "en": "Gemini",
       "ja": "ふたご座",
       "ko": "쌍둥이자리"
+    }
+  },
+  {
+    "id": "molinzzj-sunconure",
+    "platform": "github",
+    "cover": "molinzzj-sunconure.jpg",
+    "coverRatio": 1.93159,
+    "href": "https://github.com/Molinzzj/langcore-live2d-studio",
+    "author": "@Molinzzj",
+    "date": "2026-12-10",
+    "title": {
+      "zh-CN": "小太阳 2K",
+      "zh-TW": "小太陽 2K",
+      "en": "Sun Conure 2K",
+      "ja": "サンコニュア 2K",
+      "ko": "썬코뉴어 2K"
     }
   },
   {
@@ -134,22 +150,6 @@
       "en": "Dafeiyu WebGL2",
       "ja": "大肥魚 WebGL2",
       "ko": "다페이위 WebGL2"
-    }
-  },
-  {
-    "id": "molinzzj-sunconure",
-    "platform": "github",
-    "cover": "molinzzj-sunconure.jpg",
-    "coverRatio": 1.93159,
-    "href": "https://github.com/Molinzzj/langcore-live2d-studio",
-    "author": "@Molinzzj",
-    "date": "2026-12-10",
-    "title": {
-      "zh-CN": "小太阳 2K",
-      "zh-TW": "小太陽 2K",
-      "en": "Sun Conure 2K",
-      "ja": "サンコニュア 2K",
-      "ko": "썬코뉴어 2K"
     }
   },
   {
@@ -304,6 +304,21 @@
       "en": "4-Character Pack",
       "ja": "4キャラクターパック",
       "ko": "4캐릭터 팩"
+    }
+  },
+  {
+    "id": "zhuiyingzi-saki",
+    "platform": "github",
+    "cover": "layer-study-48.svg",
+    "href": "https://github.com/zhuiyingzi/saki-Live2d",
+    "author": "@zhuiyingzi",
+    "date": "2026-12-12",
+    "title": {
+      "zh-CN": "绫濑沙季 · 48 层拆件记录",
+      "zh-TW": "綾瀨沙季 · 48 層拆件紀錄",
+      "en": "Saki Ayase · 48-layer study",
+      "ja": "綾瀬沙季・48レイヤーの制作記録",
+      "ko": "아야세 사키 · 48개 레이어 제작기"
     }
   }
 ]

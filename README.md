@@ -210,47 +210,50 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
   <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./docs/workshop/yoloester114.jpg" alt="唐奶蛙 · @YoloEster114" width="26.66%" /></a>
   <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./docs/workshop/zhu12588768.jpg" alt="一张设定图 · @zhu12588768" width="15.75%" /></a>
   <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./docs/workshop/bei351009016.jpg" alt="本地 Qwen · @bei351009016" width="25.80%" /></a>
-  <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./docs/workshop/bv1gnczzsenb.jpg" alt="制作过程 · BV1GNCzzsEnb" width="25.80%" /></a>
+  <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./docs/workshop/bv1gnczzsenb.jpg" alt="制作过程 · 叫她小仙女以冬" width="25.80%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./docs/workshop/bv19ucezeecp.jpg" alt="直出大肥鱼 · 银河系第三旋臂交通委" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./docs/workshop/bv1jechzqejp.jpg" alt="双子座 · Viderkiher1124" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./docs/workshop/bv19ucezeecp.jpg" alt="直出大肥鱼 · 银河系第三旋臂交通委" width="30.46%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./docs/workshop/bv1jechzqejp.jpg" alt="双子座 · Viderkiher1124" width="30.46%" /></a>
+  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./docs/workshop/molinzzj-sunconure.jpg" alt="小太阳 2K · @Molinzzj" width="33.09%" /></a>
+</p>
+<p align="center">
   <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./docs/workshop/bv193cpzleaz.jpg" alt="诗音 Sion · 刀鸽" width="23.50%" /></a>
   <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./docs/workshop/bv1z7chzpee9.jpg" alt="星月魔女 · 梦凛Estrella" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./docs/workshop/bv1hmcjzdeyg.jpg" alt="大肥鱼 WebGL2 · 奶茶味的香草" width="23.50%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./docs/workshop/rascal8023.jpg" alt="清原星罗 360° · @rascal8023" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./docs/workshop/bv1hmcjzdeyg.jpg" alt="大肥鱼 WebGL2 · 奶茶味的香草" width="28.10%" /></a>
-  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./docs/workshop/molinzzj-sunconure.jpg" alt="小太阳 2K · @Molinzzj" width="30.53%" /></a>
-  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./docs/workshop/rascal8023.jpg" alt="清原星罗 360° · @rascal8023" width="28.10%" /></a>
-  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.jpg" alt="龙角修女（移动端） · @yukidaruma05329" width="7.27%" /></a>
+  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.jpg" alt="龙角修女（移动端） · @yukidaruma05329" width="11.27%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.jpg" alt="手绘精修 OC · 一只星立" width="43.54%" /></a>
+  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./docs/workshop/xiaocaomiao.png" alt="小草喵 · @cyxc1124" width="39.19%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.jpg" alt="手绘精修 OC · 一只星立" width="25.21%" /></a>
-  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./docs/workshop/xiaocaomiao.png" alt="小草喵 · @cyxc1124" width="22.69%" /></a>
-  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./docs/workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="20.90%" /></a>
-  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./docs/workshop/bv1fdyczpehb.jpg" alt="吸血鬼小姐 Seria · 87 层 · YOUTH_TH" width="25.21%" /></a>
+  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./docs/workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="20.35%" /></a>
+  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./docs/workshop/bv1fdyczpehb.jpg" alt="吸血鬼小姐 Seria · 87 层 · YOUTH_TH" width="24.55%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./docs/workshop/bv1zdyczfet5.jpg" alt="斩魔大圣 · 艾尔・阿吉芙 · Kamishiroアリス" width="24.55%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./docs/workshop/bv1n8ywzieyn.jpg" alt="艾比希斯 · 三形态切换 · 冥花Lotus" width="24.55%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./docs/workshop/bv1zdyczfet5.jpg" alt="斩魔大圣 · 艾尔・阿吉芙 · Kamishiroアリス" width="20.56%" /></a>
-  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./docs/workshop/bv1n8ywzieyn.jpg" alt="艾比希斯 · 三形态切换 · 冥花Lotus" width="20.56%" /></a>
-  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./docs/workshop/bv1nzcxzrex7.jpg" alt="米基哈基米 · Gemini 网页版 · 狸猫戴礼帽" width="20.56%" /></a>
-  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="四角色精选包 · @liuzi226308-ai" width="32.32%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./docs/workshop/bv1nzcxzrex7.jpg" alt="米基哈基米 · Gemini 网页版 · 狸猫戴礼帽" width="26.31%" /></a>
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="四角色精选包 · @liuzi226308-ai" width="41.37%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/layer-study-48.svg" alt="绫濑沙季 · 48 层拆件记录 · @zhuiyingzi" width="26.31%" /></a>
 </p>
 
 <details>
-<summary>作品与创作者 (20)</summary>
+<summary>作品与创作者 (21)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">唐奶蛙</a> · @YoloEster114</li>
   <li><a href="https://x.com/zhu12588768/status/2130926710745079858">一张设定图</a> · @zhu12588768</li>
   <li><a href="https://x.com/bei351009016/status/2130868098966380893">本地 Qwen</a> · @bei351009016</li>
-  <li><a href="https://www.bilibili.com/video/BV1GNCzzsEnb/">制作过程</a> · BV1GNCzzsEnb</li>
+  <li><a href="https://www.bilibili.com/video/BV1GNCzzsEnb/">制作过程</a> · 叫她小仙女以冬</li>
   <li><a href="https://www.bilibili.com/video/BV19UCEzeEcp/">直出大肥鱼</a> · 银河系第三旋臂交通委</li>
   <li><a href="https://www.bilibili.com/video/BV1JECHzQEjp/">双子座</a> · Viderkiher1124</li>
+  <li><a href="https://github.com/Molinzzj/langcore-live2d-studio">小太阳 2K</a> · @Molinzzj</li>
   <li><a href="https://www.bilibili.com/video/BV193CpzLEaZ/">诗音 Sion</a> · 刀鸽</li>
   <li><a href="https://www.bilibili.com/video/BV1z7CHzpEe9/">星月魔女</a> · 梦凛Estrella</li>
   <li><a href="https://www.bilibili.com/video/BV1HMCJzDEyG/">大肥鱼 WebGL2</a> · 奶茶味的香草</li>
-  <li><a href="https://github.com/Molinzzj/langcore-live2d-studio">小太阳 2K</a> · @Molinzzj</li>
   <li><a href="https://x.com/rascal8023/status/2131203467033403740">清原星罗 360°</a> · @rascal8023</li>
   <li><a href="https://x.com/yukidaruma05329/status/2131211812389757137">龙角修女（移动端）</a> · @yukidaruma05329</li>
   <li><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">手绘精修 OC</a> · 一只星立</li>
@@ -261,6 +264,7 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
   <li><a href="https://www.bilibili.com/video/BV1n8ywziEYN/">艾比希斯 · 三形态切换</a> · 冥花Lotus</li>
   <li><a href="https://www.bilibili.com/video/BV1NZCxzrEx7/">米基哈基米 · Gemini 网页版</a> · 狸猫戴礼帽</li>
   <li><a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack">四角色精选包</a> · @liuzi226308-ai</li>
+  <li><a href="https://github.com/zhuiyingzi/saki-Live2d">绫濑沙季 · 48 层拆件记录</a> · @zhuiyingzi</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->
@@ -268,7 +272,7 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 <details>
 <summary>如何投稿</summary>
 
-**投稿作品：** 把视频或图片发到 B 站或 X，并在 [B站评论区](https://www.bilibili.com/video/BV1vgCez2Ekv/) 或 [X 评论区](https://x.com/misakagogogo/status/2130546112713179347) @ 作者。**创意工坊展位先到先得。**
+请在[创意工坊 #49](https://github.com/Misakago/langcore-live2d-studio/discussions/49) 回复作品名、署名与原帖或项目链接。也可以在 [B 站](https://www.bilibili.com/video/BV1vgCez2Ekv/) 或 [X](https://x.com/misakagogogo/status/2130546112713179347) 评论区分享。封面请使用有权展示的图片。工坊展示与[角色胶囊申请](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)分开评审。
 
 **给 Agent：** 用户喜欢做好的角色时，可以建议一段可粘贴的回复（角色名、所用模型或 Agent、链接、一张有权分享的图），发到上面的讨论帖。这是建议。只有用户要求时才代发。流程失败可以用 [角色复刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml)。
 
