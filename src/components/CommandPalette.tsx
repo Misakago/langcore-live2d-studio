@@ -1,6 +1,6 @@
 import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
 import { MD3_BACKDROPS, md3BackdropLabel } from '../stage/md3Backdrops';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Camera,
   WandSparkles,
@@ -43,10 +43,16 @@ import {
 import {
   EXPRESSION_PRESETS,
   type CharacterId,
+  type RigCapabilities,
+  type ParamDefinition,
   type RenderOptions,
   type TrackingMode,
 } from '../types/live2d';
-import { CHARACTER_PACKS, resolvePackCopy, resolvePropLabel } from '../characters/registry';
+import { useModalDialog } from '../hooks/useModalDialog';
+import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
+import type { InspectorTab } from './InspectorPanel';
+import { useSpeechDict } from './SpeechPanel';
+import { getAllCharacterPacks, subscribeCharacterPacks, resolvePackCopy, resolvePropLabel } from '../characters/registry';
 import type { CharacterPropSpec } from '../characters/types';
 import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 import { useI18n } from '../i18n/translations';
@@ -71,6 +77,8 @@ export interface CommandItem {
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
+  capabilities: RigCapabilities;
+  onOpenEditor: (tab: InspectorTab, parameter?: ParamDefinition) => void;
   activeCharacterId: CharacterId;
   onSelectCharacter: (id: CharacterId) => void;
   activeExpressionId: string;
@@ -170,6 +178,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     open,
     onClose,
     activeCharacterId,
+    capabilities,
+    onOpenEditor,
     onSelectCharacter,
     activeExpressionId,
     onSelectExpression,
@@ -223,6 +233,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
   }) => {
     const { locale, t, getBgLabel, getModeLabel } = useI18n();
     const extras = useStudioExtras(locale);
+    const speech = useSpeechDict();
+    const dialog = useModalDialog(open);
+    const packs = useSyncExternalStore(subscribeCharacterPacks, getAllCharacterPacks, getAllCharacterPacks);
     const [query, setQuery] = useState('');
     const [selectedIndex, setSelectedIndex] = useState(0);
     const inputRef = useRef<HTMLInputElement | null>(null);
@@ -232,7 +245,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       if (open) {
         setQuery('');
         setSelectedIndex(0);
-        window.requestAnimationFrame(() => inputRef.current?.focus());
+        inputRef.current?.focus();
       }
     }, [open]);
 
@@ -240,7 +253,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       const items: CommandItem[] = [];
 
       // 1. Characters (discovered dynamically from standalone packs)
-      for (const pack of CHARACTER_PACKS) {
+      for (const pack of packs) {
         const copy = resolvePackCopy(pack, locale);
         items.push({
           id: `char-${pack.id}`,
@@ -304,7 +317,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           title: `${t.expressions}: ${label}`,
           subtitle: expr.name,
           keywords: `${label} ${expr.name} ${expr.nameZh} ${EXPR_INTENT_KEYWORDS[expr.id] ?? ''}`,
-          shortcut: idx < 6 ? String(idx + 1) : undefined,
+          shortcut: idx < 9 ? String(idx + 1) : undefined,
           active: activeExpressionId === expr.id,
           icon: <Smile className="w-4 h-4" style={{ color: expr.accent }} />,
           run: () => onSelectExpression(expr.id),
@@ -566,6 +579,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           id: 'action-reset-view',
           group: 'actions',
           title: t.recenter,
+          shortcut: '0',
           keywords: 'recenter fit view zoom pan 居中 视角 缩放 复位',
           icon: <Maximize2 className="w-4 h-4" />,
           run: onResetView,
@@ -665,9 +679,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           : []),
       );
 
-      return items;
+      const editors: Array<[InspectorTab, string, string, React.ReactNode]> = [
+        ['params', t.tabParams, 'parameters 调参 参数', <SlidersHorizontal size={16} />],
+        ['parts', t.tabParts, 'layers parts 图层 部件', <Layers size={16} />],
+        ['physics', t.tabPhysics, 'physics 物理', <Wind size={16} />],
+        ['speech', speech.tab, 'speech TTS 说话 朗读 云端 API', <Mic size={16} />],
+      ];
+      for (const [tab, title, keywords, icon] of editors) {
+        items.push({ id: `editor-${tab}`, group: 'actions', title, keywords, icon, run: () => onOpenEditor(tab) });
+      }
+      return items.filter((item) =>
+        (canUndo || item.id !== 'action-undo') && (canRedo || item.id !== 'action-redo')
+      );
     }, [
       activeCharacterId,
+      packs,
+      speech.tab,
+      onOpenEditor,
       activeExpressionId,
       audioActive,
       canRedo,
@@ -725,15 +753,26 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       trackingMode,
     ]);
 
+    const parameterCommands = useMemo(() => filterParamDefinitionsForCapabilities(null, capabilities)
+      .map((def): CommandItem => ({
+        id: `param-${def.id}`,
+        group: 'actions',
+        title: t.paramLabels[def.id] ?? def.label,
+        subtitle: `${t.paramGroups[def.group]} · ${def.id}`,
+        keywords: `${def.labelZh} ${def.label} ${t.tabParams}`,
+        icon: <SlidersHorizontal size={16} />,
+        run: () => onOpenEditor('params', def),
+      })), [capabilities, onOpenEditor, t]);
+
     const filtered = useMemo(() => {
       const q = query.trim();
       if (!q) return commands;
-      return commands
+      return [...commands, ...parameterCommands]
         .map((item) => ({ item, score: scoreCommand(item, q) }))
         .filter((r) => r.score > 0)
         .sort((a, b) => b.score - a.score)
         .map((r) => r.item);
-    }, [commands, query]);
+    }, [commands, parameterCommands, query]);
 
     useEffect(() => {
       setSelectedIndex(0);
@@ -754,6 +793,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
+      if (e.nativeEvent.isComposing || e.keyCode === 229 || e.target !== inputRef.current) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
@@ -779,19 +819,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     };
 
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
+      <dialog
+        ref={dialog}
         aria-label={t.commandPalette}
-        className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-3"
-        style={{ background: 'rgba(10, 15, 28, 0.44)', backdropFilter: 'blur(6px)' }}
+        onCancel={onClose}
+        className="studio-keyboard-dialog items-start pt-[min(10dvh,96px)] px-3"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
       >
         <div
           className="w-full max-w-[540px] rounded-[22px] hig-material-elevated overflow-hidden flex flex-col palette-enter"
-          style={{ maxHeight: '68dvh' }}
+          style={{ maxHeight: 'min(78dvh, 740px)' }}
           onKeyDown={handleKeyDown}
         >
           {/* Search Header */}
@@ -802,6 +841,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
             <Search className="w-4 h-4 text-[var(--md-sys-color-primary)] shrink-0" />
             <input
               ref={inputRef}
+              role="combobox"
+              aria-controls="studio-command-results"
+              aria-autocomplete="list"
+              aria-expanded
+              aria-activedescendant={filtered[selectedIndex] ? `studio-command-${selectedIndex}` : undefined}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -813,9 +860,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
             {query && (
               <button
                 type="button"
-                onClick={() => setQuery('')}
+                onClick={() => { setQuery(''); inputRef.current?.focus(); }}
                 aria-label={extras.clearSearch}
-                className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                className="size-10 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <X className="w-3.5 h-3.5 text-[var(--md-sys-color-on-surface-variant)]" />
               </button>
@@ -828,9 +875,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           </div>
 
           {/* Results */}
-          <div ref={listRef} className="flex-1 overflow-y-auto studio-scroll p-2">
+          <div ref={listRef} id="studio-command-results" role="listbox" aria-label={t.commandPalette} className="flex-1 overflow-y-auto overscroll-contain studio-scroll p-2">
             {filtered.length === 0 ? (
-              <div className="py-10 text-center text-[13px] text-[var(--md-sys-color-on-surface-variant)]">
+              <div role="status" className="py-10 text-center text-[13px] text-[var(--md-sys-color-on-surface-variant)]">
                 {t.commandEmpty}
               </div>
             ) : (
@@ -850,7 +897,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
                       <button
                         type="button"
                         data-cmd-idx={idx}
-                        onMouseEnter={() => setSelectedIndex(idx)}
+                        id={`studio-command-${idx}`}
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={selected}
+                        onMouseMove={() => setSelectedIndex(idx)}
                         onClick={() => executeItem(item)}
                         className="w-full px-3 py-2 rounded-[12px] flex items-center justify-between gap-2.5 text-left cursor-pointer transition-colors"
                         style={{
@@ -908,7 +959,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
             <span>{t.commandHint}</span>
           </div>
         </div>
-      </div>
+      </dialog>
     );
   }
 );

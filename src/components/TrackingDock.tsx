@@ -59,6 +59,7 @@ interface TrackingDockProps {
   onCalibrate: () => void;
   onToggleAudioLipSync: () => void;
   audioActive: boolean;
+  audioStarting: boolean;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   overlayCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   trackingSource: TrackingSource;
@@ -97,6 +98,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   onCalibrate,
   onToggleAudioLipSync,
   audioActive,
+  audioStarting,
   videoRef,
   overlayCanvasRef,
   trackingSource,
@@ -159,6 +161,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
               <button
                 key={preset.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => onSelectExpression(preset.id)}
                 className="md3-interactive h-8 px-2.5 rounded-[11px] text-[12px] font-medium cursor-pointer flex items-center justify-center truncate"
                 style={{
@@ -194,6 +197,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                 <button
                   key={v.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => onSelectVowel(v)}
                   className="md3-interactive h-8 rounded-[10px] text-[11px] font-semibold flex items-center justify-center cursor-pointer truncate px-0.5"
                   style={{
@@ -622,15 +626,16 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             }}
           >
             <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>{telemetry.error}</span>
+            <span role="alert">{telemetry.error}</span>
           </div>
         )}
 
         {trackingSource === 'webcam' && (
           <button
             type="button"
+            data-camera-panel=""
             onClick={onToggleCamera}
-            disabled={cameraStarting}
+            aria-busy={cameraStarting}
             className="md3-interactive w-full h-8.5 rounded-full text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
             style={{
               background: cameraActive
@@ -644,7 +649,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
           >
             {cameraActive ? <VideoOff className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
             <span>
-              {cameraStarting ? t.startingCamera : cameraActive ? t.stopTracking : t.startTracking}
+              {cameraStarting ? t.cancelTracking : cameraActive ? t.stopTracking : t.startTracking}
             </span>
           </button>
         )}
@@ -690,6 +695,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
 
           <button
             type="button"
+            aria-pressed={trackingConfig.mirror}
             onClick={() => onChangeTrackingConfig({ mirror: !trackingConfig.mirror })}
             className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[11px] text-[10px] font-medium cursor-pointer"
             style={{
@@ -708,6 +714,8 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
 
           <button
             type="button"
+            aria-pressed={audioActive}
+            aria-busy={audioStarting}
             onClick={onToggleAudioLipSync}
             className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[11px] text-[10px] font-medium cursor-pointer"
             style={{
@@ -721,7 +729,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             }}
           >
             {audioActive ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-            <span className="truncate max-w-full px-0.5">{t.audioLipSync}</span>
+            <span className="truncate max-w-full px-0.5">{audioStarting ? t.cancelMic : t.audioLipSync}</span>
           </button>
         </div>
 

@@ -1,5 +1,6 @@
 import React, { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { Check, ChevronDown, ExternalLink, LoaderCircle, X } from 'lucide-react';
 import banana from '../../docs/nano-banana.svg';
 import {
@@ -9,7 +10,7 @@ import {
 } from '../characters/registry';
 import type { CharacterId, CharacterPack } from '../characters/types';
 import { useI18n } from '../i18n/translations';
-import { SLOT_COPY, copyAntigravityPrompt } from '../workshop/antigravityPrompt';
+import { SLOT_COPY, getPrompt } from '../workshop/antigravityPrompt';
 import { AntigravityCopiedDialog } from './AntigravityCopiedDialog';
 
 interface CharacterSwitcherProps {
@@ -59,6 +60,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
     const { locale, t } = useI18n();
     const slot = SLOT_COPY[locale];
     const [promptOpen, setPromptOpen] = useState(false);
+    const [manualPrompt, setManualPrompt] = useState(false);
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
     const dialog = useRef<HTMLDialogElement>(null);
@@ -107,7 +109,8 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
 
     const handleCopySlot = async () => {
       setOpen(false);
-      if (await copyAntigravityPrompt(locale)) setPromptOpen(true);
+      setManualPrompt(!(await copyTextToClipboard(getPrompt(locale, 'capsule'))));
+      setPromptOpen(true);
     };
 
     return (
@@ -209,7 +212,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
           </dialog>,
           document.body
         )}
-        <AntigravityCopiedDialog open={promptOpen} onClose={() => setPromptOpen(false)} />
+        <AntigravityCopiedDialog manual={manualPrompt} open={promptOpen} onClose={() => setPromptOpen(false)} />
       </>
     );
   }

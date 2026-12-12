@@ -1,6 +1,6 @@
 import { encodeMd3BackdropParam, findMd3Backdrop } from '../stage/md3Backdrops.ts';
 import type { CharacterId } from '../characters/types.ts';
-import type { RenderOptions, TrackingMode } from '../types/live2d.ts';
+import type { HoloCardSettings, RenderOptions, TrackingMode } from '../types/live2d.ts';
 
 export interface StudioShareUrlInput {
   baseHref: string;
@@ -11,10 +11,12 @@ export interface StudioShareUrlInput {
   panY: number;
   backgroundStyle: RenderOptions['backgroundStyle'];
   backgroundColorId?: string | null;
+  stageThemeKey?: string | null;
   encodedCast?: string | null;
   loadedPackageSpecs?: readonly string[];
   activeAccessoryRepo?: string | null;
   holoCardOpen?: boolean;
+  holoCardSettings?: HoloCardSettings;
 }
 
 /**
@@ -33,6 +35,8 @@ export function buildStudioShareUrl(input: StudioShareUrlInput): string {
   if (input.backgroundStyle === 'md3') {
     const backdrop = findMd3Backdrop(input.backgroundColorId);
     if (backdrop) url.searchParams.set('bg', encodeMd3BackdropParam(backdrop.id));
+  } else if (input.stageThemeKey) {
+    url.searchParams.set('stageTheme', input.stageThemeKey);
   } else if (input.backgroundStyle !== 'studio' && input.backgroundStyle !== 'image') {
     url.searchParams.set('bg', input.backgroundStyle);
   }
@@ -61,6 +65,17 @@ export function buildStudioShareUrl(input: StudioShareUrlInput): string {
 
   if (input.holoCardOpen) {
     url.searchParams.set('card', '1');
+    const card = input.holoCardSettings;
+    if (card) {
+      url.searchParams.set('display', card.displayMode);
+      url.searchParams.set('depth', String(card.depth));
+      url.searchParams.set('thickness', String(card.thickness));
+      url.searchParams.set('glow', String(card.contourGlow));
+      url.searchParams.set('foil', String(card.foilPower));
+      if (card.bgPreset !== 'custom') url.searchParams.set('cardBg', card.bgPreset);
+      url.searchParams.set('frame', card.frameStyle);
+      url.searchParams.set('live', card.freezeSubject ? '0' : '1');
+    }
   }
   return url.toString();
 }
@@ -110,4 +125,28 @@ export function clearStoredAccessoryRepoOnUnload(
     // Ignore storage access errors (e.g. restricted private contexts or throwing getters)
   }
   return false;
+}
+
+
+/** A shared card includes built-in styles only. Device files and immersive state stay local. */
+export function readCardSettings(search = new URLSearchParams()): HoloCardSettings {
+  const number = (key: string, min: number, max: number, fallback: number) => {
+    const raw = search.get(key)?.trim();
+    const value = raw ? Number(raw) : NaN;
+    return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+  };
+  const bg = search.get('cardBg');
+  const frame = search.get('frame');
+  return {
+    displayMode: search.get('display') === 'slab' ? 'slab' : 'flat',
+    depth: number('depth', -3, 3, 0),
+    thickness: number('thickness', 8, 48, 28),
+    contourGlow: number('glow', 0, 3, 0.45),
+    foilPower: number('foil', 0, 1.5, 1),
+    bgPreset: bg === 'sakura_shrine' || bg === 'cyber_holo' || bg === 'crystal_clear' ? bg : 'prism_cosmos',
+    frameStyle: frame === 'ssr' || frame === 'cyber' || frame === 'minimal' ? frame : 'none',
+    subjectMode: 'live2d',
+    freezeSubject: search.get('live') !== '1',
+    immersive: false,
+  };
 }

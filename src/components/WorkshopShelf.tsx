@@ -1,8 +1,9 @@
+import { copyTextToClipboard } from '../utils/clipboard';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Copy, X } from 'lucide-react';
 import rawPieces from '../workshop/pieces.json';
 import { useI18n, type Locale } from '../i18n/translations';
-import { copyWorkshopPrompt } from '../workshop/antigravityPrompt';
+import { getPrompt, WORKSHOP_URL } from '../workshop/antigravityPrompt';
 import { AntigravityCopiedDialog } from './AntigravityCopiedDialog';
 import { BILIBILI_URL, X_POST_URL } from './BrandLinkWithGuide';
 import {
@@ -48,7 +49,6 @@ const FILTER_LABELS: Record<Locale, Record<Platform, string>> = {
   ko: { all: '전체', bilibili: 'Bilibili', x: 'X', github: 'GitHub' },
 };
 
-const WORKSHOP_URL = 'https://github.com/Misakago/langcore-live2d-studio/discussions/49';
 
 type Copy = {
   title: string;
@@ -138,6 +138,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
   const [open, setOpen] = useState(false);
   const [platform, setPlatform] = useState<Platform>('all');
   const [promptOpen, setPromptOpen] = useState(false);
+  const [manualPrompt, setManualPrompt] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(readViewportHeight);
   const pillRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -219,8 +220,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
   }, [open, promptOpen]);
 
   const copyPrompt = async (): Promise<void> => {
-    const ok = await copyWorkshopPrompt(locale);
-    if (!ok) return;
+    setManualPrompt(!(await copyTextToClipboard(getPrompt(locale, 'workshop'))));
     setPromptOpen(true);
   };
 
@@ -251,7 +251,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
       <div
         ref={pillRef}
         data-tour="workshop"
-        className={placement === 'desktop' ? 'pointer-events-auto fixed bottom-4 left-3 z-40' : 'pointer-events-auto fixed left-2.5 z-40'}
+        className={placement === 'desktop' ? 'desktop-workshop pointer-events-auto fixed bottom-4 left-3 z-40' : 'mobile-workshop pointer-events-auto fixed left-2.5 z-40'}
         style={placement === 'mobile' ? { bottom: mobileBottom } : undefined}
       >
         <button
@@ -452,6 +452,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
     </section>
     <AntigravityCopiedDialog
       variant="workshop"
+      manual={manualPrompt}
       open={promptOpen}
       onClose={() => setPromptOpen(false)}
     />

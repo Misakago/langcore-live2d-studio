@@ -253,3 +253,29 @@
     left: max(12px, env(safe-area-inset-left)) !important;
   }
 }
+
+.holo-error {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  width: min(90%, 360px);
+  padding: 20px;
+  border-radius: 24px;
+}
+.holo-error button {
+  min-height: 44px;
+  padding-inline: 16px;
+  border-radius: 24px;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+.holo-dock button:disabled { opacity: .52; cursor: wait; }
+@media (max-width: 1023px) {
+  .holo-dock header button { min-width: 44px; height: 44px; }
+  .holo-return { max-width: calc(100vw - 176px); }
+}

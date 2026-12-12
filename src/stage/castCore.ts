@@ -60,7 +60,7 @@ export function clampCastValue(v: number, lo: number, hi: number): number {
 }
 
 /** Evenly spread slots across the stage, left to right, for `count` actors. */
-function slotOffsets(count: number): { xs: number[]; scale: number } {
+export function slotOffsets(count: number): { xs: number[]; scale: number } {
   if (count <= 1) return { xs: [0], scale: 1 };
   if (count === 2) return { xs: [-0.34, 0.34], scale: 1 };
   if (count === 3) return { xs: [-0.6, 0, 0.6], scale: 0.92 };

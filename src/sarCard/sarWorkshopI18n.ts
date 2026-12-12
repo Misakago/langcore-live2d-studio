@@ -93,6 +93,11 @@ export interface SarWorkshopCopy {
   copied: string;
   exportAll: string;
   shareLink: string;
+  unsaved: string;
+  deleted: string;
+  zipError: string;
+  publishItem: string;
+  publishBatch: string;
   close: string;
   nothingToPublish: string;
 }
@@ -181,7 +186,7 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     publish: '发布到 GitHub',
     publishSteps: [
       '用官方模板建一个公开仓库（Use this template），或者用你已有的 LangCore 扩展包仓库。',
-      '点「导出全部文件」，把下载的 .sarcard.json 放进仓库的 sar-cards/ 文件夹。图片已经在文件里；也可以把图片另存成 PNG 放在旁边，文件里改写成相对路径。',
+      "点「导出全部文件」，解压 ZIP，把 sar-cards/ 文件夹放进仓库根目录。每个 .sarcard.json 都包含图片。",
       '在仓库根目录的 langcore.json 里加上下面这段 sarCards（schema 保持 1），提交并推送。',
       '别人打开 SAR 闪卡 → 闪卡库 → GitHub 仓库，输入 owner/repo 就能看到你的卡；也可以直接发下面的分享链接。',
     ],
@@ -190,7 +195,12 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     copy: '复制',
     copied: '已复制',
     exportAll: '导出全部文件',
-    shareLink: '分享链接（把 owner/repo 换成你的仓库）：',
+    shareLink: "已发布作品的分享链接",
+    unsaved: "未保存的预览",
+    deleted: "已从闪卡库删除。",
+    zipError: "打包失败，请在卡库逐张导出。",
+    publishItem: "选择作品",
+    publishBatch: "每个仓库最多 24 项。选择要添加的这一组。",
     close: '关闭',
     nothingToPublish: '先把作品存入闪卡库，再来发布。',
   },
@@ -277,7 +287,7 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     publish: '發布到 GitHub',
     publishSteps: [
       '用官方模板建立一個公開倉庫（Use this template），或用你已有的 LangCore 擴充包倉庫。',
-      '點「匯出全部檔案」，把下載的 .sarcard.json 放進倉庫的 sar-cards/ 資料夾。圖片已經在檔案裡；也可以把圖片另存成 PNG 放在旁邊，檔案裡改寫成相對路徑。',
+      "點「匯出全部檔案」，解壓縮 ZIP，把 sar-cards/ 資料夾放入儲存庫根目錄。每個 .sarcard.json 都包含圖片。",
       '在倉庫根目錄的 langcore.json 加上下面這段 sarCards（schema 保持 1），提交並推送。',
       '別人打開 SAR 閃卡 → 閃卡庫 → GitHub 倉庫，輸入 owner/repo 就能看到你的卡；也可以直接傳下面的分享連結。',
     ],
@@ -286,7 +296,12 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     copy: '複製',
     copied: '已複製',
     exportAll: '匯出全部檔案',
-    shareLink: '分享連結（把 owner/repo 換成你的倉庫）：',
+    shareLink: "已發佈作品的分享連結",
+    unsaved: "未儲存的預覽",
+    deleted: "已從閃卡庫刪除。",
+    zipError: "打包失敗，請在卡庫逐張匯出。",
+    publishItem: "選擇作品",
+    publishBatch: "每個儲存庫最多 24 項。選擇要新增的這一組。",
     close: '關閉',
     nothingToPublish: '先把作品存入閃卡庫，再來發布。',
   },
@@ -373,7 +388,7 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     publish: 'Publish to GitHub',
     publishSteps: [
       'Create a public repo from the official template (Use this template), or use your existing LangCore package repo.',
-      'Click "Export all files" and put the downloaded .sarcard.json files in the repo\'s sar-cards/ folder. Pictures are inside the files; you can also save them as PNGs next to the file and write relative paths instead.',
+      "Export all files, unzip the archive and copy sar-cards/ into your repository root. Each .sarcard.json includes its images.",
       'Add the sarCards list below to langcore.json at the repo root (keep schema 1), then commit and push.',
       'Others open SAR Card → Card library → GitHub repos and follow owner/repo to see your cards, or use the share link below.',
     ],
@@ -382,7 +397,12 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     copy: 'Copy',
     copied: 'Copied',
     exportAll: 'Export all files',
-    shareLink: 'Share link (replace owner/repo with yours):',
+    shareLink: "Link to a published item",
+    unsaved: "Unsaved preview",
+    deleted: "Removed from your library.",
+    zipError: "Could not create the ZIP. Export items individually from the library.",
+    publishItem: "Choose an item",
+    publishBatch: "Each repository holds up to 24 items. Select a group.",
     close: 'Close',
     nothingToPublish: 'Save something to the card library first, then publish it.',
   },
@@ -469,7 +489,7 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     publish: 'GitHub で公開',
     publishSteps: [
       '公式テンプレートから公開リポジトリを作るか（Use this template）、既存の LangCore パッケージリポジトリを使います。',
-      '「すべて書き出す」でダウンロードした .sarcard.json をリポジトリの sar-cards/ フォルダーに入れます。画像はファイル内に入っています。PNG として隣に置き、相対パスで書くこともできます。',
+      "すべて書き出して ZIP を解凍し、sar-cards/ をリポジトリのルートに置きます。画像は .sarcard.json に含まれます。",
       'リポジトリ直下の langcore.json に下の sarCards を追加し（schema は 1 のまま）、コミットしてプッシュします。',
       'SAR カード → カードライブラリ → GitHub リポジトリで owner/repo をフォローすると見られます。下の共有リンクでも開けます。',
     ],
@@ -478,7 +498,12 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     copy: 'コピー',
     copied: 'コピーしました',
     exportAll: 'すべて書き出す',
-    shareLink: '共有リンク（owner/repo を自分のリポジトリに）：',
+    shareLink: "公開済みの作品を共有",
+    unsaved: "未保存のプレビュー",
+    deleted: "ライブラリから削除しました。",
+    zipError: "ZIP を作成できません。ライブラリから個別に書き出してください。",
+    publishItem: "作品を選択",
+    publishBatch: "リポジトリあたり最大24件です。グループを選択してください。",
     close: '閉じる',
     nothingToPublish: 'まずカードライブラリに作品を保存してください。',
   },
@@ -565,7 +590,7 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     publish: 'GitHub에 게시',
     publishSteps: [
       '공식 템플릿으로 공개 저장소를 만들거나(Use this template) 기존 LangCore 패키지 저장소를 씁니다.',
-      '"전체 내보내기"로 받은 .sarcard.json 파일을 저장소의 sar-cards/ 폴더에 넣습니다. 이미지는 파일 안에 있습니다. PNG로 옆에 두고 상대 경로로 적어도 됩니다.',
+      "전체 내보내기 후 ZIP 파일을 풀어 sar-cards/ 폴더를 저장소 루트에 넣으세요. 이미지는 .sarcard.json 파일에 포함됩니다.",
       '저장소 루트의 langcore.json에 아래 sarCards를 추가하고(schema는 1 유지) 커밋 후 푸시합니다.',
       '다른 사람은 SAR 카드 → 카드 보관함 → GitHub 저장소에서 owner/repo를 팔로우하면 볼 수 있고, 아래 공유 링크로도 열 수 있습니다.',
     ],
@@ -574,7 +599,12 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     copy: '복사',
     copied: '복사됨',
     exportAll: '전체 내보내기',
-    shareLink: '공유 링크 (owner/repo를 내 저장소로):',
+    shareLink: "게시한 작품 공유 링크",
+    unsaved: "저장되지 않은 미리보기",
+    deleted: "라이브러리에서 삭제했습니다.",
+    zipError: "압축에 실패했습니다. 라이브러리에서 개별 내보내기를 사용하세요.",
+    publishItem: "작품 선택",
+    publishBatch: "저장소당 최대 24개입니다. 그룹을 선택하세요.",
     close: '닫기',
     nothingToPublish: '먼저 카드 보관함에 작품을 저장하세요.',
   },

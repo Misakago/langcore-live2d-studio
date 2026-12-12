@@ -3,6 +3,7 @@ import {
   Camera,
   Ellipsis,
   Compass,
+  ArrowLeft,
   Gem,
   Link2,
   Layers,
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import type { CharacterId, RenderOptions, TrackingMode } from '../types/live2d';
 import { useI18n } from '../i18n/translations';
-import { BrandLinkWithGuide } from './BrandLinkWithGuide';
+import { BrandLink } from './BrandLinkWithGuide';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { Md3BackdropSelect } from './Md3BackdropSelect';
 import type { Md3Backdrop } from '../stage/md3Backdrops';
@@ -33,6 +34,7 @@ interface TopToolbarProps {
   characterLoading?: boolean;
   onOpenTools: () => void;
   backgroundStyle: RenderOptions['backgroundStyle'];
+  stageThemeLabel?: string;
   hasCustomBackground?: boolean;
   /** The MD3 baseline backdrop on stage right now, or null when another background is showing. */
   md3Backdrop?: Md3Backdrop | null;
@@ -84,10 +86,10 @@ interface DesktopModeCapsuleProps {
 
 export const DesktopModeCapsule: React.FC<DesktopModeCapsuleProps> = React.memo(
   ({ trackingMode, onChangeMode, faceDetected, gyroActive = false }) => {
-    const { getModeLabel } = useI18n();
+    const { getModeLabel, t } = useI18n();
     return (
       <nav
-        aria-label="Mode"
+        aria-label={t.trackingMode}
         className="h-10 px-1 rounded-full hig-material flex items-center gap-0.5 shrink-0"
       >
         {MODE_ITEMS.map((item) => {
@@ -100,6 +102,7 @@ export const DesktopModeCapsule: React.FC<DesktopModeCapsuleProps> = React.memo(
               key={item.id}
               type="button"
               onClick={() => onChangeMode(item.id)}
+              aria-pressed={active}
               aria-label={label}
               data-tooltip={label}
               className="md3-interactive relative flex items-center justify-center w-8 h-8 rounded-full cursor-pointer"
@@ -135,6 +138,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     characterLoading = false,
     onOpenTools,
     backgroundStyle,
+    stageThemeLabel,
     hasCustomBackground = false,
     md3Backdrop = null,
     onSelectMd3Background,
@@ -172,14 +176,14 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
       ...BG_CYCLE.map((id) => ({
         id,
         label: getBgLabel(id),
-        active: backgroundStyle === id,
+        active: !stageThemeLabel && backgroundStyle === id,
         onSelect: () => onChangeRenderOptions({ backgroundStyle: id }),
       })),
       ...(hasCustomBackground
         ? [{
             id: 'image',
             label: getBgLabel('image'),
-            active: backgroundStyle === 'image',
+            active: !stageThemeLabel && backgroundStyle === 'image',
             onSelect: () => onChangeRenderOptions({ backgroundStyle: 'image' }),
           }]
         : []),
@@ -223,7 +227,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
       >
         {/* Left: Brand Link + Character Switcher Capsule */}
         <div className="flex items-center gap-2 shrink-0 pl-1">
-          <BrandLinkWithGuide suppressGuide={holoCardOpen || sarCardOpen} />
+          <BrandLink />
           <CharacterSwitcher
             activeCharacterId={activeCharacterId}
             onSelectCharacter={onSelectCharacter}
@@ -233,65 +237,69 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
 
         {/* Right: Stage Actions + Utilities */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <OptionMenu
-            ariaLabel={t.switchBg}
-            icon={<Layers className="w-3.5 h-3.5" />}
-            label={getBgLabel(backgroundStyle)}
-            highlighted={backgroundStyle === 'image'}
-            items={backgroundItems}
-          />
+          {!holoCardOpen && (
+            <>
+              <OptionMenu
+                ariaLabel={t.switchBg}
+                icon={<Layers className="w-3.5 h-3.5" />}
+                label={stageThemeLabel ?? getBgLabel(backgroundStyle)}
+                highlighted={backgroundStyle === 'image'}
+                items={backgroundItems}
+              />
 
-          {onSelectMd3Background && (
-            <Md3BackdropSelect current={md3Backdrop} onSelect={onSelectMd3Background} onRestore={onRestoreBackground} />
-          )}
-          {onToggleCast && (
-            <button
-              type="button"
-              data-stage-cast-toggle=""
-              onClick={onToggleCast}
-              aria-pressed={castOpen}
-              className="md3-interactive flex items-center gap-1.5 h-8.5 px-2.5 rounded-full text-[12px] font-medium cursor-pointer"
-              style={{
-                background: castOpen || castCount > 1
-                  ? 'var(--md-sys-color-primary-container)'
-                  : 'var(--md-sys-color-surface-container)',
-                color: castOpen || castCount > 1
-                  ? 'var(--md-sys-color-on-primary-container)'
-                  : 'var(--md-sys-color-on-surface-variant)',
-                border: '1px solid var(--md-sys-color-outline-variant)',
-              }}
-              aria-label={stageCopy.castTitle}
-              data-tooltip={stageCopy.castTitle}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span className="hidden min-[1360px]:inline">{stageCopy.castButton}</span>
-              {castCount > 1 && <span className="tabular-nums">{castCount}</span>}
-            </button>
-          )}
+              {onSelectMd3Background && (
+                <Md3BackdropSelect current={md3Backdrop} onSelect={onSelectMd3Background} onRestore={onRestoreBackground} />
+              )}
+              {onToggleCast && (
+                <button
+                  type="button"
+                  data-stage-cast-toggle=""
+                  onClick={onToggleCast}
+                  aria-pressed={castOpen}
+                  className="md3-interactive flex items-center gap-1.5 h-8.5 px-2.5 rounded-full text-[12px] font-medium cursor-pointer"
+                  style={{
+                    background: castOpen || castCount > 1
+                      ? 'var(--md-sys-color-primary-container)'
+                      : 'var(--md-sys-color-surface-container)',
+                    color: castOpen || castCount > 1
+                      ? 'var(--md-sys-color-on-primary-container)'
+                      : 'var(--md-sys-color-on-surface-variant)',
+                    border: '1px solid var(--md-sys-color-outline-variant)',
+                  }}
+                  aria-label={stageCopy.castTitle}
+                  data-tooltip={stageCopy.castTitle}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span className="hidden min-[1360px]:inline">{stageCopy.castButton}</span>
+                  {castCount > 1 && <span className="tabular-nums">{castCount}</span>}
+                </button>
+              )}
 
-          {onToggleAccessories && (
-            <button
-              type="button"
-              data-accessory-library-toggle=""
-              onClick={onToggleAccessories}
-              aria-pressed={accessoryOpen}
-              className="md3-interactive flex items-center gap-1.5 h-8.5 px-2.5 rounded-full text-[12px] font-medium cursor-pointer"
-              style={{
-                background: accessoryOpen || accessoryCount > 0
-                  ? 'var(--md-sys-color-primary-container)'
-                  : 'var(--md-sys-color-surface-container)',
-                color: accessoryOpen || accessoryCount > 0
-                  ? 'var(--md-sys-color-on-primary-container)'
-                  : 'var(--md-sys-color-on-surface-variant)',
-                border: '1px solid var(--md-sys-color-outline-variant)',
-              }}
-              aria-label={ACCESSORY_COPY[locale].title}
-              data-tooltip={ACCESSORY_COPY[locale].title}
-            >
-              <Ribbon className="w-3.5 h-3.5" />
-              <span className="hidden min-[1360px]:inline">{ACCESSORY_COPY[locale].button}</span>
-              {accessoryCount > 0 && <span className="tabular-nums">{accessoryCount}</span>}
-            </button>
+              {onToggleAccessories && (
+                <button
+                  type="button"
+                  data-accessory-library-toggle=""
+                  onClick={onToggleAccessories}
+                  aria-pressed={accessoryOpen}
+                  className="md3-interactive flex items-center gap-1.5 h-8.5 px-2.5 rounded-full text-[12px] font-medium cursor-pointer"
+                  style={{
+                    background: accessoryOpen || accessoryCount > 0
+                      ? 'var(--md-sys-color-primary-container)'
+                      : 'var(--md-sys-color-surface-container)',
+                    color: accessoryOpen || accessoryCount > 0
+                      ? 'var(--md-sys-color-on-primary-container)'
+                      : 'var(--md-sys-color-on-surface-variant)',
+                    border: '1px solid var(--md-sys-color-outline-variant)',
+                  }}
+                  aria-label={ACCESSORY_COPY[locale].title}
+                  data-tooltip={ACCESSORY_COPY[locale].title}
+                >
+                  <Ribbon className="w-3.5 h-3.5" />
+                  <span className="hidden min-[1360px]:inline">{ACCESSORY_COPY[locale].button}</span>
+                  {accessoryCount > 0 && <span className="tabular-nums">{accessoryCount}</span>}
+                </button>
+              )}
+            </>
           )}
 
           <OptionMenu
@@ -320,11 +328,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
                   : '1px solid var(--md-sys-color-outline-variant)',
                 boxShadow: holoCardOpen ? 'var(--hig-shadow-sm)' : 'none',
               }}
-              aria-label={t.holoCardModeTooltip}
-              data-tooltip={t.holoCardModeTooltip}
+              aria-label={holoCardOpen ? t.holoExit : t.holoCardModeTooltip}
+              data-tooltip={holoCardOpen ? t.holoExit : t.holoCardModeTooltip}
             >
-              <Gem className="w-3.5 h-3.5" />
-              <span className="hidden min-[1100px]:inline">{t.holoCardMode}</span>
+              {holoCardOpen ? <ArrowLeft size={16} /> : <Gem className="w-3.5 h-3.5" />}
+              {holoCardOpen ? <span>{t.holoExit}</span> : <span className="hidden min-[1100px]:inline">{t.holoCardMode}</span>}
             </button>
           )}
 
@@ -366,78 +374,83 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             <span className="hidden min-[1280px]:inline">{t.shareLink}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onSnapshot}
-            className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer"
-            style={{
-              background: 'var(--md-sys-color-primary-container)',
-              color: 'var(--md-sys-color-on-primary-container)',
-            }}
-            aria-label={t.snapshot}
-            data-tooltip={t.snapshot}
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span className="hidden min-[1280px]:inline">{t.snapshot}</span>
-          </button>
-
-          {petBridgeAvailable && onTogglePet ? (
-            <button
-              type="button"
-              disabled={petBusy}
-              onClick={onTogglePet}
-              className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer disabled:opacity-60 whitespace-nowrap"
-              style={{
-                background: petOpen
-                  ? 'var(--md-sys-color-primary)'
-                  : 'var(--md-sys-color-secondary-container)',
-                color: petOpen
-                  ? 'var(--md-sys-color-on-primary)'
-                  : 'var(--md-sys-color-on-secondary-container)',
-                boxShadow: petOpen ? 'var(--hig-shadow-sm)' : 'none',
-              }}
-              aria-label={petOpen ? t.petRecall : t.petMode}
-              data-tooltip={petOpen ? t.petRecall : t.petMode}
-            >
-              <PictureInPicture2 className="w-3.5 h-3.5" />
-              <span className="hidden min-[1360px]:inline">{petOpen ? t.petRunning : t.petMode}</span>
-              {petOpen && (
-                <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#6EF24C' }} />
-              )}
-            </button>
-          ) : (
-            miniStageAvailable &&
-            onToggleMiniStage && (
+          {!holoCardOpen && (
+            <>
               <button
                 type="button"
-                disabled={miniStageBusy}
-                onClick={onToggleMiniStage}
-                className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                onClick={onSnapshot}
+                className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer"
                 style={{
-                  background: miniStageOpen
-                    ? 'var(--md-sys-color-primary)'
-                    : 'var(--md-sys-color-secondary-container)',
-                  color: miniStageOpen
-                    ? 'var(--md-sys-color-on-primary)'
-                    : 'var(--md-sys-color-on-secondary-container)',
-                  boxShadow: miniStageOpen ? 'var(--hig-shadow-sm)' : 'none',
+                  background: 'var(--md-sys-color-primary-container)',
+                  color: 'var(--md-sys-color-on-primary-container)',
                 }}
-                aria-label={miniStageOpen ? t.miniStageRecall : t.miniStageTooltip}
-                data-tooltip={miniStageOpen ? t.miniStageRecall : t.miniStageTooltip}
+                aria-label={t.snapshot}
+                data-tooltip={t.snapshot}
               >
-                <PictureInPicture2 className="w-3.5 h-3.5" />
-                <span className="hidden min-[1360px]:inline">
-                  {miniStageOpen ? t.miniStageRunning : t.miniStageMode}
-                </span>
-                {miniStageOpen && (
-                  <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#6EF24C' }} />
-                )}
+                <Camera className="w-3.5 h-3.5" />
+                <span className="hidden min-[1280px]:inline">{t.snapshot}</span>
               </button>
-            )
+
+              {petBridgeAvailable && onTogglePet ? (
+                <button
+                  type="button"
+                  disabled={petBusy}
+                  onClick={onTogglePet}
+                  className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  style={{
+                    background: petOpen
+                      ? 'var(--md-sys-color-primary)'
+                      : 'var(--md-sys-color-secondary-container)',
+                    color: petOpen
+                      ? 'var(--md-sys-color-on-primary)'
+                      : 'var(--md-sys-color-on-secondary-container)',
+                    boxShadow: petOpen ? 'var(--hig-shadow-sm)' : 'none',
+                  }}
+                  aria-label={petOpen ? t.petRecall : t.petMode}
+                  data-tooltip={petOpen ? t.petRecall : t.petMode}
+                >
+                  <PictureInPicture2 className="w-3.5 h-3.5" />
+                  <span className="hidden min-[1360px]:inline">{petOpen ? t.petRunning : t.petMode}</span>
+                  {petOpen && (
+                    <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#6EF24C' }} />
+                  )}
+                </button>
+              ) : (
+                miniStageAvailable &&
+                onToggleMiniStage && (
+                  <button
+                    type="button"
+                    disabled={miniStageBusy}
+                    onClick={onToggleMiniStage}
+                    className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    style={{
+                      background: miniStageOpen
+                        ? 'var(--md-sys-color-primary)'
+                        : 'var(--md-sys-color-secondary-container)',
+                      color: miniStageOpen
+                        ? 'var(--md-sys-color-on-primary)'
+                        : 'var(--md-sys-color-on-secondary-container)',
+                      boxShadow: miniStageOpen ? 'var(--hig-shadow-sm)' : 'none',
+                    }}
+                    aria-label={miniStageOpen ? t.miniStageRecall : t.miniStageTooltip}
+                    data-tooltip={miniStageOpen ? t.miniStageRecall : t.miniStageTooltip}
+                  >
+                    <PictureInPicture2 className="w-3.5 h-3.5" />
+                    <span className="hidden min-[1360px]:inline">
+                      {miniStageOpen ? t.miniStageRunning : t.miniStageMode}
+                    </span>
+                    {miniStageOpen && (
+                      <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#6EF24C' }} />
+                    )}
+                  </button>
+                )
+              )}
+
+              <button type="button" aria-label={t.moreTools} aria-haspopup="dialog" onClick={onOpenTools}
+                className="studio-more md3-interactive"><Ellipsis size={18} />{t.moreTools}</button>
+            </>
           )}
 
-          <button type="button" aria-label={t.moreTools} aria-haspopup="dialog" onClick={onOpenTools}
-            className="studio-more md3-interactive"><Ellipsis size={18} />{t.moreTools}</button>
         </div>
       </header>
     );

@@ -1,7 +1,9 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { selectCopyField } from '../utils/clipboard';
+import type { ReactNode } from 'react';
+import { useModalDialog } from '../hooks/useModalDialog';
 import {
   Camera, ChevronDown, CircleHelp, Download, EyeOff, Globe, Grid3X3, Layers, Link2,
-  Moon, Music2, Ribbon, Search, Sun, Upload, Users, X,
+  Moon, Music2, Ribbon, Search, SquareDashedMousePointer, Sun, Upload, Users, X,
 } from 'lucide-react';
 import { LOCALES, useI18n, type Locale } from '../i18n/translations';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
@@ -12,7 +14,7 @@ import { Md3BackdropSelect } from './Md3BackdropSelect';
 import type { MusicChoice } from './OptionMenu';
 import {
   BilibiliLogoIcon, BILIBILI_URL, DiscordLogoIcon, DISCORD_URL, GitHubLogoIcon,
-  GITHUB_REPO_URL, QQLogoIcon, QQ_GROUP_URL, XLogoIcon, X_POST_URL,
+  GITHUB_REPO_URL, productUrl, QQLogoIcon, QQ_GROUP_URL, XLogoIcon, X_POST_URL,
 } from './BrandLinkWithGuide';
 
 interface Props {
@@ -20,6 +22,7 @@ interface Props {
   online: string | null;
   theme: 'light' | 'dark';
   render: RenderOptions;
+  stageThemeLabel?: string;
   backdrop: Md3Backdrop | null;
   music: MusicChoice;
   customMusic: boolean;
@@ -33,6 +36,8 @@ interface Props {
   onUploadMusic: () => void;
   onCast: () => void;
   onAccessories: () => void;
+  feedbackLabel: string;
+  onFeedback?: () => void;
   onShare: () => void;
   onSnapshot: () => void;
   onExport: () => void;
@@ -45,13 +50,8 @@ interface Props {
 }
 
 function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModalDialog(true);
   const { t } = useI18n();
-  useLayoutEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
   return (
     <dialog ref={ref} className="studio-tools hig-material-elevated" aria-label={title}
       onCancel={onClose} onKeyDown={(e) => e.stopPropagation()}
@@ -66,14 +66,15 @@ function Panel({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
-export function ShareFallback({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
+export function ShareFallback({ url, title, note, onClose }: { url: string; title: string; note?: string; onClose: () => void }) {
   const { t } = useI18n();
   return (
     <Panel title={title} onClose={onClose}>
       <label className="text-sm">
         {t.copyManually}
-        <textarea readOnly autoFocus value={url} rows={4} onFocus={(e) => e.target.select()}
-          onClick={(e) => e.currentTarget.select()}
+        {note && <span className="mt-2 block">{note}</span>}
+        <textarea readOnly autoFocus value={url} rows={4} onFocus={selectCopyField}
+          onClick={selectCopyField}
           className="mt-3 w-full rounded-xl bg-[var(--md-sys-color-surface-container)] p-3 text-base" />
       </label>
     </Panel>
@@ -105,12 +106,13 @@ export function StudioTools(p: Props) {
         <h3>{t.tourStageTitle}</h3>
         <div className="tool-grid">
           <label><Layers /><span>{t.switchBg}
-            <small className="block text-[var(--md-sys-color-on-surface-variant)]">{getBgLabel(p.render.backgroundStyle)}</small>
+            <small className="block text-[var(--md-sys-color-on-surface-variant)]">{p.stageThemeLabel ?? getBgLabel(p.render.backgroundStyle)}</small>
           </span><ChevronDown />
-            <select aria-label={t.switchBg} value={p.render.backgroundStyle} onChange={(e) => {
+            <select aria-label={t.switchBg} value={p.stageThemeLabel ? 'theme' : p.render.backgroundStyle} onChange={(e) => {
               const style = e.target.value as RenderOptions['backgroundStyle'] | 'upload';
               run(() => style === 'upload' ? p.onUploadBackground() : p.onRender({ backgroundStyle: style }));
             }}>
+              {p.stageThemeLabel && <option value="theme" disabled>{p.stageThemeLabel}</option>}
               {(['studio', 'dark', 'transparent', 'chroma', 'image', 'md3'] as const).map((style) => {
                 if (style === 'image' && !p.render.backgroundImageUrl) return null;
                 if (style === 'md3' && !p.backdrop) return null;
@@ -150,6 +152,11 @@ export function StudioTools(p: Props) {
         <button type="button" onClick={() => run(p.onShare)}><Link2 />{t.shareLink}</button>
         <button type="button" onClick={() => run(p.onExport)}><Download />{t.exportLook}</button>
         <button type="button" onClick={() => run(p.onImport)}><Upload />{t.importLook}</button>
+        {p.onFeedback && (
+          <button type="button" className="col-span-full" onClick={() => run(p.onFeedback!)}>
+            <SquareDashedMousePointer />{p.feedbackLabel}
+          </button>
+        )}
       </div>
       <p className="text-xs mt-2 text-[var(--md-sys-color-on-surface-variant)]">{t.lookHint}</p>
       <h3>{t.displaySettings}</h3>
@@ -173,6 +180,12 @@ export function StudioTools(p: Props) {
             {icon}{name}
           </a>
         ))}
+      </div>
+      <div className="mt-3 flex flex-wrap justify-between gap-x-3 text-xs text-[var(--md-sys-color-primary)]">
+        <a className="py-2 underline-offset-4 hover:underline" target="_blank" rel="noopener noreferrer"
+          href={productUrl(locale, 'guide_cta')} title={t.guideDesc}>{t.guideTitle} ↗</a>
+        <a className="py-2 underline-offset-4 hover:underline" target="_blank" rel="noopener noreferrer"
+          href={QQ_GROUP_URL}>{t.qqSupportTitle} ↗</a>
       </div>
     </Panel>
   );

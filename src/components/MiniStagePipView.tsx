@@ -68,6 +68,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     y: MINI_STAGE_DEFAULT_PAN_Y,
   });
   const [rigLoading, setRigLoading] = useState<boolean>(true);
+  const [retry, setRetry] = useState(0);
   const [renderError, setRenderError] = useState<string | null>(null);
 
   const viewRef = useRef<{ zoom: number; panX: number; panY: number; wireframe: boolean }>({
@@ -107,7 +108,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
 
     let renderer: Live2DWebGLRenderer;
     try {
-      renderer = new Live2DWebGLRenderer(canvas);
+      renderer = new Live2DWebGLRenderer(canvas, { onContextRestored: () => setRetry((v) => v + 1) });
       rendererRef.current = renderer;
       setRenderError(null);
     } catch (err) {
@@ -135,7 +136,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
       rendererRef.current = null;
       renderer.dispose();
     };
-  }, [pipWindow, renderHookRef]);
+  }, [pipWindow, renderHookRef, retry]);
 
   // Load or hot-swap character rig whenever manifest changes
   useEffect(() => {
@@ -143,6 +144,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     const renderer = rendererRef.current;
     if (!manifest || !renderer) return;
 
+    setRenderError(null);
     setRigLoading(true);
     void renderer
       .loadRig(manifest, renderConfig)
@@ -160,7 +162,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [manifest, renderConfig]);
+  }, [manifest, renderConfig, retry]);
 
   // Sync part visibility/opacity changes in real time
   useEffect(() => {
@@ -281,7 +283,15 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             color: 'var(--md-sys-color-on-error-container)',
           }}
         >
-          {t.loadFailed}: {renderError}
+          <p role="alert">{t.loadFailed}</p>
+          <details className="my-1 max-h-20 overflow-auto [overflow-wrap:anywhere]">
+            <summary className="cursor-pointer">{t.errorDetails}</summary>
+            {renderError}
+          </details>
+          <button type="button" className="rounded-full px-4 min-h-10 underline cursor-pointer"
+            onClick={() => setRetry((v) => v + 1)}>{t.retry}</button>
+          <button type="button" className="rounded-full px-4 min-h-10 underline cursor-pointer"
+            onClick={onRecall}>{t.miniStageRecall}</button>
         </div>
       )}
 
@@ -289,7 +299,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
       <div
         onMouseDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
-        className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 px-2 py-1.5 rounded-full hig-material opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200 max-w-[calc(100%-16px)]"
+        className="mini-stage-tools absolute bottom-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 px-2 py-1.5 rounded-full hig-material opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200 max-w-[calc(100%-16px)]"
       >
         <button
           type="button"
@@ -299,6 +309,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             background: 'var(--md-sys-color-surface-container)',
             color: 'var(--md-sys-color-on-surface)',
           }}
+          aria-label={bgLabel}
           data-tooltip={`${t.switchBg}: ${bgLabel}`}
         >
           <Layers className="w-3.5 h-3.5 shrink-0" />
@@ -369,6 +380,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             background: 'var(--md-sys-color-primary-container)',
             color: 'var(--md-sys-color-on-primary-container)',
           }}
+          aria-label={t.miniStageRecall}
           data-tooltip={t.miniStageRecall}
         >
           <ArrowUpLeft className="w-3.5 h-3.5 shrink-0" />

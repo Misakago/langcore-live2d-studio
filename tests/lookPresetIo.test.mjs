@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LOOK_PRESET_VERSION,
+  MAX_LOOK_BYTES,
+  fitLookToRig,
   parsePreset,
   serializePreset,
 } from '../src/engine/lookPresetIo.ts';
@@ -100,5 +102,22 @@ test('rejects NaN / Infinity and clamps numeric ranges', () => {
 });
 
 test('rejects oversized files', () => {
-  assert.throws(() => parsePreset('x'.repeat(512 * 1024 + 1)), /too large/);
+  assert.throws(() => parsePreset('x'.repeat(MAX_LOOK_BYTES + 1)), /too large/);
+});
+
+test('cross-character import only updates common layers and supported parameters within rig limits', () => {
+  const current = makePreset();
+  const incoming = {
+    ...makePreset(),
+    params: { paramAngleX: -130, paramEyeLOpen: 2, unknown: 100 },
+    partStates: { hair_01: { visible: false, opacity: 0.4 }, hat: { visible: true, opacity: 1 } },
+  };
+  const { preset, adapted } = fitLookToRig(incoming, current, [
+    { id: 'paramAngleX', min: -30, max: 30 }, { id: 'paramEyeLOpen', min: 0, max: 1.25 },
+  ]);
+  assert.equal(adapted, true);
+  assert.deepEqual(preset.params, { paramAngleX: -30, paramEyeLOpen: 1.25, paramMouthOpenY: 0 });
+  assert.deepEqual(preset.partStates, { hair_01: incoming.partStates.hair_01, cat_ear_l: current.partStates.cat_ear_l });
+  assert.deepEqual(current, makePreset());
+  assert.equal(fitLookToRig(current, current, []).adapted, false);
 });

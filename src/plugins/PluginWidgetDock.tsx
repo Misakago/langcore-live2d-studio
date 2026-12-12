@@ -171,7 +171,7 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
 
   return (
     <div
-      className="pointer-events-auto rounded-[16px] overflow-hidden flex flex-col"
+      className="pointer-events-auto rounded-[16px] overflow-hidden flex flex-col shrink-0 max-w-full"
       style={{
         width: minimized ? 220 : size.width,
         background: 'var(--md-sys-color-surface-container-lowest)',
@@ -202,7 +202,8 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
             type="button"
             onClick={() => setMinimized((v) => !v)}
             aria-label={minimized ? copy.widgetExpand : copy.widgetMinimize}
-            className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+            aria-expanded={!minimized}
+            className="size-10 lg:size-8 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
             style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
           >
             {minimized ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -211,7 +212,7 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
             type="button"
             onClick={() => onStop(plugin.key)}
             aria-label={copy.widgetStop}
-            className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+            className="size-10 lg:size-8 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
             style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
           >
             <X className="w-3.5 h-3.5" />
@@ -256,8 +257,8 @@ export const PluginWidgetDock: React.FC<PluginWidgetDockProps> = ({
   if (instances.length === 0) return null;
   return (
     <div
-      className={`pointer-events-none fixed z-40 flex flex-col gap-2.5 ${
-        isMobile ? 'left-3 bottom-[78px]' : 'left-[268px] bottom-5'
+      className={`plugin-dock pointer-events-none fixed z-15 flex flex-col gap-2.5 ${
+        isMobile ? 'left-3' : 'left-[288px]'
       }`}
     >
       {instances.map((inst) => (

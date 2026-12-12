@@ -25,9 +25,11 @@ import {
   type VisemeTimeline,
 } from './viseme.ts';
 
+import { speechEndpoint, speechEndpointChanged } from './speechEndpoint.ts';
+
 export type SpeechEngineId = 'browser' | 'cloud';
 export type SpeechStatus = 'idle' | 'preparing' | 'speaking' | 'error';
-export type SpeechErrorCode = 'unsupported' | 'config' | 'network' | 'timeout' | 'unknown';
+export type SpeechErrorCode = 'unsupported' | 'config' | 'network' | 'auth' | 'timeout' | 'unknown';
 
 export interface SpeechSettings {
   engine: SpeechEngineId;
@@ -190,6 +192,7 @@ function loadSettings(): SpeechSettings {
 
 function detectLang(text: string): string {
   if (/[\u3040-\u30ff]/.test(text)) return 'ja-JP';
+  if (/[\uac00-\ud7af]/.test(text)) return 'ko-KR';
   if (/[\u3400-\u9fff\uf900-\ufaff]/.test(text)) return 'zh-CN';
   return 'en-US';
 }
@@ -215,6 +218,8 @@ interface SpeechChunk {
 }
 
 export class SpeechEngine {
+  // Keep unsent text across panel switches and viewport changes, in memory only.
+  draft = '';
   private settings: SpeechSettings;
   private status: SpeechStatus = 'idle';
   private error: SpeechErrorInfo | null = null;
@@ -297,13 +302,17 @@ export class SpeechEngine {
   }
 
   public updateSettings(patch: Partial<SpeechSettings>): void {
+    const endpointChanged = patch.cloudBaseUrl !== undefined &&
+      speechEndpointChanged(this.settings.cloudBaseUrl, patch.cloudBaseUrl);
     this.settings = { ...this.settings, ...patch };
+    // A preset or a custom URL must never inherit another endpoint's credential.
+    if (endpointChanged && patch.cloudApiKey === undefined) this.settings.cloudApiKey = '';
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.settings));
     } catch {
       // 隐私模式下 localStorage 不可用，忽略
     }
-    if (patch.engine && this.status !== 'idle') {
+    if (this.status === 'error' || ((patch.engine || endpointChanged) && this.status !== 'idle')) {
       this.stop();
       return;
     }
@@ -536,6 +545,7 @@ export class SpeechEngine {
         this.armStartTimer(token);
         return;
       }
+      this.token += 1;
       this.teardownPlayback();
       this.endAt = performance.now();
       this.setStatus('error', { code: 'timeout', message: 'speech start timeout' });
@@ -623,6 +633,7 @@ export class SpeechEngine {
 
     const chunks: SpeechChunk[] = [];
     for (const piece of splitChunks(text)) {
+      if (token !== this.token) return;
       const timeline = await buildVisemeTimeline(piece, this.settings.rate);
       chunks.push({ text: piece, timeline });
     }
@@ -684,7 +695,11 @@ export class SpeechEngine {
 
     utter.onerror = (e: SpeechSynthesisErrorEvent) => {
       if (token !== this.token) return;
-      if (e.error === 'canceled' || e.error === 'interrupted') return;
+      if (e.error === 'canceled' || e.error === 'interrupted') {
+        this.finish();
+        return;
+      }
+      this.token += 1;
       this.teardownPlayback();
       this.endAt = performance.now();
       this.setStatus('error', { code: 'unknown', message: `speechSynthesis: ${e.error}` });
@@ -694,7 +709,14 @@ export class SpeechEngine {
     this.startWatchdog(token);
     // cancel() 之后立刻 speak() 在部分 Chromium 版本会被丢弃，延后一拍更稳
     window.setTimeout(() => {
-      if (token === this.token) synth.speak(utter);
+      if (token !== this.token) return;
+      try {
+        synth.speak(utter);
+      } catch (err) {
+        this.token += 1;
+        this.teardownPlayback();
+        this.setStatus('error', toSpeechError(err));
+      }
     }, 30);
   }
 
@@ -721,9 +743,9 @@ export class SpeechEngine {
 
   private async speakCloud(text: string, token: number): Promise<void> {
     const { cloudBaseUrl, cloudApiKey, cloudModel, cloudVoice, rate } = this.settings;
-    const base = cloudBaseUrl.trim().replace(/\/+$/, '');
+    const endpoint = speechEndpoint(cloudBaseUrl);
     const key = cloudApiKey.trim();
-    if (!base) throw new SpeechError('config', 'missing endpoint');
+    if (!endpoint) throw new SpeechError('config', 'missing endpoint');
     if (!key) throw new SpeechError('config', 'missing API key');
 
     // 在首个 await 之前（仍处于用户点击/按键同步手势栈内）创建并预解锁 AudioContext，
@@ -761,7 +783,6 @@ export class SpeechEngine {
       }
     };
 
-    const requestUrl = `${base}/audio/speech`;
     const requestInit: RequestInit = {
       method: 'POST',
       headers: {
@@ -780,8 +801,8 @@ export class SpeechEngine {
     let buffer: ArrayBuffer;
     try {
       const res = await (this.fetchImpl
-        ? this.fetchImpl(requestUrl, requestInit)
-        : globalThis.fetch(requestUrl, requestInit));
+        ? this.fetchImpl(endpoint, requestInit)
+        : globalThis.fetch(endpoint, requestInit));
 
       if (token !== this.token || controller.signal.aborted) {
         void res.body?.cancel?.().catch(() => undefined);
@@ -792,10 +813,10 @@ export class SpeechEngine {
       }
 
       if (!res.ok) {
-        const detail = await res.text().catch(() => '');
-        if (timedOut && token === this.token) throw new SpeechError('timeout', 'cloud TTS request timed out');
-        if (token !== this.token || controller.signal.aborted) return;
-        throw new SpeechError('network', `HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+        // An error response can echo the private text or provider credential.
+        void res.body?.cancel?.().catch(() => undefined);
+        const code = res.status === 401 || res.status === 403 ? 'auth' : 'network';
+        throw new SpeechError(code, `HTTP ${res.status}`);
       }
 
       buffer = await res.arrayBuffer();
@@ -803,7 +824,7 @@ export class SpeechEngine {
       if (err instanceof SpeechError) throw err;
       if (timedOut && token === this.token) throw new SpeechError('timeout', 'cloud TTS request timed out');
       if (token !== this.token || controller.signal.aborted) return;
-      throw new SpeechError('network', err instanceof Error && err.message ? err.message : String(err));
+      throw new SpeechError('network', 'Speech request failed');
     } finally {
       clearLocalTimeout();
     }

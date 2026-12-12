@@ -119,28 +119,11 @@ export const ANTIGRAVITY_PROMPT: Record<Locale, string> = {
     'https://github.com/Misakago/langcore-live2d-studio 를 클론하고 .agents/skills/nb3-live2d-studio/SKILL.md 의 nb3-live2d-studio skill을 그대로 따라 캐릭터를 만드세요. 시작하기 전에 캐릭터 설정 그림을 요청하세요.\n\n끝나면 src/characters/langcore 와 src/characters/dafeiyu 를 참고해 새 character pack을 추가하세요(pack.json, 에셋, zh-CN / zh-TW / en / ja / ko). 캡슐 신청서 (https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)에 상세 프로필, 설정화, 원작자의 권리 및 이용 허락 선언을 첨부하세요. 관리자의 승인 후 PR을 열어 주세요.\nCC BY-NC-ND 4.0 · PR: Fixes #<issue>',
 };
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.left = '-9999px';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    return ok;
-  }
-}
+export const WORKSHOP_URL = 'https://github.com/Misakago/langcore-live2d-studio/discussions/49';
+export const APPLICATION_URL = 'https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml';
 
-export async function copyAntigravityPrompt(locale: Locale): Promise<boolean> {
-  return copyText(`${ANTIGRAVITY_PROMPT[locale]}\n${SPLIT_GUIDE[locale]}\n${CAPSULE_TERMS[locale]}`);
-}
-
-export async function copyWorkshopPrompt(locale: Locale): Promise<boolean> {
-  return copyText(`${WORKSHOP_PROMPT[locale]}\n${SPLIT_GUIDE[locale]}`);
+export function getPrompt(locale: Locale, variant: 'capsule' | 'workshop'): string {
+  return variant === 'workshop'
+    ? [WORKSHOP_PROMPT[locale], SPLIT_GUIDE[locale]].join('\n')
+    : [ANTIGRAVITY_PROMPT[locale], SPLIT_GUIDE[locale], CAPSULE_TERMS[locale]].join('\n');
 }

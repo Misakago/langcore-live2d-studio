@@ -10,11 +10,11 @@ export interface PhysicsToggleItem {
 }
 
 export function filterParamDefinitionsForCapabilities(
-  groupId: ParamGroupId,
+  groupId: ParamGroupId | null,
   capabilities: RigCapabilities
 ): ParamDefinition[] {
   return PARAM_DEFINITIONS.filter((def) => {
-    if (def.group !== groupId) return false;
+    if (groupId !== null && def.group !== groupId) return false;
     if (!capabilities.ledGlow && def.id === 'ParamCatEarGlow') return false;
     if (!capabilities.whaleTail && def.id === 'ParamTailSway') return false;
     if (!capabilities.bust && (def.id === 'ParamBustX' || def.id === 'ParamBustY')) return false;

@@ -162,9 +162,15 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   const [clean, setClean] = useState(false);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const exportController = useRef<AbortController | null>(null);
   // at: where the message shows (the library for card actions, the controls for video export).
   const [msg, setMsg] = useState<{ text: string; ok?: boolean; at?: 'lib' } | null>(null);
   const [libOpen, setLibOpen] = useState(() => !matchMedia('(max-width: 1023px)').matches);
+  // Bring the result of a save or import into view even if another category was selected.
+  const [recentIds, setRecentIds] = useState<readonly string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [readingArt, setReadingArt] = useState(false);
+  const artVersion = useRef(0);
   const [libTab, setLibTab] = useState<LibraryTab>('library');
   const [favorites, setFavorites] = useState<Set<string>>(loadFavorites);
   const [repoSpecs, setRepoSpecs] = useState<string[]>(loadRepos);
@@ -188,10 +194,9 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   const playingRef = useRef(playing);
   playingRef.current = playing;
   const busyRef = useRef(false);
-  const exportingRef = useRef(false);
   const videoRef = useRef(video);
   videoRef.current = video;
-  busyRef.current = exportingRef.current || busy !== null || video !== null;
+  busyRef.current = exportController.current !== null || busy !== null || video !== null;
   const uRef = useRef(0.046);
   const sarRef = useRef<SarRenderer | null>(null);
   const layersRef = useRef<SarLayers | null>(null);
@@ -211,6 +216,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     window.addEventListener('blur', onBlur);
     return () => {
       mountedRef.current = false;
+      exportController.current?.abort();
       window.removeEventListener('blur', onBlur);
       if (videoUrlRef.current) {
         URL.revokeObjectURL(videoUrlRef.current);
@@ -405,7 +411,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       })
       .catch((e: unknown) => {
         if (stale) return;
-        setMsg({ text: ws.imageFailed(e instanceof Error ? e.message : String(e)), at: 'lib' });
+        setMsg({ text: ws.imageFailed('PNG / JPEG / WebP'), at: 'lib' });
       });
     return () => {
       stale = true;
@@ -478,30 +484,43 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
 
   // ---------- card library: followed GitHub repos and favourites ----------
 
-  const syncAbort = useRef<AbortController | null>(null);
+  // Only replace an in-flight request for the same repo. Adding a second repo must not
+  // leave the first one permanently stuck in "Syncing".
+  const repoRequests = useRef(new Map<string, AbortController>());
   const syncRepos = useCallback((specs: readonly string[]) => {
     if (!specs.length) return;
-    const ctl = new AbortController();
-    syncAbort.current?.abort();
-    syncAbort.current = ctl;
+    setSyncedAt(null);
     setRepoCards((prev) => {
       const next = { ...prev };
       for (const spec of specs) next[spec] = { status: 'loading', items: prev[spec]?.items ?? [] };
       return next;
     });
-    void Promise.all(
-      specs.map((spec) =>
-        fetchRepoCards(spec, ctl.signal).then(
-          (r) => !ctl.signal.aborted && setRepoCards((prev) => ({ ...prev, [spec]: { status: 'ready', items: r.items } })),
-          () => !ctl.signal.aborted && setRepoCards((prev) => ({ ...prev, [spec]: { status: 'error', items: prev[spec]?.items ?? [] } }))
-        )
-      )
-    ).then(() => !ctl.signal.aborted && setSyncedAt(Date.now()));
+    for (const spec of specs) {
+      repoRequests.current.get(spec)?.abort();
+      const ctl = new AbortController();
+      repoRequests.current.set(spec, ctl);
+      void fetchRepoCards(spec, ctl.signal).then(
+        (result) => {
+          if (ctl.signal.aborted) return;
+          setRepoCards((prev) => ({ ...prev, [spec]: { status: 'ready', items: result.items } }));
+          setSyncedAt(Date.now());
+        },
+        () => {
+          if (ctl.signal.aborted) return;
+          setRepoCards((prev) => ({ ...prev, [spec]: { status: 'error', items: prev[spec]?.items ?? [] } }));
+        }
+      ).finally(() => {
+        if (!ctl.signal.aborted) repoRequests.current.delete(spec);
+      });
+    }
   }, []);
-  // Followed repos are pulled when the card page opens and when Sync is pressed; nothing polls.
   useEffect(() => {
+    const pending = repoRequests.current;
     syncRepos(loadRepos());
-    return () => syncAbort.current?.abort();
+    return () => {
+      for (const ctl of pending.values()) ctl.abort();
+      pending.clear();
+    };
   }, [syncRepos]);
 
   const addRepo = (input: string): string | null => {
@@ -517,6 +536,8 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     return null;
   };
   const removeRepo = (spec: string) => {
+    repoRequests.current.get(spec)?.abort();
+    repoRequests.current.delete(spec);
     const next = repoSpecs.filter((r) => r !== spec);
     setRepoSpecs(next);
     saveRepos(next);
@@ -537,15 +558,16 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   }, [video]);
 
   const cancelPanel = useCallback(() => {
-    setPanel((p) => {
-      if (p?.kind === 'face') setFace(p.prev);
-      if (p?.kind === 'effect') {
-        setEffect(p.prev);
-        setCfg(p.prevCfg);
-      }
-      return null;
-    });
-  }, []);
+    ++artVersion.current;
+    setReadingArt(false);
+    setMsg(null);
+    if (panel?.kind === 'face') setFace(panel.prev);
+    if (panel?.kind === 'effect') {
+      setEffect(panel.prev);
+      setCfg(panel.prevCfg);
+    }
+    setPanel(null);
+  }, [panel]);
 
   // Escape: close the topmost thing first; ignore IME composition and block leaks while busy.
   useEffect(() => {
@@ -558,7 +580,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
         repeat: e.repeat,
         hasModifier: e.altKey || e.ctrlKey || e.metaKey,
         hasNestedDialog: Boolean(dialog.current?.querySelector('dialog[open]')),
-        busy: exportingRef.current || busy !== null,
+        busy: saving || exportController.current !== null || busy !== null,
         hasVideo: video !== null,
         hasPanel: panel !== null,
         hasNarrowLibrary: libOpen && matchMedia('(max-width: 1023px)').matches,
@@ -568,7 +590,8 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       if (action === 'ignore') return;
       e.preventDefault();
       e.stopPropagation();
-      if (action === 'close-video') setVideo(null);
+      if (action === 'block' && e.key === 'Escape' && !e.repeat) exportController.current?.abort();
+      else if (action === 'close-video') setVideo(null);
       else if (action === 'exit-clean') setClean(false);
       else if (action === 'cancel-panel') cancelPanel();
       else if (action === 'close-library') setLibOpen(false);
@@ -577,7 +600,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [busy, clean, video, panel, cancelPanel, onClose, libOpen]);
+  }, [busy, saving, clean, video, panel, cancelPanel, onClose, libOpen]);
 
   const point = (e: React.PointerEvent) => {
     const q = e.currentTarget.getBoundingClientRect();
@@ -647,13 +670,15 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   };
 
   const exportVideo = async () => {
-    if (exportingRef.current || busy !== null || !sarRef.current || !canvasRef.current) return;
-    exportingRef.current = true;
+    if (exportController.current !== null || busy !== null || !sarRef.current || !canvasRef.current) return;
+    const controller = new AbortController();
+    exportController.current = controller;
     busyRef.current = true;
     resetSarPointerState(pointer.current);
     setMsg(null);
     const c = cfgRef.current;
-    const isAborted = () => !mountedRef.current || !sarRef.current || !canvasRef.current;
+    const isAborted = () =>
+      controller.signal.aborted || !mountedRef.current || !sarRef.current || !canvasRef.current;
     const dims = { width: 1000, height: 1400, bitrate: 10_000_000 };
 
     await runSarVideoExport({
@@ -725,7 +750,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
         }
       },
       onFinally: () => {
-        exportingRef.current = false;
+        exportController.current = null;
         busyRef.current = videoRef.current !== null;
         if (mountedRef.current) setBusy(null);
       },
@@ -749,6 +774,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   const store = async (item: SarItem) => {
     try {
       await saveItem(item);
+      setRecentIds([item.id]);
       setMsg({ text: ws.saved(item.name), ok: true, at: 'lib' });
       return true;
     } catch {
@@ -758,7 +784,16 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   };
 
   const savePanel = async () => {
-    if (!panel) return;
+    if (!panel || saving || readingArt) return;
+    setSaving(true);
+    try {
+      await saveDraft(panel);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveDraft = async (panel: Panel) => {
     if (panel.kind === 'face') {
       const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
       const item: SarItem = {
@@ -790,18 +825,22 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
         setPanel(null);
         setLibTab('library');
       }
-    } else if (await store(cardItem(panel.name, panel.author))) {
-      setPanel(null);
-      setLibTab('library');
+    } else {
+      const item = cardItem(panel.name, panel.author);
+      if (await store(item)) {
+        applyItem(item);
+        setPanel(null);
+        setLibTab('library');
+      }
     }
   };
 
-  const openFaceEditor = (edit: boolean) => {
-    const own = edit ? items.find((i) => i.id === face.id && i.kind === 'face') : undefined;
+  const openFaceEditor = (mode: 'new' | 'edit' | 'copy') => {
+    const own = mode === 'edit' ? items.find((i) => i.id === face.id && i.kind === 'face') : undefined;
     setMsg(null);
     setLibOpen(true);
     setPanel({ kind: 'face', prev: face, editId: own?.id, name: own?.name ?? ws.newFace });
-    setFace({ id: 'draft', data: edit ? face.data : { ...DEFAULT_FACE, title: '', rarity: 'SR' } });
+    setFace({ id: 'draft', data: mode === 'new' ? { ...DEFAULT_FACE, title: '', rarity: 'SR' } : face.data });
   };
   const openEffectEditor = (edit: boolean) => {
     const own = edit ? items.find((i) => i.id === effect.id && i.kind === 'effect') : undefined;
@@ -815,12 +854,18 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
 
   const pickImage = async (slot: 'background' | 'frame' | 'character', file: File | undefined) => {
     if (!file) return;
+    const version = ++artVersion.current;
+    setReadingArt(true);
+    setMsg(null);
     try {
       const size = slot === 'character' ? [1600, 2000] : slot === 'frame' ? [1236, 1761] : [1200, 1700];
       const url = await imageFileToDataUrl(file, size[0], size[1]);
+      if (version !== artVersion.current) return;
       editFace(slot === 'character' ? { character: url, fit: { scale: 1, x: 0, y: 0 } } : { [slot]: url });
-    } catch (e) {
-      setMsg({ text: ws.imageFailed(e instanceof Error ? e.message : String(e)), at: 'lib' });
+    } catch {
+      if (version === artVersion.current) setMsg({ text: ws.imageFailed('PNG / JPEG / WebP'), at: 'lib' });
+    } finally {
+      if (version === artVersion.current) setReadingArt(false);
     }
   };
 
@@ -830,12 +875,16 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     const lines = res.failed.map((f) => ws.importFailed(f.file, f.reason === 'big' ? ws.tooBig : f.reason === 'newer' ? ws.newer : f.reason === 'storage' ? ws.storageFailed : ws.badFile));
     if (res.items.length) lines.unshift(ws.imported(res.items.length));
     setMsg({ text: lines.join('\n'), ok: res.failed.length === 0, at: 'lib' });
-    if (res.items.length === 1) applyItem(res.items[0]);
+    if (res.items.length) {
+      setRecentIds(res.items.map((item) => item.id));
+      setLibTab('library');
+      if (res.items.length === 1) applyItem(res.items[0]);
+    }
   };
 
   const set = (patch: Partial<Cfg>) => setCfg((v) => ({ ...v, ...patch }));
   const secs = seconds(cfg.speed);
-  const disabled = busy !== null || !ready;
+  const disabled = busy !== null || !ready || saving || readingArt;
 
   const builtins = useMemo<SarItem[]>(
     () => [
@@ -866,13 +915,26 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   const inUse = (id: string, kind: 'face' | 'effect'): InUseSlot => {
     if (id === 'draft') return { name: panel && panel.kind !== 'save' ? panel.name : '…', source: 'mine', own: true };
     const it = lookup(id.startsWith('card:') ? id.slice(5) : id);
-    if (!it) return { name: '—', source: 'mine', own: false };
+    if (!it) return { name: ws.unsaved, source: 'mine', own: false };
     const source = it.source ? 'repo' : builtins.includes(it) ? 'builtin' : 'mine';
     return { name: it.name, cover: it.cover, source, repo: it.source?.repoSpec, own: source === 'mine' && it.kind === kind };
   };
   const removeItem = (it: SarItem) => {
     deleteItem(it.id)
-      .then(() => setMsg(null))
+      .then(() => {
+        // Keep the current preview available for re-saving, without a dangling reference.
+        const detached = (id: string) => id === it.id || id === `card:${it.id}`;
+        setFace((value) => detached(value.id) ? { ...value, id: 'unsaved' } : value);
+        setEffect((value) => detached(value.id) ? { ...value, id: 'unsaved' } : value);
+        setFavorites((prev) => {
+          if (!prev.has(it.id)) return prev;
+          const next = new Set(prev);
+          next.delete(it.id);
+          saveFavorites(next);
+          return next;
+        });
+        setMsg({ text: ws.deleted, ok: true, at: 'lib' });
+      })
       .catch(() => setMsg({ text: ws.storageFailed, at: 'lib' }));
   };
 
@@ -922,10 +984,10 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
             <span className="sar-row" style={{ gap: 6 }}>
               <label className="sar-mini">
                 {ws.choose}
-                <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void pickImage(slot, e.target.files?.[0]); e.target.value = ''; }} />
+                <input type="file" aria-label={`${ws.choose} · ${label}`} disabled={readingArt} accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void pickImage(slot, e.target.files?.[0]); e.target.value = ''; }} />
               </label>
               {url && (
-                <button type="button" className="sar-mini" onClick={() => editFace({ [slot]: undefined })}>
+                <button type="button" className="sar-mini" disabled={readingArt} aria-label={`${ws.remove} · ${label}`} onClick={() => editFace({ [slot]: undefined })}>
                   {ws.remove}
                 </button>
               )}
@@ -950,7 +1012,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     <>
       <div className="sar-row">
         <h2>{panel.kind === 'face' ? ws.faces : panel.kind === 'effect' ? ws.effects : ws.saveCard}</h2>
-        <button type="button" onClick={cancelPanel} className="sar-reset">
+        <button type="button" disabled={saving} onClick={cancelPanel} className="sar-reset">
           <X />
           {ws.cancel}
         </button>
@@ -1043,7 +1105,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       <div className="sar-foot">
         <button type="button" className="sar-primary" onClick={() => void savePanel()} disabled={disabled}>
           <Save />
-          {ws.save}
+          {saving || readingArt ? copy.loading : ws.save}
         </button>
         {msg?.at === 'lib' && <p className={`sar-msg${msg.ok ? ' sar-ok' : ''}`} role="status">{msg.text}</p>}
       </div>
@@ -1057,7 +1119,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
         <h1>{copy.title}</h1>
         <div className="sar-row" style={{ gap: 10 }}>
           <CardGuide sar />
-          <button type="button" className="sar-chip" disabled={busy !== null} aria-pressed={libOpen && !clean} onClick={() => {
+          <button type="button" className="sar-chip" disabled={busy !== null || saving} aria-pressed={libOpen && !clean} onClick={() => {
             if (clean) { setClean(false); setLibOpen(true); }
             else if (libOpen && panel) cancelPanel();
             else setLibOpen(!libOpen);
@@ -1085,12 +1147,14 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
               setMsg(null);
             }}
             onClose={() => {
+              if (saving) return;
               cancelPanel();
               setLibOpen(false);
             }}
             disabled={disabled}
             builtins={builtins}
             mine={libraryMine}
+            recentIds={recentIds}
             remote={libraryRemote}
             activeFace={face.id}
             activeEffect={effect.id}
@@ -1109,13 +1173,17 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
             syncedAt={syncedAt}
             face={inUse(face.id, 'face')}
             effect={inUse(effect.id, 'effect')}
-            onEditFace={openFaceEditor}
+            onEditFace={(edit) => openFaceEditor(edit ? 'edit' : 'copy')}
+            onNewFace={() => openFaceEditor('new')}
             onEditEffect={openEffectEditor}
             onSaveCard={() => {
               setMsg(null);
               setPanel({ kind: 'save', name: fd.title || ws.newCard, author: '' });
             }}
-            onExportCurrent={() => downloadItem(cardItem(fd.title || ws.newCard, ''))}
+            onExportCurrent={() => {
+              const current = face.id === effect.id && face.id.startsWith('card:') ? lookup(face.id.slice(5)) : undefined;
+              downloadItem(cardItem(current?.name || fd.title || ws.newCard, current?.author ?? ''));
+            }}
             onImport={() => importRef.current?.click()}
             editor={editorPanel}
             message={!panel && msg?.at === 'lib' ? <p className={`sar-msg${msg.ok ? ' sar-ok' : ''}`} role="status">{msg.text}</p> : null}
@@ -1207,10 +1275,19 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
               <span>{format}</span>
               <span>{copy.loop(secs.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''))}</span>
             </div>
-            <button type="button" className="sar-primary" aria-live="polite" onClick={() => void exportVideo()} disabled={disabled}>
-              <Video />
-              {busy ?? (ready ? copy.exportVideo : copy.loading)}
-            </button>
+            {busy ? (
+              <div className="sar-row sar-progress">
+                <span role="status">{busy}</span>
+                <button type="button" className="sar-chip" onClick={() => exportController.current?.abort()}>
+                  <X />{ws.cancel}
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="sar-primary" onClick={() => void exportVideo()} disabled={disabled}>
+                <Video />
+                {ready ? copy.exportVideo : copy.loading}
+              </button>
+            )}
             {msg && (msg.at !== 'lib' || !libOpen) && <p className={`sar-msg${msg.ok ? ' sar-ok' : ''}`} role="status">{msg.text}</p>}
           </div>
         </aside>

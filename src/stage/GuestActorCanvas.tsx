@@ -8,7 +8,7 @@ interface GuestActorCanvasProps {
   registry: GuestRuntimeRegistry;
   /** Hidden while the desktop pet or the picture-in-picture mini stage owns the model. */
   hidden: boolean;
-  onError: (message: string) => void;
+  onError: (key: string, id: GuestActor['characterId']) => void;
 }
 
 /**
@@ -32,8 +32,8 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
       let runtime: GuestActorRuntime;
       try {
         runtime = new GuestActorRuntime(canvas, () => setRestoreTick((n) => n + 1));
-      } catch (err) {
-        onErrorRef.current(err instanceof Error ? err.message : String(err));
+      } catch {
+        onErrorRef.current(key, characterId);
         return;
       }
       runtimeRef.current = runtime;
@@ -43,7 +43,7 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
         runtimeRef.current = null;
         runtime.dispose();
       };
-    }, [key, registry]);
+    }, [key, registry, characterId]);
 
     useEffect(() => {
       const runtime = runtimeRef.current;
@@ -59,14 +59,14 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
         () => {
           if (!cancelled) setShown(true);
         },
-        (err: unknown) => {
-          if (!cancelled) onErrorRef.current(err instanceof Error ? err.message : String(err));
+        () => {
+          if (!cancelled) onErrorRef.current(key, characterId);
         }
       );
       return () => {
         cancelled = true;
       };
-    }, [characterId, restoreTick]);
+    }, [key, characterId, restoreTick]);
 
     return (
       <canvas

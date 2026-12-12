@@ -1,7 +1,45 @@
-import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CircleHelp, X } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
 
 export const TOUR_DONE_KEY = 'live2d-studio-tour-done';
+
+// An invitation never blocks the first interaction or opens over a task in progress.
+export function TourInvite({ onStart }: { onStart: () => void }) {
+  const { t } = useI18n();
+  const root = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(() => {
+    try { return localStorage.getItem(TOUR_DONE_KEY) !== '1'; } catch { return true; }
+  });
+  const dismiss = () => {
+    setVisible(false);
+    try { localStorage.setItem(TOUR_DONE_KEY, '1'); } catch { /* private browsing */ }
+  };
+  useEffect(() => {
+    if (!visible) return;
+    const outside = (event: Event) => {
+      if (!root.current?.contains(event.target as Node)) dismiss();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', outside, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', outside, true);
+    };
+  }, [visible]);
+  if (!visible) return null;
+  return (
+    <div ref={root} className="tour-invite hig-material-elevated">
+      <button type="button" onClick={() => { dismiss(); onStart(); }}
+        aria-haspopup="dialog" aria-label={t.tourReplay} className="md3-interactive">
+        <CircleHelp size={18} /><span>{t.tourReplay}</span>
+      </button>
+      <button type="button" onClick={dismiss} aria-label={t.guideDismiss} className="md3-interactive">
+        <X size={15} />
+      </button>
+    </div>
+  );
+}
 
 interface StudioTourProps {
   open: boolean;
@@ -38,25 +76,31 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
             : id === 'dock'
               ? t.tourDockBody
               : id === 'stage'
-                ? t.tourStageBody
+                ? isMobile ? t.tourTouchBody : t.tourStageBody
                 : id === 'inspector'
                   ? t.tourInspectorBody
                   : id === 'hud'
-                    ? t.tourHudBody
+                    ? isMobile ? t.tourMobileHudBody : t.tourHudBody
                     : id === 'tabs'
                       ? t.tourTabsBody
                       : t.tourWorkshopBody,
       })),
     [isMobile, t],
   );
+  const dialog = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState(0);
   const [hole, setHole] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
-  useEffect(() => {
-    if (open) setIndex(0);
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    if (!open || !el) return;
+    setIndex(0);
+    el.showModal();
+    return () => el.close();
   }, [open]);
 
-  const step = steps[Math.min(index, steps.length - 1)];
+  const current = Math.min(index, steps.length - 1);
+  const step = steps[current];
 
   useLayoutEffect(() => {
     if (!open || !step) return;
@@ -94,7 +138,7 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
 
   if (!open || !step) return null;
 
-  const last = index >= steps.length - 1;
+  const last = current >= steps.length - 1;
   const cardTop =
     step.id === 'stage' && hole
       ? Math.max(12, hole.y + hole.h / 2 - 72)
@@ -109,7 +153,8 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
   );
 
   return (
-    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-labelledby="studio-tour-title">
+    <dialog ref={dialog} className="studio-tour" aria-labelledby="studio-tour-title" aria-describedby="studio-tour-body"
+      onCancel={() => onClose(true)} onKeyDown={(e) => e.stopPropagation()}>
       <div
         className="absolute inset-0"
         style={{
@@ -135,6 +180,7 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
       <div
         className="absolute w-[min(320px,calc(100vw-24px))] rounded-[18px] hig-material-elevated p-3.5 flex flex-col gap-3 palette-enter"
         style={{
+          background: 'var(--md-sys-color-surface-container-lowest)',
           left: cardLeft,
           top: Math.max(12, Math.min(cardTop, window.innerHeight - 222)),
           maxHeight: 'calc(100dvh - 24px)',
@@ -142,14 +188,14 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div>
+        <div aria-live="polite" aria-atomic="true">
           <p className="text-[10.5px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
-            {index + 1} / {steps.length}
+            {current + 1} / {steps.length}
           </p>
           <h2 id="studio-tour-title" className="text-[14px] font-semibold mt-0.5">
             {step.title}
           </h2>
-          <p className="mt-1 text-[12px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+          <p id="studio-tour-body" className="mt-1 text-[13px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
             {step.body}
           </p>
         </div>
@@ -166,7 +212,7 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
             {t.tourSkip}
           </button>
           {index > 0 && (
-            <button type="button" onClick={() => setIndex((i) => Math.max(0, i - 1))}
+            <button type="button" onClick={() => setIndex(current - 1)}
               className="md3-interactive ml-auto min-h-11 px-2 rounded-full text-xs font-medium cursor-pointer">
               {t.tourPrevious}
             </button>
@@ -187,6 +233,6 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

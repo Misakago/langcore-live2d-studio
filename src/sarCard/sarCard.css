@@ -1116,3 +1116,39 @@
     font-size: 11px;
   }
 }
+
+.sar-progress {
+  min-height: 48px;
+  padding-left: 12px;
+  color: var(--md-sys-color-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sar-progress .sar-chip { flex-shrink: 0; min-height: 44px; }
+
+.sar-publish > .sar-row,
+.sar-publish > .sar-row > .sar-row {
+  flex-wrap: wrap;
+}
+.sar-publish .sar-form label {
+  min-width: 0;
+}
+.sar-publish textarea.sar-code {
+  font-size: 16px;
+  resize: vertical;
+}
+.sar-slot .sar-mini:focus-within {
+  outline: 2px solid var(--sar-a);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1023px) {
+  .sar-root input[type='text'], .sar-root select { font-size: 16px; }
+  .sar-root[data-soft-keyboard] :is(.sar-aside, .sar-lib):focus-within {
+    position: fixed;
+    inset: auto 8px calc(var(--keyboard-inset) + 6px);
+    height: min(62dvh, var(--keyboard-height-available) - 12px);
+    max-height: none;
+    z-index: 3;
+  }
+}

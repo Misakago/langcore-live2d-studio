@@ -2,13 +2,17 @@
 // (built-in, mine and GitHub cards with favourites, plus the repos you follow and a sync button), an In use
 // tab (what is on the card now) and an Upload tab (make card art / effects, import, publish on GitHub).
 // Storage: own items in IndexedDB, followed repos and favourites in localStorage. No server.
-import React, { useMemo, useState } from 'react';
+import { useI18n } from '../i18n/translations';
+import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FolderOpen, Github, Heart, Layers, Library, Pencil, RefreshCw, Save, Sparkles, Star, Trash2, Upload, WandSparkles, X } from 'lucide-react';
 import type { PackLocale } from '../characters/types';
-import { PACKAGE_TEMPLATE_REPO_URL } from '../packages/packageProtocol';
+import { writeZip } from '../export/zipWriter';
+import { PACKAGE_LIMITS, PACKAGE_TEMPLATE_REPO_URL } from '../packages/packageProtocol';
 import { SAR_WORKSHOP_COPY } from './sarWorkshopI18n';
-import { itemFileName, itemSlug, type SarItem, type SarItemKind } from './sarPresets';
-import { downloadItem } from './sarWorkshopStore';
+import { itemToFile, type SarItem, type SarItemKind } from './sarPresets';
+import { publicationFiles, publishedCardUrl } from './sarPublication';
+import { downloadBlob, downloadItem } from './sarWorkshopStore';
 
 export type LibraryTab = 'library' | 'inuse' | 'upload';
 type Filter = SarItemKind | 'all' | 'fav';
@@ -38,6 +42,8 @@ interface Props {
   /** Built-in card art and effects, as items (ids 'default' and 'builtin:N'). */
   builtins: readonly SarItem[];
   mine: readonly SarItem[];
+  recentIds: readonly string[];
+  onNewFace: () => void;
   /** Cards from followed repos and from packages loaded with ?pkg=. */
   remote: readonly SarItem[];
   activeFace: string;
@@ -66,7 +72,6 @@ interface Props {
   message: React.ReactNode;
 }
 
-const PUBLISH_DIR = 'sar-cards';
 const KIND_ICON = { card: WandSparkles, face: Layers, effect: Sparkles } as const;
 
 export function SarLibraryPanel(props: Props) {
@@ -75,8 +80,21 @@ export function SarLibraryPanel(props: Props) {
   const [filter, setFilter] = useState<Filter>('all');
   const [confirming, setConfirming] = useState<SarItem | null>(null);
   const [repoInput, setRepoInput] = useState('');
+  const [publishRepo, setPublishRepo] = useState('');
+  const [publishPath, setPublishPath] = useState('');
+  const [batch, setBatch] = useState(0);
+  const [zipError, setZipError] = useState(false);
   const [repoError, setRepoError] = useState('');
+  const { t } = useI18n();
+  const [manual, setManual] = useState<'snippet' | 'link' | null>(null);
   const [copied, setCopied] = useState<'snippet' | 'link' | null>(null);
+
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!props.recentIds.length) return;
+    setFilter('all');
+    if (body.current) body.current.scrollTop = 0;
+  }, [props.recentIds]);
 
   const sourceOf = (it: SarItem): Source => (it.source ? 'repo' : props.builtins.includes(it) ? 'builtin' : 'mine');
   const all = useMemo(() => {
@@ -84,10 +102,12 @@ export function SarLibraryPanel(props: Props) {
     return [...props.builtins, ...props.mine, ...props.remote].filter((it) => !seen.has(it.id) && seen.add(it.id));
   }, [props.builtins, props.mine, props.remote]);
   const matches = (it: SarItem, f: Filter) => (f === 'all' ? true : f === 'fav' ? favorites.has(it.id) : it.kind === f);
-  // Favourites first, then built-in → mine → GitHub, keeping each group's order.
-  const shown = all.filter((it) => matches(it, filter)).sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)));
+  // Reveal freshly saved and imported items first, then favourites, then the existing order.
+  const recent = new Set(props.recentIds);
+  const rank = (it: SarItem) => recent.has(it.id) ? 2 : Number(favorites.has(it.id));
+  const shown = all.filter((it) => matches(it, filter)).sort((a, b) => rank(b) - rank(a));
   const isActive = (it: SarItem) =>
-    it.kind === 'card' ? activeFace === `card:${it.id}` : it.kind === 'face' ? activeFace === it.id : activeEffect === it.id;
+    it.kind === 'card' ? activeFace === `card:${it.id}` && activeEffect === activeFace : it.kind === 'face' ? activeFace === it.id : activeEffect === it.id;
 
   const sourceLabel = (s: Source, repo?: string) => (s === 'builtin' ? ws.builtin : s === 'mine' ? ws.mine : (repo ?? 'GitHub'));
 
@@ -99,20 +119,40 @@ export function SarLibraryPanel(props: Props) {
   };
 
   // Publishing: the user's own items as files under sar-cards/.
-  const files = props.mine.map((it) => ({ it, path: `${PUBLISH_DIR}/${itemFileName(it)}` }));
-  const snippet = `"sarCards": [\n${files.map((f) => `  "${f.path}"`).join(',\n')}\n]`;
-  const firstCard = files.find((f) => f.it.kind === 'card') ?? files[0];
-  const link = `${location.origin}${location.pathname}?pkg=owner/repo${firstCard ? `&sar=${itemSlug(firstCard.path)}` : ''}`;
+  const files = useMemo(() => publicationFiles(props.mine), [props.mine]);
+  const limit = PACKAGE_LIMITS.maxSarCardsPerRepo;
+  const batches = Math.ceil(files.length / limit);
+  const start = Math.max(0, Math.min(batch, batches - 1)) * limit;
+  const manifest = files.slice(start, start + limit);
+  const snippet = '"sarCards": ' + JSON.stringify(manifest.map((f) => f.path), null, 2);
+  const target = manifest.find((f) => f.path === publishPath) ?? manifest.find((f) => f.it.kind === 'card') ?? manifest[0];
+  const link = useMemo(
+    () => publishedCardUrl(location.href, publishRepo, target?.path ?? ''),
+    [publishRepo, target?.path]
+  );
   const copy = async (what: 'snippet' | 'link', text: string) => {
+    const ok = await copyTextToClipboard(text);
+    setCopied(ok ? what : null);
+    setManual(ok ? null : what);
+    if (ok) setTimeout(() => setCopied(null), 1600);
+  };
+  const codeBlock = (what: 'snippet' | 'link', text: string) => manual === what ? (
+    <label className="block text-sm">
+      {t.manualCopyText}
+      <textarea readOnly className="sar-code w-full" rows={3} value={text}
+        onClick={selectCopyField} onFocus={selectCopyField} />
+    </label>
+  ) : <pre className={what === 'link' ? 'sar-code sar-wrap' : 'sar-code'}>{text}</pre>;
+  const exportAll = () => {
     try {
-      await navigator.clipboard.writeText(text);
-      setCopied(what);
-      setTimeout(() => setCopied(null), 1600);
+      const encoder = new TextEncoder();
+      const entries = files.map(({ it, path }) => ({ path, data: encoder.encode(itemToFile(it)) }));
+      downloadBlob(writeZip(entries), 'sar-cards.zip');
+      setZipError(false);
     } catch {
-      /* clipboard blocked: the text stays selectable */
+      setZipError(true);
     }
   };
-  const exportAll = () => files.forEach((f, i) => setTimeout(() => downloadItem(f.it, f.path.slice(PUBLISH_DIR.length + 1)), i * 350));
 
   const tabs: Array<[LibraryTab, string]> = [
     ['library', ws.tabLibrary],
@@ -159,7 +199,7 @@ export function SarLibraryPanel(props: Props) {
             ))}
           </div>
 
-          <div className="sar-lib-body" key={tab}>
+          <div className="sar-lib-body" ref={body} key={tab}>
             {props.message}
             {tab === 'library' && (
               <>
@@ -257,7 +297,7 @@ export function SarLibraryPanel(props: Props) {
                       type="text"
                       className="sar-input"
                       value={repoInput}
-                      onChange={(e) => setRepoInput(e.target.value)}
+                      onChange={(e) => { setRepoInput(e.target.value); setRepoError(''); }} autoCapitalize="none" spellCheck={false}
                       placeholder={ws.repoInput}
                       aria-label={ws.repoInput}
                     />
@@ -290,7 +330,7 @@ export function SarLibraryPanel(props: Props) {
                       <RefreshCw className={props.syncing ? 'sar-spin' : undefined} />
                       {props.syncing ? ws.syncing : ws.sync}
                     </button>
-                    {props.syncedAt !== null && !props.syncing && (
+                    {props.syncedAt !== null && props.repos.length > 0 && props.repos.every((r) => r.status === 'ready') && (
                       <span className="sar-dim">{ws.syncedAt(new Date(props.syncedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }))}</span>
                     )}
                   </div>
@@ -320,7 +360,7 @@ export function SarLibraryPanel(props: Props) {
               <>
                 <p className="sar-dim">{ws.uploadHint}</p>
                 <div className="sar-make">
-                  <button type="button" onClick={() => props.onEditFace(false)} disabled={disabled}>
+                  <button type="button" onClick={props.onNewFace} disabled={disabled}>
                     <Layers />
                     {ws.uploadFace}
                   </button>
@@ -359,10 +399,22 @@ export function SarLibraryPanel(props: Props) {
                     <p className="sar-dim">{ws.nothingToPublish}</p>
                   ) : (
                     <>
+                      {batches > 1 && (
+                        <label className="sar-form">
+                          {ws.publishBatch}
+                          <select value={start / limit} onChange={(e) => {
+                            setBatch(Number(e.target.value)); setManual(null); setCopied(null);
+                          }}>
+                            {Array.from({ length: batches }, (_, i) => (
+                              <option key={i} value={i}>{i * limit + 1} – {Math.min(files.length, (i + 1) * limit)}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
                       <div className="sar-row">
                         <span>{ws.snippet}</span>
                         <span className="sar-row" style={{ gap: 6 }}>
-                          <button type="button" className="sar-mini" onClick={exportAll}>
+                          <button type="button" className="sar-mini" onClick={exportAll} title="ZIP">
                             <Download />
                             {ws.exportAll} · {files.length}
                           </button>
@@ -372,15 +424,34 @@ export function SarLibraryPanel(props: Props) {
                           </button>
                         </span>
                       </div>
-                      <pre className="sar-code">{snippet}</pre>
+                      {zipError && <p className="sar-msg" role="alert">{ws.zipError}</p>}
+                      {codeBlock('snippet', snippet)}
+                      <div className="sar-form">
+                        <label>
+                          {ws.repos}
+                          <input type="text" value={publishRepo} placeholder={ws.repoInput} autoCapitalize="none" spellCheck={false}
+                            onChange={(e) => { setPublishRepo(e.target.value); setManual(null); setCopied(null); }} />
+                        </label>
+                        {publishRepo.trim() && !link && <p className="sar-msg" role="status">{ws.repoInvalid}</p>}
+                        <label>
+                          {ws.publishItem}
+                          <select value={target?.path ?? ''} onChange={(e) => {
+                            setPublishPath(e.target.value); setManual(null); setCopied(null);
+                          }}>
+                            {manifest.map(({ path, it }) => (
+                              <option key={path} value={path}>{ws.kinds[it.kind]} · {it.name}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
                       <div className="sar-row">
                         <span>{ws.shareLink}</span>
-                        <button type="button" className="sar-mini" onClick={() => void copy('link', link)}>
+                        <button type="button" className="sar-mini" disabled={!link} onClick={() => link && void copy('link', link)}>
                           {copied === 'link' ? <Check /> : <Copy />}
                           {copied === 'link' ? ws.copied : ws.copy}
                         </button>
                       </div>
-                      <pre className="sar-code sar-wrap">{link}</pre>
+                      {link && codeBlock('link', link)}
                     </>
                   )}
                 </section>

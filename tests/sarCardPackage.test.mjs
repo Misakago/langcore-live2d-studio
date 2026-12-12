@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchGitHubPackage } from '../src/packages/githubPackageRepo.ts';
+import { publicationFiles, publishedCardUrl } from '../src/sarCard/sarPublication.ts';
 import { itemFromFile, itemSlug } from '../src/sarCard/sarPresets.ts';
 
 const RAW = 'https://raw.githubusercontent.com/Fan/sar-cards/main';
@@ -80,4 +81,23 @@ test('card files accept data URLs and GitHub CDN URLs only, and slugs drop folde
   assert.throws(() => itemFromFile(card({ character: 'char.png' })));
   assert.equal(itemSlug('sar-cards/gold.sarcard.json'), 'gold');
   assert.equal(itemSlug('x.json'), 'x');
+});
+
+test('publishing resolves colliding filenames consistently in the ZIP, manifest and share URL', () => {
+  const files = publicationFiles(['one-1234abcd', 'two-1234ABCD', 'three-1234abcd'].map((id) => ({
+    id, kind: 'card', name: 'Same name',
+  })));
+  assert.deepEqual(files.map((entry) => entry.path), [
+    'sar-cards/card-1234abcd.sarcard.json',
+    'sar-cards/2-card-1234abcd.sarcard.json',
+    'sar-cards/3-card-1234abcd.sarcard.json',
+  ]);
+  const base = 'https://example.org/app/?pkg=old/repo&sar=old&obs=1#old';
+  const repo = 'https://github.com/Team/Cards/tree/release';
+  const link = new URL(publishedCardUrl(base, repo, files[1].path));
+  assert.equal(link.pathname, '/app/');
+  assert.deepEqual(Object.fromEntries(link.searchParams), { pkg: 'Team/Cards@release', sar: '2-card-1234abcd' });
+  assert.equal(link.hash, '');
+  assert.equal(publishedCardUrl(base, 'invalid', files[0].path), null);
+  assert.equal(publishedCardUrl(base, repo, ''), null);
 });

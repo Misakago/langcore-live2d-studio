@@ -116,7 +116,8 @@ export class WebcamFaceTracker {
 
   public async start(
     videoEl: HTMLVideoElement,
-    unsupportedMessage = 'Camera access is unavailable.'
+    unsupportedMessage = 'Camera access is unavailable.',
+    onEnded?: () => void
   ): Promise<void> {
     this.stop();
     const session = this.sessionSeq;
@@ -142,6 +143,13 @@ export class WebcamFaceTracker {
       }
 
       this.stream = stream;
+      for (const track of stream.getVideoTracks()) {
+        track.addEventListener('ended', () => {
+          if (this.sessionSeq !== session) return;
+          this.stop();
+          onEnded?.();
+        }, { once: true });
+      }
       await this.attachVideo(this.video);
       if (session !== this.sessionSeq) return;
 
@@ -493,7 +501,7 @@ export class AudioLipSyncAnalyzer {
   private smoothVol = 0;
   private sessionSeq = 0;
 
-  public async start(): Promise<void> {
+  public async start(onEnded?: () => void): Promise<void> {
     this.stop();
     const seq = ++this.sessionSeq;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -502,12 +510,24 @@ export class AudioLipSyncAnalyzer {
       return;
     }
     this.stream = stream;
-    this.ctx = new AudioContext();
-    const src = this.ctx.createMediaStreamSource(this.stream);
-    this.analyser = this.ctx.createAnalyser();
-    this.analyser.fftSize = 256;
-    src.connect(this.analyser);
-    this.data = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+    try {
+      for (const track of stream.getAudioTracks()) {
+        track.addEventListener('ended', () => {
+          if (seq !== this.sessionSeq) return;
+          this.stop();
+          onEnded?.();
+        }, { once: true });
+      }
+      this.ctx = new AudioContext();
+      const src = this.ctx.createMediaStreamSource(this.stream);
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 256;
+      src.connect(this.analyser);
+      this.data = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+    } catch (err) {
+      this.stop();
+      throw err;
+    }
   }
 
   public isRunning(): boolean {

@@ -109,19 +109,20 @@ export interface TranslationDict {
   toastHoloImported: string;
   toastHoloImportFailed: string;
   toastHoloExported: string;
+  holoPrepare: string;
+  holoExportFailed: string;
+  holoRenderFailed: string;
+  holoOfflineHint: string;
   music: string;
   musicDefault: string;
   musicCustom: string;
   musicUpload: string;
   musicOff: string;
-  musicPromptTitle: string;
-  musicPromptBody: string;
-  musicPromptOn: string;
-  musicPromptOff: string;
+  invalidBackground: string;
+  invalidMusic: string;
+  playbackFailed: string;
+  shareLocalNote: string;
   qqSupportTitle: string;
-  qqSupportBody: string;
-  qqSupportJoin: string;
-  qqSupportLater: string;
   recenter: string;
   zoomIn: string;
   zoomOut: string;
@@ -132,12 +133,18 @@ export interface TranslationDict {
   displaySettings: string;
   communityLinks: string;
   copyManually: string;
+  manualCopyText: string;
+  manualPrompt: string;
+  openCapsuleForm: string;
+  openWorkshopPost: string;
   snapshotFailed: string;
 
   hideChrome: string;
   showChrome: string;
   // Expressions & vowels
   expressions: string;
+  dockExpressions: string;
+  dockTracking: string;
   expressionsTitle: string;
   vowels: string;
   vowelsAiueo: string;
@@ -227,9 +234,20 @@ export interface TranslationDict {
   // Loading / errors / toasts
   loadingModel: string;
   loadFailed: string;
+  retry: string;
+  errorDetails: string;
+  backToCharacter: string;
+  repoInvalid: string;
+  repoFailed: string;
   cameraUnsupported: string;
   toastTrackingOn: string;
   toastCameraFailed: string;
+  cameraPermission: string;
+  cameraMissing: string;
+  cameraInterrupted: string;
+  cancelTracking: string;
+  cancelMic: string;
+  micRetry: string;
   toastTrackingOff: string;
   toastCalibrated: string;
   toastAudioOn: string;
@@ -253,9 +271,7 @@ export interface TranslationDict {
   // First-visit brand guide
   guideTitle: string;
   guideDesc: string;
-  guideCta: string;
   guideDismiss: string;
-  guideDontShow: string;
   tourSkip: string;
   tourPrevious: string;
   tourNext: string;
@@ -267,6 +283,8 @@ export interface TranslationDict {
   tourDockBody: string;
   tourStageTitle: string;
   tourStageBody: string;
+  tourTouchBody: string;
+  tourMobileHudBody: string;
   tourInspectorTitle: string;
   tourInspectorBody: string;
   tourHudTitle: string;
@@ -286,6 +304,11 @@ export interface TranslationDict {
   discordTooltip: string;
   githubTooltip: string;
   previewLayer: string;
+  layerVisible: string;
+  layerOpacity: string;
+  prevLayer: string;
+  nextLayer: string;
+  lookAdapted: string;
   previewBackdrop: string;
   downloadPng: string;
   fitView: string;
@@ -436,19 +459,20 @@ const ZH_CN: TranslationDict = {
   toastHoloImported: '已载入立体卡素材',
   toastHoloImportFailed: '导入失败：请选择 holo-card 四层图或 2.5D 多层 PNG',
   toastHoloExported: '已导出离线 HTML 全息立体卡',
+  holoPrepare: "正在导出…",
+  holoExportFailed: "导出失败，请等卡面加载后重试。",
+  holoRenderFailed: "无法显示卡面，请启用 WebGL 2 后重试。",
+  holoOfflineHint: "拖动旋转 · 轻点翻面 · 方向键微调",
   music: '音乐',
   musicDefault: '默认音乐',
   musicCustom: '自定义音乐',
   musicUpload: '上传音乐',
   musicOff: '关闭',
-  musicPromptTitle: '开启背景音乐？',
-  musicPromptBody: '默认音乐会循环播放，可以随时在工具栏关掉。',
-  musicPromptOn: '开启',
-  musicPromptOff: '暂不',
+  invalidBackground: "无法读取背景，请选择有效的 PNG、JPEG 或 WebP 图片。",
+  invalidMusic: "无法读取音频，请选择可播放的 MP3 或 WAV 文件。",
+  playbackFailed: "未能播放音乐，请在「音乐」中重新选择。",
+  shareLocalNote: "链接不包含本地图片、配饰或音乐。可用快照保存画面。",
   qqSupportTitle: '官方问题解决群',
-  qqSupportBody: 'QQ 群是唯一官方支持渠道。遇到问题请直接加群，不要在别处空等。',
-  qqSupportJoin: '加入 QQ 群',
-  qqSupportLater: '先看看',
   recenter: '居中',
   zoomIn: '放大画布',
   zoomOut: '缩小画布',
@@ -459,10 +483,16 @@ const ZH_CN: TranslationDict = {
   displaySettings: '显示与语言',
   communityLinks: '社区与演示',
   copyManually: '无法自动复制，请手动复制下方链接。',
+  manualCopyText: "自动复制失败，请点按下方文字全选并复制。",
+  manualPrompt: "手动复制提示词",
+  openCapsuleForm: "打开角色申请表",
+  openWorkshopPost: "查看工坊投稿说明",
   snapshotFailed: '快照失败，请等舞台加载完成后重试。',
   hideChrome: '关闭全部控件',
   showChrome: '打开全部控件',
   expressions: '表情',
+  dockExpressions: "表情",
+  dockTracking: "面捕",
   expressionsTitle: '表情与口型',
   vowels: '口型',
   vowelsAiueo: '口型 (AIUEO)',
@@ -547,9 +577,20 @@ const ZH_CN: TranslationDict = {
   maskBadge: '蒙版',
   loadingModel: '正在加载模型...',
   loadFailed: '模型加载失败',
+  retry: '重试',
+  errorDetails: "技术详情",
+  backToCharacter: "返回 {name}",
+  repoInvalid: "请输入 owner/repo 或完整的 GitHub 仓库链接。",
+  repoFailed: "加载失败。请检查网络、仓库地址和扩展清单后重试。",
   cameraUnsupported: '当前浏览器环境不支持摄像头访问（需要 HTTPS 或 localhost）',
   toastTrackingOn: '面捕已开启',
   toastCameraFailed: '摄像头启动失败',
+  cameraPermission: "请在浏览器的站点设置中允许使用摄像头，再点开启面捕。",
+  cameraMissing: "未找到摄像头。请检查设备连接，或使用「跟随」模式。",
+  cameraInterrupted: "摄像头连接中断，请检查设备是否被占用后重试。",
+  cancelTracking: "取消启动面捕",
+  cancelMic: "取消音捕",
+  micRetry: "请检查麦克风连接和网站权限，再点音捕重试。",
   toastTrackingOff: '已关闭面捕',
   toastCalibrated: '已校准',
   toastAudioOn: '音频口型已开启',
@@ -572,9 +613,7 @@ const ZH_CN: TranslationDict = {
   toastGyroHttpsRequired: '陀螺仪重力感应需要在 HTTPS 安全上下文中使用',
   guideTitle: '探索 LangCore 语核',
   guideDesc: '了解语核酱背后的 AI 生态与产品',
-  guideCta: '语核',
   guideDismiss: '关闭引导',
-  guideDontShow: '下次不再弹出',
   tourSkip: '跳过',
   tourPrevious: '上一步',
   tourNext: '下一步',
@@ -586,12 +625,14 @@ const ZH_CN: TranslationDict = {
   tourDockBody: '选表情、口型，以及打开摄像头或 iPhone 面捕。',
   tourStageTitle: '舞台',
   tourStageBody: '拖动平移，滚轮缩放。角色会跟着光标或面捕动。',
+  tourTouchBody: '单指移动视线，双指缩放和平移。双击舞台回到初始构图。',
+  tourMobileHudBody: '点「演示」看角色自动表演。点「手动」后可单指拖动角色。点右侧按钮居中。',
   tourInspectorTitle: '检查器',
   tourInspectorBody: '精调参数、图层、物理和朗读。',
   tourHudTitle: '底部操作',
   tourHudBody: '切换跟随 / 演示 / 面捕 / 手动，以及撤销、缩放和居中。',
   tourWorkshopTitle: '创意工坊',
-  tourWorkshopBody: '用这个仓库做出的角色。点进去可以投稿，展位先到先得。',
+  tourWorkshopBody: '按平台浏览社区作品。要投稿，请打开讨论帖，附上作品链接和署名。',
   tourTabsTitle: '底部面板',
   tourTabsBody: '表情、面捕、说话、参数、图层和物理都从这里打开。',
   onlineCount: '{n} 人在线',
@@ -605,6 +646,11 @@ const ZH_CN: TranslationDict = {
   discordTooltip: '加入 Discord',
   githubTooltip: '查看 GitHub 开源仓库',
   previewLayer: '放大预览图层',
+  layerVisible: "显示图层",
+  layerOpacity: "不透明度",
+  prevLayer: "上一图层",
+  nextLayer: "下一图层",
+  lookAdapted: "已导入造型，保留了本角色的专属图层",
   previewBackdrop: '切换底色',
   downloadPng: '下载 PNG',
   fitView: '适配',
@@ -808,19 +854,20 @@ const ZH_TW: TranslationDict = {
   toastHoloImported: '已載入立體卡素材',
   toastHoloImportFailed: '匯入失敗：請選擇 holo-card 四層圖或 2.5D 多層 PNG',
   toastHoloExported: '已匯出離線 HTML 全息立體卡',
+  holoPrepare: "正在匯出…",
+  holoExportFailed: "匯出失敗，請等卡面載入後重試。",
+  holoRenderFailed: "無法顯示卡面，請啟用 WebGL 2 後重試。",
+  holoOfflineHint: "拖曳旋轉 · 輕點翻面 · 方向鍵微調",
   music: '音樂',
   musicDefault: '預設音樂',
   musicCustom: '自訂音樂',
   musicUpload: '上傳音樂',
   musicOff: '關閉',
-  musicPromptTitle: '開啟背景音樂？',
-  musicPromptBody: '預設音樂會循環播放，可以隨時在工具列關掉。',
-  musicPromptOn: '開啟',
-  musicPromptOff: '暫不',
+  invalidBackground: "無法讀取背景，請選擇有效的 PNG、JPEG 或 WebP 圖片。",
+  invalidMusic: "無法讀取音訊，請選擇可播放的 MP3 或 WAV 檔案。",
+  playbackFailed: "未能播放音樂，請在「音樂」中重新選擇。",
+  shareLocalNote: "連結不包含本機圖片、配飾或音樂。可用快照儲存畫面。",
   qqSupportTitle: '官方問題排除群',
-  qqSupportBody: 'QQ 群是唯一官方支援管道。遇到問題請直接加群，不要在別處空等。',
-  qqSupportJoin: '加入 QQ 群',
-  qqSupportLater: '先看看',
   recenter: '置中',
   zoomIn: '放大畫布',
   zoomOut: '縮小畫布',
@@ -831,10 +878,16 @@ const ZH_TW: TranslationDict = {
   displaySettings: '顯示與語言',
   communityLinks: '社群與示範',
   copyManually: '無法自動複製，請手動複製下方連結。',
+  manualCopyText: "自動複製失敗，請點選下方文字全選並複製。",
+  manualPrompt: "手動複製提示詞",
+  openCapsuleForm: "開啟角色申請表",
+  openWorkshopPost: "查看工坊投稿說明",
   snapshotFailed: '快照失敗，請等舞台載入後重試。',
   hideChrome: '關閉全部控件',
   showChrome: '打開全部控件',
   expressions: '表情',
+  dockExpressions: "表情",
+  dockTracking: "面捕",
   expressionsTitle: '表情與口型',
   vowels: '口型',
   vowelsAiueo: '口型 (AIUEO)',
@@ -919,9 +972,20 @@ const ZH_TW: TranslationDict = {
   maskBadge: '遮罩',
   loadingModel: '正在載入模型...',
   loadFailed: '模型載入失敗',
+  retry: '重試',
+  errorDetails: "技術詳情",
+  backToCharacter: "回到 {name}",
+  repoInvalid: "請輸入 owner/repo 或完整的 GitHub 儲存庫連結。",
+  repoFailed: "載入失敗。請檢查網路、儲存庫網址和擴充套件清單後重試。",
   cameraUnsupported: '目前的瀏覽器環境不支援存取攝影機（需要 HTTPS 或 localhost）',
   toastTrackingOn: '面捕已開啟',
   toastCameraFailed: '攝影機啟動失敗',
+  cameraPermission: "請在瀏覽器的網站設定中允許使用攝影機，再點開啟面捕。",
+  cameraMissing: "找不到攝影機。請檢查裝置連線，或使用「跟隨」模式。",
+  cameraInterrupted: "攝影機連線中斷，請檢查裝置是否被佔用後重試。",
+  cancelTracking: "取消啟動面捕",
+  cancelMic: "取消音捕",
+  micRetry: "請檢查麥克風連線和網站權限，再點音捕重試。",
   toastTrackingOff: '已關閉面捕',
   toastCalibrated: '已校準',
   toastAudioOn: '音訊口型已開啟',
@@ -944,9 +1008,7 @@ const ZH_TW: TranslationDict = {
   toastGyroHttpsRequired: '陀螺儀重力感應需要在 HTTPS 安全環境中使用',
   guideTitle: '探索 LangCore 語核',
   guideDesc: '了解語核醬背後的 AI 生態與產品',
-  guideCta: '語核',
   guideDismiss: '關閉引導',
-  guideDontShow: '下次不再彈出',
   tourSkip: '跳過',
   tourPrevious: '上一步',
   tourNext: '下一步',
@@ -958,12 +1020,14 @@ const ZH_TW: TranslationDict = {
   tourDockBody: '選表情、口型，以及打開攝影機或 iPhone 面捕。',
   tourStageTitle: '舞台',
   tourStageBody: '拖曳平移，滾輪縮放。角色會跟著游標或面捕動。',
+  tourTouchBody: '單指移動視線，雙指縮放和平移。點兩下舞台回到初始構圖。',
+  tourMobileHudBody: '點「演示」看角色自動表演。「手動」模式可單指拖曳角色。點右側按鈕置中。',
   tourInspectorTitle: '檢查器',
   tourInspectorBody: '精調參數、圖層、物理和朗讀。',
   tourHudTitle: '底部操作',
   tourHudBody: '切換跟隨 / 展示 / 面捕 / 手動，以及復原、縮放和置中。',
   tourWorkshopTitle: '創意工坊',
-  tourWorkshopBody: '用這個倉庫做出的角色。點進去可以投稿，展位先到先得。',
+  tourWorkshopBody: '依平台瀏覽社群作品。投稿請開啟討論串，附上作品連結與署名。',
   tourTabsTitle: '底部面板',
   tourTabsBody: '表情、面捕、說話、參數、圖層和物理都從這裡打開。',
   onlineCount: '{n} 人在線',
@@ -977,6 +1041,11 @@ const ZH_TW: TranslationDict = {
   discordTooltip: '加入 Discord',
   githubTooltip: '查看 GitHub 開源倉庫',
   previewLayer: '放大預覽圖層',
+  layerVisible: "顯示圖層",
+  layerOpacity: "不透明度",
+  prevLayer: "上一圖層",
+  nextLayer: "下一圖層",
+  lookAdapted: "已匯入造型，保留了本角色的專屬圖層",
   previewBackdrop: '切換底色',
   downloadPng: '下載 PNG',
   fitView: '適配',
@@ -1180,19 +1249,20 @@ const EN: TranslationDict = {
   toastHoloImported: 'Loaded holo card layers',
   toastHoloImportFailed: 'Import failed: select holo-card layers or multi-layer PNGs',
   toastHoloExported: 'Exported standalone offline HTML Holo Card',
+  holoPrepare: "Exporting…",
+  holoExportFailed: "Export failed. Wait for the card to load and try again.",
+  holoRenderFailed: "Cannot render the card. Enable WebGL 2 and try again.",
+  holoOfflineHint: "Drag to rotate · Tap to flip · Arrow keys to adjust",
   music: 'Music',
   musicDefault: 'Default music',
   musicCustom: 'Custom music',
   musicUpload: 'Upload music',
   musicOff: 'Off',
-  musicPromptTitle: 'Play background music?',
-  musicPromptBody: 'The default track loops. You can turn it off from the toolbar anytime.',
-  musicPromptOn: 'Play',
-  musicPromptOff: 'Not now',
+  invalidBackground: "Cannot open this image. Try a PNG, JPEG or WebP file.",
+  invalidMusic: "Cannot open this audio. Try an MP3 or WAV file.",
+  playbackFailed: "Playback failed. Choose a track in Music to try again.",
+  shareLocalNote: "The link excludes local images, accessories and music. Use Snapshot to save the scene.",
   qqSupportTitle: 'Official support group',
-  qqSupportBody: 'The QQ group is the only official place for help. Join it if something breaks — don’t wait around elsewhere.',
-  qqSupportJoin: 'Join QQ group',
-  qqSupportLater: 'Later',
   recenter: 'Reset',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
@@ -1203,10 +1273,16 @@ const EN: TranslationDict = {
   displaySettings: 'Display and language',
   communityLinks: 'Community and demos',
   copyManually: 'Copy the link below manually. Automatic copying was blocked.',
+  manualCopyText: "Tap the text below to select it, then copy it manually.",
+  manualPrompt: "Copy the prompt manually",
+  openCapsuleForm: "Open the character application",
+  openWorkshopPost: "View submission instructions",
   snapshotFailed: 'Snapshot failed. Wait for the stage to load and try again.',
   hideChrome: 'Hide all controls',
   showChrome: 'Show all controls',
   expressions: 'Expressions',
+  dockExpressions: "Emotes",
+  dockTracking: "Camera",
   expressionsTitle: 'Expressions & Lips',
   vowels: 'Vowels',
   vowelsAiueo: 'Vowels (AIUEO)',
@@ -1291,9 +1367,20 @@ const EN: TranslationDict = {
   maskBadge: 'Mask',
   loadingModel: 'Loading model...',
   loadFailed: 'Failed to load model',
+  retry: 'Retry',
+  errorDetails: "Technical details",
+  backToCharacter: "Back to {name}",
+  repoInvalid: "Enter owner/repo or a full GitHub repository URL.",
+  repoFailed: "Check your connection, repository URL and package manifest, then try again.",
   cameraUnsupported: 'Camera access is unavailable in this browser context. Use HTTPS or localhost.',
   toastTrackingOn: 'Face tracking active',
   toastCameraFailed: 'Camera failed to start',
+  cameraPermission: "Allow camera access in the site settings, then start tracking again.",
+  cameraMissing: "No camera found. Connect one or choose Follow.",
+  cameraInterrupted: "Camera disconnected. Check if another app is using it, then try again.",
+  cancelTracking: "Cancel camera start",
+  cancelMic: "Cancel mic",
+  micRetry: "Check your microphone and site permissions, then try again.",
   toastTrackingOff: 'Tracking stopped',
   toastCalibrated: 'Calibrated',
   toastAudioOn: 'Audio lip-sync on',
@@ -1316,9 +1403,7 @@ const EN: TranslationDict = {
   toastGyroHttpsRequired: 'Gyroscope & gravity require an HTTPS secure context',
   guideTitle: 'Discover LangCore',
   guideDesc: 'Explore the AI ecosystem behind her',
-  guideCta: 'LangCore',
   guideDismiss: 'Dismiss',
-  guideDontShow: "Don't show again",
   tourSkip: 'Skip',
   tourPrevious: 'Back',
   tourNext: 'Next',
@@ -1330,12 +1415,14 @@ const EN: TranslationDict = {
   tourDockBody: 'Pick expressions and vowels, or turn on the camera / iPhone tracker.',
   tourStageTitle: 'Stage',
   tourStageBody: 'Drag to pan, scroll to zoom. The character follows the cursor or your face.',
+  tourTouchBody: 'Move one finger to guide the gaze. Pinch or drag with two fingers to frame the shot. Double-tap to reset.',
+  tourMobileHudBody: 'Try Demo to see the character perform. In Manual, drag with one finger to pan. Use the button on the right to recenter.',
   tourInspectorTitle: 'Inspector',
   tourInspectorBody: 'Fine-tune parameters, layers, physics, and speech.',
   tourHudTitle: 'Bottom controls',
   tourHudBody: 'Switch Follow / Demo / Track / Manual, then undo, zoom, and recenter.',
   tourWorkshopTitle: 'Workshop',
-  tourWorkshopBody: 'Characters made with this repo. Open it to submit. The gallery slot is first come, first served.',
+  tourWorkshopBody: 'Browse the gallery by platform. To submit, open the discussion and include a link and credit.',
   tourTabsTitle: 'Bottom dock',
   tourTabsBody: 'Expressions, tracking, speech, parameters, layers, and physics open from here.',
   onlineCount: '{n} online',
@@ -1349,6 +1436,11 @@ const EN: TranslationDict = {
   discordTooltip: 'Join the Discord server',
   githubTooltip: 'View GitHub Repository',
   previewLayer: 'Inspect Layer',
+  layerVisible: "Show layer",
+  layerOpacity: "Opacity",
+  prevLayer: "Previous layer",
+  nextLayer: "Next layer",
+  lookAdapted: "Look applied. Layers unique to this character were kept.",
   previewBackdrop: 'Backdrop',
   downloadPng: 'Download PNG',
   fitView: 'Fit',
@@ -1484,7 +1576,7 @@ const JA: TranslationDict = {
   modeCursor: 'カーソル追従',
   modeCursorShort: '追従',
   modeGyro: 'ジャイロ',
-  modeGyroShort: 'ジャイロ',
+  modeGyroShort: '傾き',
   modeDemo: 'デモ',
   modeWebcam: 'トラッキング',
   modeManual: '手動',
@@ -1552,19 +1644,20 @@ const JA: TranslationDict = {
   toastHoloImported: 'カード素材を読み込みました',
   toastHoloImportFailed: '読み込みに失敗しました（holo-card または多層 PNG を選択してください）',
   toastHoloExported: 'オフライン HTML ホロカードを出力しました',
+  holoPrepare: "書き出し中…",
+  holoExportFailed: "カードを読み込んでから再度書き出してください。",
+  holoRenderFailed: "WebGL 2 を有効にして再試行してください。",
+  holoOfflineHint: "ドラッグで回転 · タップで裏返す · 矢印キーで微調整",
   music: '音楽',
   musicDefault: 'デフォルト',
   musicCustom: 'カスタム',
   musicUpload: '音楽をアップロード',
   musicOff: 'オフ',
-  musicPromptTitle: 'BGMを再生しますか？',
-  musicPromptBody: 'デフォルトの曲がループします。ツールバーからいつでも止められます。',
-  musicPromptOn: '再生',
-  musicPromptOff: 'あとで',
+  invalidBackground: "画像を開けません。PNG、JPEG、WebP でお試しください。",
+  invalidMusic: "音声を開けません。MP3 または WAV でお試しください。",
+  playbackFailed: "再生できません。「音楽」で曲を選び直してください。",
+  shareLocalNote: "ローカル画像、アクセサリー、音楽はリンクに含まれません。スナップで画面を保存できます。",
   qqSupportTitle: '公式サポートグループ',
-  qqSupportBody: 'QQ グループが唯一の公式サポートです。困ったらそこで聞いてください。他の場所で待たないでください。',
-  qqSupportJoin: 'QQ グループに参加',
-  qqSupportLater: 'あとで',
   recenter: '中央',
   zoomIn: '拡大',
   zoomOut: '縮小',
@@ -1575,10 +1668,16 @@ const JA: TranslationDict = {
   displaySettings: '表示と言語',
   communityLinks: 'コミュニティとデモ',
   copyManually: '自動コピーできません。下のリンクをコピーしてください。',
+  manualCopyText: "自動コピーできませんでした。下の文章をタップして選択し、コピーしてください。",
+  manualPrompt: "プロンプトを手動でコピー",
+  openCapsuleForm: "キャラクター申請フォームを開く",
+  openWorkshopPost: "投稿方法を見る",
   snapshotFailed: '撮影できません。ステージの読み込み後に再試行してください。',
   hideChrome: 'コントロールを隠す',
   showChrome: 'コントロールを表示',
   expressions: '表情',
+  dockExpressions: "表情",
+  dockTracking: "顔認識",
   expressionsTitle: '表情・口形',
   vowels: '口形',
   vowelsAiueo: '母音 (AIUEO)',
@@ -1663,9 +1762,20 @@ const JA: TranslationDict = {
   maskBadge: 'マスク',
   loadingModel: 'モデルを読み込み中...',
   loadFailed: '読み込みに失敗しました',
+  retry: '再試行',
+  errorDetails: "技術情報",
+  backToCharacter: "{name} に戻る",
+  repoInvalid: "owner/repo または GitHub リポジトリの完全な URL を入力してください。",
+  repoFailed: "接続、リポジトリの URL、パッケージのマニフェストを確認し、再試行してください。",
   cameraUnsupported: 'このブラウザー環境ではカメラにアクセスできません。HTTPS または localhost が必要です。',
   toastTrackingOn: '顔認識を開始しました',
   toastCameraFailed: 'カメラ起動に失敗しました',
+  cameraPermission: "サイト設定でカメラを許可し、もう一度開始してください。",
+  cameraMissing: "カメラが見つかりません。接続するか、追従モードをお使いください。",
+  cameraInterrupted: "カメラが切断されました。他のアプリで使用中でないか確認し、再試行してください。",
+  cancelTracking: "カメラ起動を中止",
+  cancelMic: "マイクを中止",
+  micRetry: "マイクの接続とサイトの権限を確認し、再試行してください。",
   toastTrackingOff: '顔認識を停止しました',
   toastCalibrated: '基準位置を補正しました',
   toastAudioOn: '音声リップシンク ON',
@@ -1688,9 +1798,7 @@ const JA: TranslationDict = {
   toastGyroHttpsRequired: 'ジャイロ・重力センサーの利用には HTTPS 環境が必要です',
   guideTitle: 'LangCore をチェック',
   guideDesc: '語核ちゃんの AI エコシステムを見る',
-  guideCta: 'LangCore',
   guideDismiss: '閉じる',
-  guideDontShow: '次回から表示しない',
   tourSkip: 'スキップ',
   tourPrevious: '戻る',
   tourNext: '次へ',
@@ -1702,12 +1810,14 @@ const JA: TranslationDict = {
   tourDockBody: '表情と口形、カメラや iPhone の顔認識を開きます。',
   tourStageTitle: 'ステージ',
   tourStageBody: 'ドラッグで移動、ホイールで拡大。カーソルか顔に追従します。',
+  tourTouchBody: '指で視線を動かし、2 本指で拡大・移動します。ダブルタップで元の構図に戻ります。',
+  tourMobileHudBody: 'デモで動きを確認し、手動でドラッグして位置を調整します。右端のボタンで中央に戻せます。',
   tourInspectorTitle: 'インスペクタ',
   tourInspectorBody: 'パラメータ、レイヤー、物理、読み上げを調整します。',
   tourHudTitle: '下部操作',
   tourHudBody: '追従 / デモ / トラッキング / 手動の切替と、取り消し・拡大・中央寄せ。',
   tourWorkshopTitle: '工房',
-  tourWorkshopBody: 'このリポジトリで作られたキャラ。開いて投稿できます。展示枠は先着順です。',
+  tourWorkshopBody: '投稿先別に作品を探せます。投稿はディスカッションに作品リンクと作者名を添えてください。',
   tourTabsTitle: '下部ドック',
   tourTabsBody: '表情、トラッキング、読み上げ、パラメータ、レイヤー、物理はここから開きます。',
   onlineCount: '{n} 人オンライン',
@@ -1721,6 +1831,11 @@ const JA: TranslationDict = {
   discordTooltip: 'Discord サーバーに参加',
   githubTooltip: 'GitHub リポジトリを見る',
   previewLayer: 'レイヤー拡大プレビュー',
+  layerVisible: "レイヤーを表示",
+  layerOpacity: "不透明度",
+  prevLayer: "前のレイヤー",
+  nextLayer: "次のレイヤー",
+  lookAdapted: "ルックを適用し、キャラ固有のレイヤーは保持しました",
   previewBackdrop: '背景切替',
   downloadPng: 'PNG 保存',
   fitView: '全体',
@@ -1924,19 +2039,20 @@ const KO: TranslationDict = {
   toastHoloImported: '홀로 카드 레이어를 불러왔습니다',
   toastHoloImportFailed: '가져오기 실패: holo-card 레이어 또는 다층 PNG를 선택하세요',
   toastHoloExported: '오프라인 HTML 홀로 카드를 내보냈습니다',
+  holoPrepare: "내보내는 중…",
+  holoExportFailed: "카드가 로드된 후 다시 내보내세요.",
+  holoRenderFailed: "WebGL 2를 활성화한 후 다시 시도하세요.",
+  holoOfflineHint: "드래그로 회전 · 탭하여 뒤집기 · 방향키로 조절",
   music: '음악',
   musicDefault: '기본 음악',
   musicCustom: '사용자 음악',
   musicUpload: '음악 업로드',
   musicOff: '끄기',
-  musicPromptTitle: '배경 음악을 켤까요?',
-  musicPromptBody: '기본 곡이 반복 재생됩니다. 도구 모음에서 언제든 끌 수 있습니다.',
-  musicPromptOn: '켜기',
-  musicPromptOff: '나중에',
+  invalidBackground: "이미지를 열 수 없어요. PNG, JPEG 또는 WebP 파일을 선택하세요.",
+  invalidMusic: "오디오를 열 수 없어요. MP3 또는 WAV 파일을 선택하세요.",
+  playbackFailed: "음악을 재생할 수 없어요. 음악 메뉴에서 다시 선택하세요.",
+  shareLocalNote: "링크에 로컬 이미지, 액세서리와 음악이 포함되지 않아요. 스냅샷으로 화면을 저장하세요.",
   qqSupportTitle: '공식 지원 그룹',
-  qqSupportBody: 'QQ 그룹이 유일한 공식 지원 창구입니다. 문제가 있으면 바로 가입해서 물어보세요.',
-  qqSupportJoin: 'QQ 그룹 가입',
-  qqSupportLater: '나중에',
   recenter: '중앙',
   zoomIn: '확대',
   zoomOut: '축소',
@@ -1947,10 +2063,16 @@ const KO: TranslationDict = {
   displaySettings: '화면 및 언어',
   communityLinks: '커뮤니티 및 데모',
   copyManually: '자동 복사가 차단되었습니다. 아래 링크를 직접 복사하세요.',
+  manualCopyText: "자동 복사가 차단되었습니다. 아래 내용을 눌러 모두 선택한 후 복사하세요.",
+  manualPrompt: "프롬프트 직접 복사",
+  openCapsuleForm: "캐릭터 신청서 열기",
+  openWorkshopPost: "작품 등록 방법 보기",
   snapshotFailed: '스냅샷 실패. 무대 로딩 후 다시 시도하세요.',
   hideChrome: '컨트롤 모두 숨기기',
   showChrome: '컨트롤 모두 표시',
   expressions: '표정',
+  dockExpressions: "표정",
+  dockTracking: "얼굴",
   expressionsTitle: '표정 및 입모양',
   vowels: '입모양',
   vowelsAiueo: '모음 (AIUEO)',
@@ -2035,9 +2157,20 @@ const KO: TranslationDict = {
   maskBadge: '마스크',
   loadingModel: '모델 불러오는 중...',
   loadFailed: '모델 로드 실패',
+  retry: '다시 시도',
+  errorDetails: "기술 세부정보",
+  backToCharacter: "{name}(으)로 돌아가기",
+  repoInvalid: "owner/repo 또는 전체 GitHub 저장소 주소를 입력하세요.",
+  repoFailed: "연결, 저장소 주소 및 패키지 매니페스트를 확인한 후 다시 시도하세요.",
   cameraUnsupported: '이 브라우저 환경에서는 카메라에 액세스할 수 없습니다. HTTPS 또는 localhost가 필요합니다.',
   toastTrackingOn: '페이스트래킹 시작됨',
   toastCameraFailed: '카메라 시작 실패',
+  cameraPermission: "사이트 설정에서 카메라를 허용한 후 다시 시작하세요.",
+  cameraMissing: "카메라가 없어요. 장치를 연결하거나 따라가기 모드를 사용하세요.",
+  cameraInterrupted: "카메라 연결이 끊겼어요. 다른 앱에서 사용 중인지 확인하고 다시 시도하세요.",
+  cancelTracking: "카메라 시작 취소",
+  cancelMic: "마이크 취소",
+  micRetry: "마이크 연결과 사이트 권한을 확인하고 다시 시도하세요.",
   toastTrackingOff: '트래킹 중지됨',
   toastCalibrated: '중립 보정 완료',
   toastAudioOn: '음성 립싱크 켜짐',
@@ -2060,9 +2193,7 @@ const KO: TranslationDict = {
   toastGyroHttpsRequired: '자이로·중력 센서는 HTTPS 보안 환경에서 사용할 수 있습니다',
   guideTitle: 'LangCore 살펴보기',
   guideDesc: '랑코어 AI 생태계와 제품을 만나보세요',
-  guideCta: 'LangCore',
   guideDismiss: '닫기',
-  guideDontShow: '다시 표시하지 않기',
   tourSkip: '건너뛰기',
   tourPrevious: '이전',
   tourNext: '다음',
@@ -2074,12 +2205,14 @@ const KO: TranslationDict = {
   tourDockBody: '표정과 입 모양을 고르거나 카메라 / iPhone 트래킹을 켭니다.',
   tourStageTitle: '스테이지',
   tourStageBody: '드래그로 이동, 스크롤로 확대. 커서나 얼굴을 따라갑니다.',
+  tourTouchBody: '한 손가락으로 시선을 움직이고 두 손가락으로 확대하거나 이동하세요. 두 번 누르면 처음 구도로 돌아갑니다.',
+  tourMobileHudBody: '데모로 자동 동작을 확인하세요. 수동 모드에서 한 손가락으로 이동하고 오른쪽 버튼으로 중앙에 맞출 수 있습니다.',
   tourInspectorTitle: '인스펙터',
   tourInspectorBody: '파라미터, 레이어, 물리, 읽기를 조정합니다.',
   tourHudTitle: '하단 조작',
   tourHudBody: '추적 / 데모 / 페이스캠 / 수동과 실행 취소, 확대, 중앙 정렬.',
   tourWorkshopTitle: '공방',
-  tourWorkshopBody: '이 저장소로 만든 캐릭터. 열어서 제출할 수 있습니다. 전시장은 선착순입니다.',
+  tourWorkshopBody: '플랫폼별 작품을 살펴보고 토론에 작품 링크와 제작자 이름을 남겨 제출하세요.',
   tourTabsTitle: '하단 독',
   tourTabsBody: '표정, 트래킹, 말하기, 파라미터, 레이어, 물리는 여기서 엽니다.',
   onlineCount: '{n}명 접속 중',
@@ -2093,6 +2226,11 @@ const KO: TranslationDict = {
   discordTooltip: 'Discord 서버 참여',
   githubTooltip: 'GitHub 저장소 보기',
   previewLayer: '레이어 확대 미리보기',
+  layerVisible: "레이어 표시",
+  layerOpacity: "불투명도",
+  prevLayer: "이전 레이어",
+  nextLayer: "다음 레이어",
+  lookAdapted: "룩을 적용하고 이 캐릭터만의 레이어는 유지했어요",
   previewBackdrop: '배경 전환',
   downloadPng: 'PNG 저장',
   fitView: '맞춤',
@@ -2279,7 +2417,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (mode === 'cursor') return compact ? t.modeCursorShort : t.modeCursor;
         if (mode === 'gyro') return compact ? t.modeGyroShort : t.modeGyro;
         if (mode === 'demo') return t.modeDemo;
-        if (mode === 'webcam') return t.modeWebcam;
+        if (mode === 'webcam') return compact && locale === 'ja' ? t.tracking : t.modeWebcam;
         return t.modeManual;
       },
       getPartLabel: (part) => {

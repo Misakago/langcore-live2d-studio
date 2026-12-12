@@ -64,10 +64,15 @@ export function onItemsChange(fn: () => void): () => void {
 
 /** Saves a .sarcard.json file to the user's downloads. */
 export function downloadItem(item: SarItem, fileName?: string): void {
-  const url = URL.createObjectURL(new Blob([itemToFile(item)], { type: 'application/json' }));
+  const name = fileName ?? `${item.name.replace(/[\\/:*?"<>|]+/g, '_') || 'sar-card'}${FILE_SUFFIX}`;
+  downloadBlob(new Blob([itemToFile(item)], { type: 'application/json' }), name);
+}
+
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileName ?? `${item.name.replace(/[\\/:*?"<>|]+/g, '_') || 'sar-card'}${FILE_SUFFIX}`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();

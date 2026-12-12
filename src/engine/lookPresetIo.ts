@@ -9,12 +9,12 @@
  * This module is intentionally dependency-free (type-only imports) so it can
  * be unit tested in plain Node without a DOM.
  */
-import type { ParamValues, PhysicsConfig, VowelPreset } from '../types/live2d';
+import type { ParamDefinition, ParamValues, PhysicsConfig, VowelPreset } from '../types/live2d';
 
 export const LOOK_PRESET_VERSION = 1;
 
 const VOWEL_IDS = new Set<VowelPreset['id']>(['A', 'I', 'U', 'E', 'O', 'REST']);
-const MAX_JSON_LENGTH = 512 * 1024;
+export const MAX_LOOK_BYTES = 512 * 1024;
 const MAX_LABEL_LENGTH = 120;
 const MAX_KEYS = 512;
 const PARAM_LIMIT = 1000;
@@ -70,6 +70,7 @@ function sanitizePartStates(
     if (typeof raw.opacity !== 'number' || !Number.isFinite(raw.opacity)) {
       throw new Error(`partStates.${key}.opacity must be a finite number`);
     }
+    if (key === '__proto__') continue;
     out[key] = { visible: raw.visible, opacity: clamp(raw.opacity, 0, 1) };
   }
   return out;
@@ -100,6 +101,12 @@ const PHYSICS_BOOL_KEYS = [
   'ledPulse',
 ] as const satisfies readonly (keyof PhysicsConfig)[];
 
+const PHYSICS_RANGES: Record<Exclude<keyof PhysicsConfig, typeof PHYSICS_BOOL_KEYS[number]>, [number, number]> = {
+  hairStiffness: [0.2, 2], hairDamping: [0.2, 1.5], eyeJellyIntensity: [0, 2],
+  clothIntensity: [0, 2], earBounce: [0, 2], bustIntensity: [0, 2],
+  bustSoftness: [0.5, 1.8], breathSpeed: [0.4, 2], breathAmp: [0, 2], blinkInterval: [1.5, 7],
+};
+
 function sanitizePhysicsConfig(value: unknown): PhysicsConfig {
   if (!isRecord(value)) throw new Error('physicsConfig must be an object');
   const out: PhysicsConfig = { ...DEFAULT_PHYSICS };
@@ -117,7 +124,7 @@ function sanitizePhysicsConfig(value: unknown): PhysicsConfig {
       if (typeof raw !== 'number' || !Number.isFinite(raw)) {
         throw new Error(`physicsConfig.${key} must be a finite number`);
       }
-      (out as unknown as Record<string, number>)[key] = clamp(raw, -PARAM_LIMIT, PARAM_LIMIT);
+      (out as unknown as Record<string, number>)[key] = clamp(raw, ...PHYSICS_RANGES[key as keyof typeof PHYSICS_RANGES]);
     }
   }
   return out;
@@ -135,7 +142,7 @@ export function serializePreset(preset: LookPreset): string {
  */
 export function parsePreset(text: string): LookPreset {
   if (typeof text !== 'string') throw new Error('Preset file must be text');
-  if (text.length > MAX_JSON_LENGTH) throw new Error('Preset file is too large');
+  if (text.length > MAX_LOOK_BYTES) throw new Error('Preset file is too large');
 
   let envelope: unknown;
   try {
@@ -172,4 +179,22 @@ export function parsePreset(text: string): LookPreset {
     partStates: sanitizePartStates(raw.partStates),
     physicsConfig: sanitizePhysicsConfig(raw.physicsConfig),
   };
+}
+
+
+/** Resolve old or cross-character looks against the active rig, never replacing unrelated parts. */
+export function fitLookToRig(look: LookPreset, current: LookPreset, definitions: readonly ParamDefinition[]) {
+  const params = { ...current.params };
+  const partStates = { ...current.partStates };
+  let adapted = false;
+  for (const { id, min, max } of definitions) {
+    const value = look.params[id];
+    if (typeof value === 'number') params[id] = clamp(value, min, max);
+  }
+  for (const id of Object.keys(partStates)) {
+    if (Object.hasOwn(look.partStates, id)) partStates[id] = look.partStates[id];
+    else adapted = true;
+  }
+  adapted ||= Object.keys(look.partStates).length !== Object.keys(partStates).length;
+  return { preset: { ...look, params, partStates }, adapted };
 }

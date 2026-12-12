@@ -9,11 +9,11 @@ import {
   FolderOpen,
   ImagePlus,
   Layers,
+  Link2,
   RotateCcw,
   Repeat2,
   SlidersHorizontal,
   Sparkles,
-  X,
 } from 'lucide-react';
 import type {
   HoloCardBgPreset,
@@ -66,6 +66,7 @@ interface HoloCardStageProps {
   live2dCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   onChangeSettings: (patch: Partial<HoloCardSettings>) => void;
   onExit: () => void;
+  onShare: () => void;
   onToast: (message: string) => void;
 }
 
@@ -105,9 +106,10 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     live2dCanvasRef,
     onChangeSettings,
     onExit,
+    onShare,
     onToast,
   }) => {
-    const { t } = useI18n();
+    const { locale, t } = useI18n();
     const cardRef = useRef<HTMLDivElement | null>(null);
     const charPlaneRef = useRef<HTMLDivElement | null>(null);
     const frontGlassRef = useRef<HTMLDivElement | null>(null);
@@ -137,6 +139,10 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     const lastDrawPoseRef = useRef<{ x: number; y: number }>({ x: 999, y: 999 });
 
     const [styleOpen, setStyleOpen] = useState(false);
+    const [exporting, setExporting] = useState(false);
+    const [renderError, setRenderError] = useState(false);
+    const [retry, setRetry] = useState(0);
+    const importId = useRef(0);
     const [dragOverStage, setDragOverStage] = useState(false);
     const [cardWidthPx, setCardWidthPx] = useState<number>(isMobile ? 270 : 360);
     const [importedBundle, setImportedBundle] = useState<ImportedHoloCardBundle | null>(null);
@@ -305,6 +311,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     // Dispose imported object URLs on unmount
     useEffect(() => {
       return () => {
+        ++importId.current;
         importedBundleRef.current?.dispose();
       };
     }, []);
@@ -323,13 +330,20 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     }, [onChangeSettings, settings.immersive, styleOpen, chromeHidden, onExit]);
 
     useEffect(() => {
-      if (styleOpen) styleTrigger.current?.scrollIntoView({ block: 'start' });
+      const trigger = styleTrigger.current;
+      const panel = trigger?.closest('.holo-dock');
+      if (!trigger || !panel) return;
+      // Only scroll the controls. scrollIntoView can also move the card and mobile navigation.
+      panel.scrollTop = styleOpen
+        ? panel.scrollTop + trigger.getBoundingClientRect().top - panel.getBoundingClientRect().top - 14
+        : 0;
     }, [styleOpen]);
 
     // Initialize WebGL2 HDR Holo Card Renderer once
     useEffect(() => {
       const canvas = canvasRef.current;
       if (!canvas) return;
+      setRenderError(false);
       let renderer: HoloCardWebGLRenderer;
       try {
         renderer = new HoloCardWebGLRenderer(canvas, cardAspectRef.current);
@@ -338,6 +352,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         renderer.setUiSource(activeUiRef.current);
         renderer.setStructureSource(importedBundleRef.current?.structure ?? null);
       } catch {
+        setRenderError(true);
         return;
       }
 
@@ -580,7 +595,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         rendererRef.current = null;
         renderer.dispose();
       };
-    }, [renderHookRef]);
+    }, [renderHookRef, retry]);
 
     // Sync aspect / background / UI / structure textures cleanly whenever user switches them
     useEffect(() => {
@@ -770,13 +785,21 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     const handleImportFiles = useCallback(
       async (fileList: FileList | null) => {
         if (!fileList || fileList.length === 0) return;
+        const id = ++importId.current;
         try {
           const bundle = await importHoloCardFiles(Array.from(fileList));
+          if (id !== importId.current) {
+            bundle.dispose();
+            return;
+          }
+          setStyleOpen(false);
           const prev = importedBundleRef.current;
+          importedBundleRef.current = bundle;
           setImportedBundle(bundle);
           if (prev && prev !== bundle) prev.dispose();
 
-          const patch: Partial<HoloCardSettings> = {};
+          const patch: Partial<HoloCardSettings> = { subjectMode: 'live2d' };
+          if (settingsRef.current.bgPreset === 'custom') patch.bgPreset = 'prism_cosmos';
           if (bundle.background || bundle.parallaxLayers.length > 0) {
             patch.bgPreset = 'custom';
           }
@@ -786,7 +809,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           onChangeSettings(patch);
           onToast(`${t.toastHoloImported}: ${bundle.name}`);
         } catch {
-          onToast(t.toastHoloImportFailed);
+          if (id === importId.current) onToast(t.toastHoloImportFailed);
         }
       },
       [onChangeSettings, onToast, t.toastHoloImportFailed, t.toastHoloImported]
@@ -802,7 +825,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
             ? normalizeSubjectToCardCanvas(live2dCanvasRef.current, cardAspect, 1000) ??
               live2dCanvasRef.current
             : null;
-      if (!charSource) return;
+      if (!charSource) throw new Error('Card not ready');
 
       // Lazy-load the standalone offline HTML generator only when the user exports.
       const { buildStandaloneHoloCardHtml, captureCroppedCardLayerDataUrl } = await import(
@@ -826,6 +849,14 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       }
 
       const html = buildStandaloneHoloCardHtml({
+        locale,
+        labels: {
+          title: t.holoCardMode, flat: t.holoModeFlat, slab: t.holoModeSlab, depth: t.holoDepth,
+          thickness: t.holoThickness, glow: t.holoContourGlow, flip: t.holoFlip, recenter: t.recenter,
+          motion: t.modeGyroShort, gyroDenied: t.toastGyroDenied, gyroUnsupported: t.toastGyroUnsupported,
+          gyroHttps: t.toastGyroHttpsRequired, hint: t.holoOfflineHint, immersive: t.holoImmersive,
+          exitImmersive: t.holoExitImmersive, renderFailed: t.holoRenderFailed, back: t.holoCardBackAlt,
+        },
         name: useImported && importedBundle?.name ? importedBundle.name : activeSubjectName,
         aspect: cardAspect,
         displayMode: settings.displayMode,
@@ -847,7 +878,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       a.href = url;
       a.download = `${characterId}-holo-card.html`;
       a.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       onToast(t.toastHoloExported);
     }, [
       activeBgCanvas,
@@ -869,8 +900,21 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       settings.freezeSubject,
       settings.subjectMode,
       settings.thickness,
-      t.toastHoloExported,
+      locale,
+      t,
     ]);
+
+    const exportCard = async () => {
+      if (exporting || characterLoading || renderError) return;
+      setExporting(true);
+      try {
+        await handleExportOfflineHtml();
+      } catch {
+        onToast(t.holoExportFailed);
+      } finally {
+        setExporting(false);
+      }
+    };
 
     const getBgPresetLabel = (preset: HoloCardBgPreset) => {
       if (preset === 'crystal_clear') return t.holoBgClear;
@@ -922,7 +966,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     return (
       <div
-        className="holo-studio fixed inset-0 z-[14] select-none overflow-hidden"
+        className="holo-studio fixed inset-0 z-[14] select-none overflow-clip"
         data-preview={hideControls || undefined}
         onMouseDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
@@ -945,6 +989,13 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           }
         }}
       >
+        {renderError && (
+          <div className="holo-error hig-material-elevated" role="alert">
+            <span>{t.holoRenderFailed}</span>
+            <button type="button" onClick={() => setRetry((n) => n + 1)}>{t.retry}</button>
+            <button type="button" onClick={onExit}>{t.holoExit}</button>
+          </div>
+        )}
         {dragOverStage && (
           <div className="pointer-events-none fixed inset-4 z-[60] rounded-[28px] border-2 border-dashed border-sky-400/80 bg-sky-950/35 backdrop-blur-xs flex items-center justify-center">
             <div className="px-5 py-2.5 rounded-full bg-slate-900/90 border border-sky-400/50 text-sky-200 text-sm font-medium">
@@ -957,7 +1008,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           <button
             type="button"
             onClick={onExit}
-            className="holo-nav fixed z-[45] h-9 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-all active:scale-95"
+            className="holo-nav holo-return fixed z-[45] h-9 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-all active:scale-95"
             style={{
               position: 'fixed',
               top: 'max(12px, env(safe-area-inset-top))',
@@ -1411,8 +1462,8 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           <aside className="holo-dock" aria-label={t.holoCardMode}>
             <header>
               <h2>{t.holoCardMode}</h2>
+              {isMobile && <button type="button" onClick={onShare} aria-label={t.shareLink}><Link2 size={18} /></button>}
               <CardGuide />
-              {!isMobile && <button type="button" onClick={onExit} title={t.holoExit} aria-label={t.holoExit}><X size={18} /></button>}
             </header>
             {/* Card Physical Form Switcher: Classic 2.5D Flat Card vs 6-Sided 3D Crystal Slab */}
             <div
@@ -1547,11 +1598,13 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
               {/* Export Standalone Offline .html Holo Card */}
               <button
                 type="button"
-                onClick={() => void handleExportOfflineHtml()}
+                disabled={exporting || characterLoading || renderError}
+                aria-busy={exporting}
+                onClick={() => void exportCard()}
                 className="holo-export md3-interactive ml-auto h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span className="truncate">{t.holoExportHtml}</span>
+                <span className="truncate">{exporting ? t.holoPrepare : t.holoExportHtml}</span>
               </button>
             </div>
             {styleOpen && (
@@ -1680,7 +1733,6 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
                     type="button"
                     onClick={() => {
                       folderInputRef.current?.click();
-                      setStyleOpen(false);
                     }}
                     className="h-7.5 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
                   >
@@ -1691,7 +1743,6 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
                     type="button"
                     onClick={() => {
                       filesInputRef.current?.click();
-                      setStyleOpen(false);
                     }}
                     className="h-7.5 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
                   >
