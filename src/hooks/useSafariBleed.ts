@@ -91,12 +91,13 @@ export function useSafariBleed(enabled: boolean): SafariBleed {
       if (
         portrait.matches &&
         window.scrollY !== SAFARI_BLEED_TOP &&
-        !document.activeElement?.matches('input, textarea, select, [contenteditable]')
+        !document.activeElement?.matches('input:not([type="range"]), textarea, select, [contenteditable]')
       ) {
         window.scrollTo(0, SAFARI_BLEED_TOP);
       }
     };
     window.addEventListener('scroll', keepPinned, { passive: true });
+    window.addEventListener('focusin', keepPinned);
     window.addEventListener('focusout', keepPinned);
     portrait.addEventListener('change', pin);
     window.addEventListener('resize', pin);
@@ -107,6 +108,7 @@ export function useSafariBleed(enabled: boolean): SafariBleed {
       window.cancelAnimationFrame(restoreFrame);
       portrait.removeEventListener('change', pin);
       window.removeEventListener('scroll', keepPinned);
+      window.removeEventListener('focusin', keepPinned);
       window.removeEventListener('focusout', keepPinned);
       window.removeEventListener('resize', pin);
       window.removeEventListener('orientationchange', pin);

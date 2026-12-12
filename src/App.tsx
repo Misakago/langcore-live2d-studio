@@ -3969,7 +3969,13 @@ export function App() {
     if (!parameterTarget) return;
     const frame = requestAnimationFrame(() => {
       const row = document.querySelector<HTMLElement>(`[data-parameter="${parameterTarget.id}"]`);
-      row?.scrollIntoView({ block: 'center', inline: 'nearest' });
+      // Only scroll the editor. Scrolling the full ancestor chain moves the iOS stage as well.
+      const editor = row?.closest<HTMLElement>('.studio-scroll');
+      if (row && editor) {
+        const item = row.getBoundingClientRect();
+        const panel = editor.getBoundingClientRect();
+        editor.scrollTop += item.top - panel.top + (item.height - panel.height) / 2;
+      }
       (row?.querySelector<HTMLInputElement>('input:enabled') ?? row)?.focus({ preventScroll: true });
       setParameterTarget(null);
     });
