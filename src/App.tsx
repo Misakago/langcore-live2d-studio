@@ -4890,17 +4890,18 @@ export function App() {
         {loadError && (
           <div
             role="alert"
-            className="absolute z-20 max-w-[min(360px,90vw)] px-4 py-3 rounded-[16px] text-[13px] font-medium [overflow-wrap:anywhere]"
+            className="studio-load-error absolute z-20 max-w-[min(360px,90vw)] px-4 py-3 rounded-[16px] text-[13px] font-medium [overflow-wrap:anywhere]"
             style={{
               background: 'var(--md-sys-color-error-container)',
               color: 'var(--md-sys-color-on-error-container)',
             }}
           >
-            <p>{t.loadFailed} · {activeCopy.name}</p>
-            <details className="text-xs mt-1 max-h-[24dvh] overflow-auto">
-              <summary className="cursor-pointer py-1">{t.errorDetails}</summary>
-              {loadError}
-            </details>
+            {rendererRef.current ? (
+              <>
+                <p className="font-semibold">{t.loadFailed} · {activeCopy.name}</p>
+                {!isObsMode && <p className="mt-1">{t.loadRecovery}</p>}
+              </>
+            ) : <p>{t.webglRecovery}</p>}
             {!isObsMode && shownCharacterId && shownCharacterId !== targetCharacterId && findCharacterPack(shownCharacterId) && (
               <button type="button" className="md3-interactive mt-2 mr-2 min-h-11 px-3 rounded-full cursor-pointer underline"
                 onClick={() => {
@@ -4921,6 +4922,10 @@ export function App() {
                 {t.retry}
               </button>
             )}
+            <details className="text-xs mt-1 max-h-[24dvh] overflow-auto">
+              <summary className="cursor-pointer py-1">{t.errorDetails}</summary>
+              {loadError}
+            </details>
           </div>
         )}
 

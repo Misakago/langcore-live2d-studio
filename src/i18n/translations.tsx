@@ -234,6 +234,8 @@ export interface TranslationDict {
   // Loading / errors / toasts
   loadingModel: string;
   loadFailed: string;
+  loadRecovery: string;
+  webglRecovery: string;
   retry: string;
   errorDetails: string;
   backToCharacter: string;
@@ -577,6 +579,8 @@ const ZH_CN: TranslationDict = {
   maskBadge: '蒙版',
   loadingModel: '正在加载模型...',
   loadFailed: '模型加载失败',
+  loadRecovery: "请检查网络后重试，也可以点左上角的头像换个角色。",
+  webglRecovery: "舞台无法启动 WebGL 2。请开启浏览器硬件加速后重试，或换个浏览器打开。",
   retry: '重试',
   errorDetails: "技术详情",
   backToCharacter: "返回 {name}",
@@ -972,6 +976,8 @@ const ZH_TW: TranslationDict = {
   maskBadge: '遮罩',
   loadingModel: '正在載入模型...',
   loadFailed: '模型載入失敗',
+  loadRecovery: "請檢查網路後重試，也可以點左上角的頭像換個角色。",
+  webglRecovery: "舞台無法啟動 WebGL 2。請開啟瀏覽器硬體加速後重試，或改用其他瀏覽器。",
   retry: '重試',
   errorDetails: "技術詳情",
   backToCharacter: "回到 {name}",
@@ -1367,6 +1373,8 @@ const EN: TranslationDict = {
   maskBadge: 'Mask',
   loadingModel: 'Loading model...',
   loadFailed: 'Failed to load model',
+  loadRecovery: "Check your connection and retry, or use the portrait at the top left to switch characters.",
+  webglRecovery: "The stage could not start WebGL 2. Enable hardware acceleration and retry, or try another browser.",
   retry: 'Retry',
   errorDetails: "Technical details",
   backToCharacter: "Back to {name}",
@@ -1762,6 +1770,8 @@ const JA: TranslationDict = {
   maskBadge: 'マスク',
   loadingModel: 'モデルを読み込み中...',
   loadFailed: '読み込みに失敗しました',
+  loadRecovery: "接続を確認して再試行するか、左上のアイコンから別のキャラを選んでください。",
+  webglRecovery: "WebGL 2 を起動できません。ハードウェア アクセラレーションを有効にして再試行するか、別のブラウザをお試しください。",
   retry: '再試行',
   errorDetails: "技術情報",
   backToCharacter: "{name} に戻る",
@@ -2157,6 +2167,8 @@ const KO: TranslationDict = {
   maskBadge: '마스크',
   loadingModel: '모델 불러오는 중...',
   loadFailed: '모델 로드 실패',
+  loadRecovery: "연결을 확인한 후 다시 시도하거나 왼쪽 위의 프로필에서 다른 캐릭터를 선택하세요.",
+  webglRecovery: "WebGL 2를 시작하지 못했습니다. 하드웨어 가속을 켜고 다시 시도하거나 다른 브라우저로 열어 보세요.",
   retry: '다시 시도',
   errorDetails: "기술 세부정보",
   backToCharacter: "{name}(으)로 돌아가기",

@@ -730,7 +730,8 @@ html.pet-transparent-mode #root {
   border-radius: 12px;
 }
 @media (pointer: coarse) {
-  .character-credit { min-height: 44px; }
+  .character-credit, .character-tab { min-height: 44px; }
+  .character-credit { padding-inline: 4px; }
 }
 .character-card[data-active="true"], .character-card:focus-visible {
   outline: 2px solid var(--md-sys-color-primary);
@@ -769,6 +770,22 @@ html.pet-transparent-mode #root {
   .character-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; padding: 4px 11px 12px; }
   .character-card { font-size: 12px; }
   .character-trigger { max-width: 156px; }
+}
+@media (max-width: 359px) {
+  .character-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .character-portrait { max-height: 112px; }
+  .character-tab { font-size: 12px; padding-inline: 3px; }
+}
+@media (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .character-picker > div:first-child { padding-block: 1px; }
+  .character-tabs { margin-bottom: 3px; }
+  .character-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .character-card > button { flex-direction: row; align-items: center; min-height: 58px; }
+  .character-card > button > .character-portrait { width: 54px; align-self: stretch; aspect-ratio: auto; }
+  .character-card > button > .character-portrait img { max-height: 68px; align-self: end; }
+  .character-card .character-check { left: 2px; top: 2px; width: 20px; height: 20px; }
+  .character-apply .character-portrait { height: 56px; aspect-ratio: auto; }
+  .character-apply .character-banana { width: 56px; }
 }
 @media (max-width: 420px) {
   .character-trigger { flex-shrink: 1; min-width: 0; }
@@ -1083,4 +1100,17 @@ textarea[readonly], .sar-code {
 }
 @media (max-width: 1023px) and (orientation: landscape) {
   .plugin-dock { --plugin-bottom: calc(max(10px, env(safe-area-inset-bottom)) + 120px); }
+}
+
+.studio-load-error {
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: calc(100dvh - 172px);
+}
+@media (max-width: 1023px) and (orientation: landscape) {
+  .studio-load-error {
+    top: max(62px, env(safe-area-inset-top));
+    max-height: calc(100dvh - 190px - env(safe-area-inset-bottom));
+    padding-block: 6px;
+  }
 }

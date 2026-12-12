@@ -77,9 +77,10 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
       key === '' ? t.collectionCapsules : key === 'ai-girls' ? t.collectionAiGirls : key;
 
     const handleTabKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
-      const next = (activeIndex + (event.key === 'ArrowRight' ? 1 : groups.length - 1)) % groups.length;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? groups.length - 1
+        : (activeIndex + (event.key === 'ArrowRight' ? 1 : groups.length - 1)) % groups.length;
       setTab(groups[next][0]);
       event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
     };
@@ -145,14 +146,17 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
           >
             <div className="flex items-center gap-2 px-4 pt-3 pb-2">
               <h2 id={titleId} className="text-base font-semibold">{t.switchCharacter}</h2>
-              <span className="text-sm opacity-60 tabular-nums">{visiblePacks.length}</span>
-              <button type="button" className="md3-interactive ml-auto grid size-9 place-items-center rounded-full cursor-pointer"
+              {groups.length === 1 && (
+                <span className="text-sm opacity-60 tabular-nums">{visiblePacks.length}</span>
+              )}
+              <button type="button" className="md3-interactive ml-auto grid size-10 shrink-0 place-items-center rounded-full cursor-pointer"
                 aria-label={t.closePanel} onClick={() => setOpen(false)}><X size={19} /></button>
             </div>
             {groups.length > 1 && (
               <div role="tablist" aria-label={t.switchCharacter} className="character-tabs" onKeyDown={handleTabKeys}>
                 {groups.map(([key, list], index) => (
                   <button key={key} id={`${gridId}-tab-${index}`} type="button" role="tab" data-collection={key}
+                    aria-label={`${collectionLabel(key)} · ${list.length}`}
                     aria-selected={activeTab === key} aria-controls={gridId} tabIndex={activeTab === key ? 0 : -1}
                     className="character-tab md3-interactive" onClick={() => setTab(key)}>
                     {collectionLabel(key)}

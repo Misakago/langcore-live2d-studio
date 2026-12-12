@@ -592,3 +592,48 @@ test('switching engine via updateSettings during cloud preparing aborts fetch an
   assert.equal(instances.length, 1);
   assert.equal(instances[0].closeCalls, 1);
 });
+
+test('switching providers cancels the request and clears its key, equivalent speech URLs keep it', async () => {
+  const { MockAudioContext, instances } = createMockAudioContextHarness({ initialState: 'running' });
+  let request;
+  const engine = makeCloudEngine({
+    audioContextCtor: MockAudioContext,
+    fetchImpl: (url, options) => new Promise((_, reject) => {
+      request = { url, ...options };
+      options.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+    }),
+  });
+  engine.updateSettings({ cloudBaseUrl: 'https://mock-tts.example/v1/audio/speech/' });
+  const pending = engine.speak('Hello');
+  assert.equal(request.url, 'https://mock-tts.example/v1/audio/speech');
+  assert.equal(request.headers.Authorization, 'Bearer test-key');
+  engine.updateSettings({ cloudBaseUrl: 'https://next.example/v1' });
+  await pending;
+  assert.equal(request.signal.aborted, true);
+  assert.equal(engine.getSnapshot().settings.cloudApiKey, '');
+  assert.equal(engine.getSnapshot().status, 'idle');
+  assert.equal(instances[0].closeCalls, 1);
+  engine.stop();
+});
+
+test('failed authorization reports the status and never reads the provider error body', async () => {
+  const { MockAudioContext, instances } = createMockAudioContextHarness({ initialState: 'running' });
+  let bodyRead = false;
+  const engine = makeCloudEngine({
+    audioContextCtor: MockAudioContext,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 401,
+      text: async () => {
+        bodyRead = true;
+        return 'test-key';
+      },
+    }),
+  });
+  await engine.speak('Hello');
+  assert.equal(engine.getSnapshot().error?.code, 'auth');
+  assert.equal(engine.getSnapshot().error?.message, 'HTTP 401');
+  assert.equal(bodyRead, false);
+  assert.equal(instances[0].closeCalls, 1);
+  engine.stop();
+});
