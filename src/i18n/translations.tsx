@@ -55,6 +55,7 @@ export interface TranslationDict {
   modeManual: string;
   // Top bar & tools
   wireframe: string;
+  skeleton: string;
   snapshot: string;
   toggleTheme: string;
   switchLanguage: string;
@@ -398,6 +399,7 @@ const ZH_CN: TranslationDict = {
   modeWebcam: '面捕',
   modeManual: '手动',
   wireframe: '线框',
+  skeleton: '骨架视图',
   snapshot: '快照',
   toggleTheme: '切换明暗主题',
   switchLanguage: '切换语言',
@@ -795,6 +797,7 @@ const ZH_TW: TranslationDict = {
   modeWebcam: '面捕',
   modeManual: '手動',
   wireframe: '線框',
+  skeleton: '骨架檢視',
   snapshot: '快照',
   toggleTheme: '切換明暗主題',
   switchLanguage: '切換語言',
@@ -1192,6 +1195,7 @@ const EN: TranslationDict = {
   modeWebcam: 'Track',
   modeManual: 'Manual',
   wireframe: 'Mesh',
+  skeleton: 'Skeleton',
   snapshot: 'Snap',
   toggleTheme: 'Toggle theme',
   switchLanguage: 'Language',
@@ -1589,6 +1593,7 @@ const JA: TranslationDict = {
   modeWebcam: 'トラッキング',
   modeManual: '手動',
   wireframe: 'メッシュ',
+  skeleton: 'スケルトン',
   snapshot: '撮影',
   toggleTheme: 'テーマ切替',
   switchLanguage: '言語切替',
@@ -1986,6 +1991,7 @@ const KO: TranslationDict = {
   modeWebcam: '페이스캠',
   modeManual: '수동',
   wireframe: '메시',
+  skeleton: '골격 보기',
   snapshot: '스냅샷',
   toggleTheme: '테마 전환',
   switchLanguage: '언어 변경',

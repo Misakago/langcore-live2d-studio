@@ -284,6 +284,7 @@ export interface HoloCardSettings {
 
 export interface RenderOptions {
   showMeshWireframe: boolean;
+  showSkeleton?: boolean;
   showPivots: boolean;
   showBounds: boolean;
   backgroundStyle: 'studio' | 'transparent' | 'dark' | 'chroma' | 'image' | 'md3';

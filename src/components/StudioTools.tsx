@@ -2,7 +2,7 @@ import { selectCopyField } from '../utils/clipboard';
 import type { ReactNode } from 'react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
-  Camera, ChevronDown, CircleHelp, Download, EyeOff, Globe, Grid3X3, Layers, Link2,
+  Bone, Camera, ChevronDown, CircleHelp, Download, EyeOff, Globe, Grid3X3, Layers, Link2,
   Moon, Music2, Ribbon, Search, SquareDashedMousePointer, Sun, Upload, Users, X,
 } from 'lucide-react';
 import { LOCALES, useI18n, type Locale } from '../i18n/translations';
@@ -170,6 +170,10 @@ export function StudioTools(p: Props) {
         <button type="button" aria-pressed={p.render.showMeshWireframe}
           onClick={() => run(() => p.onRender({ showMeshWireframe: !p.render.showMeshWireframe }))}>
           <Grid3X3 />{t.wireframe}
+        </button>
+        <button type="button" aria-pressed={!!p.render.showSkeleton}
+          onClick={() => run(() => p.onRender({ showSkeleton: !p.render.showSkeleton }))}>
+          <Bone />{t.skeleton}
         </button>
         <button type="button" onClick={() => run(p.onHide)}><EyeOff />{t.hideChrome}</button>
       </div>

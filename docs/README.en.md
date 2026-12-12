@@ -29,7 +29,7 @@ Move your head, blink or smile. A 47-layer character follows along in your brows
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./studio-mobile.gif" alt="Mobile Studio · Sori · Expression sheet" width="22%" /></a>
 </p>
 
-Open the character picker, try a wink, then press **W** to see the mesh. On a phone, tap **Expressions** to try the same controls.
+Open the character picker, try a wink, then press **W** for the mesh or **B** for the skeleton. You can also toggle the main character’s skeleton under **More → Display and language**. On a phone, tap **Expressions** to try the same controls.
 
 Full-size screenshots · [Desktop Studio](./studio-desktop.png)　/　[Mobile Studio](./studio-mobile.png)
 

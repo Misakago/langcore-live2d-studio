@@ -29,7 +29,7 @@
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./studio-mobile.gif" alt="モバイル版 Studio · ソリ · 表情パネル" width="22%" /></a>
 </p>
 
-左上の顔アイコンでキャラを選び、ウィンクを試したら **W** でメッシュを表示。スマホでは下部の「表情」をタップします。
+左上の顔アイコンでキャラを選び、ウィンクを試したら **W** でメッシュ、**B** でスケルトンを表示。メインキャラのスケルトンは「その他 → 表示と言語」からも切り替えられます。スマホでは下部の「表情」をタップします。
 
 原寸画像 · [PC 版 Studio](./studio-desktop.png)　/　[モバイル版 Studio](./studio-mobile.png)
 

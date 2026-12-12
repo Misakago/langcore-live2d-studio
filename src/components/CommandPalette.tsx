@@ -2,6 +2,7 @@ import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
 import { MD3_BACKDROPS, md3BackdropLabel } from '../stage/md3Backdrops';
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  Bone,
   Camera,
   WandSparkles,
   Upload,
@@ -95,6 +96,7 @@ interface CommandPaletteProps {
   onToggleAudioLipSync: () => void;
   audioActive: boolean;
   showMeshWireframe: boolean;
+  showSkeleton: boolean;
   backgroundStyle: RenderOptions['backgroundStyle'];
   onChangeRenderOptions: (patch: Partial<RenderOptions>) => void;
   onUploadBackground: () => void;
@@ -195,6 +197,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     onToggleAudioLipSync,
     audioActive,
     showMeshWireframe,
+    showSkeleton,
     backgroundStyle,
     onChangeRenderOptions,
     onUploadBackground,
@@ -426,6 +429,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           active: showMeshWireframe,
           icon: <Grid3X3 className="w-4 h-4" />,
           run: () => onChangeRenderOptions({ showMeshWireframe: !showMeshWireframe }),
+        },
+        {
+          id: 'action-skeleton',
+          group: 'actions',
+          title: `${t.skeleton}${showSkeleton ? ' (ON)' : ''}`,
+          keywords: 'skeleton bone joint rig 骨架 骨骼 关节 關節 ボーン 뼈',
+          shortcut: 'B',
+          active: showSkeleton,
+          icon: <Bone className="w-4 h-4" />,
+          run: () => onChangeRenderOptions({ showSkeleton: !showSkeleton }),
         },
         {
           id: 'action-theme',
@@ -748,6 +761,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onToggleCast,
       onToggleAccessories,
       showMeshWireframe,
+      showSkeleton,
       t,
       theme,
       trackingMode,

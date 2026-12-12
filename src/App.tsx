@@ -556,6 +556,7 @@ export function App() {
   const [activeVowelId, setActiveVowelId] = useState<VowelPreset['id'] | null>('REST');
   const [renderOptions, setRenderOptions] = useState<RenderOptions>(() => ({
     showMeshWireframe: false,
+    showSkeleton: false,
     showPivots: false,
     showBounds: false,
     backgroundStyle: initialQueryRef.current.obsMode
@@ -604,6 +605,7 @@ export function App() {
 
   const stageRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const skeletonRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -2143,7 +2145,8 @@ export function App() {
       } else if (castActive) {
         rendererRef.current?.render(
           finalParams,
-          applyActorView(effectiveOpts, cast.main, mainViewRef.current)
+          applyActorView(effectiveOpts, cast.main, mainViewRef.current),
+          skeletonRef.current
         );
         // Guests never draw debug overlays; they share the stage zoom / pan.
         const stageView = stageViewRef.current;
@@ -2164,7 +2167,7 @@ export function App() {
           );
         }
       } else {
-        rendererRef.current?.render(finalParams, effectiveOpts);
+        rendererRef.current?.render(finalParams, effectiveOpts, skeletonRef.current);
       }
 
       uiSyncAccum += dt;
@@ -4332,6 +4335,9 @@ export function App() {
       } else if (lower === 'w') {
         e.preventDefault();
         setRenderOptions((p) => ({ ...p, showMeshWireframe: !p.showMeshWireframe }));
+      } else if (lower === 'b' && !e.repeat) {
+        e.preventDefault();
+        setRenderOptions((p) => ({ ...p, showSkeleton: !p.showSkeleton }));
       } else if (lower === 'd') {
         e.preventDefault();
         handleToggleTheme();
@@ -4628,6 +4634,19 @@ export function App() {
             transform: isSwitchingCharacter ? 'scale(0.985)' : 'scale(1)',
           }}
         />
+
+        {renderOptions.showSkeleton && !isObsMode && !petStatus.open && !miniStageOpen &&
+          !holoCardOpen && !sarCardOpen && !mobileFeedback && (
+            <canvas
+              ref={skeletonRef}
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full z-10 pointer-events-none stage-canvas-transition"
+              style={{
+                opacity: isSwitchingCharacter ? 0.65 : 1,
+                transform: isSwitchingCharacter ? 'scale(0.985)' : 'scale(1)',
+              }}
+            />
+          )}
 
         {holoCardOpen && !isObsMode && !petStatus.open && !miniStageOpen && (
           <Suspense fallback={null}>
@@ -5281,6 +5300,7 @@ export function App() {
           onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
           audioActive={petStatus.open ? petStatus.audioActive : audioActive}
           showMeshWireframe={renderOptions.showMeshWireframe}
+          showSkeleton={!!renderOptions.showSkeleton}
           backgroundStyle={renderOptions.backgroundStyle}
           onChangeRenderOptions={handleChangeRenderOptions}
           onUploadBackground={handlePickBackground}

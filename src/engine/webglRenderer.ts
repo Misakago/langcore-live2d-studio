@@ -10,6 +10,7 @@ import {
 } from '../types/live2d';
 import type { RigBustConfig, EyeGazeConfig } from '../characters/types';
 import { resolveCanvasPixelCoords } from '../types/petBridge';
+import { drawSkeletonOverlay, skeletonBones } from './skeletonOverlay';
 import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
 import { applyGripOffsetInPlace, gripAxisBreaks, sampleGridInto, type GripGridMesh } from './gripBinding';
 import {
@@ -202,6 +203,30 @@ interface LoadedPart {
   needsDeform: boolean;
   bufferDirty: boolean;
   lastMetaOpacity: number;
+}
+
+// One branch per moving part. Skip face detail and stacked torso / shading layers.
+function skeletonGroup({ role }: LoadedPart) {
+  switch (role) {
+    case PartRole.FACE_BASE: return 'face';
+    case PartRole.SKIRT_PLEATED: return 'skirt';
+    case PartRole.ARM_LIMB: return 'limb';
+    case PartRole.HAIR_SIDE:
+    case PartRole.HAIR_BACK_STRAND:
+    case PartRole.TWINTAIL:
+    case PartRole.AHOGE: return 'hair';
+    case PartRole.CAT_EAR:
+    case PartRole.HEAD_FIN:
+    case PartRole.MAID_HEADDRESS:
+    case PartRole.PROP_HEAD: return 'head';
+    case PartRole.WHALE_TAIL:
+    case PartRole.CLOTH_SWAY:
+    case PartRole.LOWER_BODY:
+    case PartRole.WAIST_RIBBON:
+    case PartRole.HIP_POUCH:
+    case PartRole.RIBBON: return 'cloth';
+    default: return null;
+  }
 }
 
 interface CachedRigEntry {
@@ -2787,7 +2812,7 @@ export class Live2DWebGLRenderer {
     }
   }
 
-  public render(params: ParamValues, options: RenderOptions): void {
+  public render(params: ParamValues, options: RenderOptions, skeletonCanvas?: HTMLCanvasElement | null): void {
     if (this.contextLost) return;
     const gl = this.gl;
     const manifest = this.manifest;
@@ -2984,6 +3009,17 @@ export class Live2DWebGLRenderer {
         if (!part.meta.visible || part.liveOpacity <= 0.05) continue;
         this.drawPartMesh(part, 0.45, 0, 0, 0, 1);
       }
+    }
+
+    if (options.showSkeleton && skeletonCanvas) {
+      const bones = skeletonBones(
+        [this.fBodyPivotX, this.fBodyPivotY],
+        [this.fLiveNeckBaseX, this.fLiveNeckBaseY],
+        [this.fLiveHeadPivotX, this.fLiveHeadPivotY],
+        this.parts,
+        skeletonGroup
+      );
+      drawSkeletonOverlay(skeletonCanvas, displayW, displayH, dpr, manifest, options, bones);
     }
 
     // Leave no dangling VAO bound after frame completion

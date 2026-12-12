@@ -31,7 +31,7 @@
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./docs/studio-mobile.gif" alt="移动端工作台 · 索莉 · 表情抽屉" width="22%" /></a>
 </p>
 
-桌面端点左上角头像选角色，试试眨眼，再按 **W** 查看线框。手机端点底部的「表情」，可以边切换口型边看效果。
+桌面端点左上角头像选角色，试试眨眼，按 **W** 查看线框，按 **B** 开关骨架视图。也可以从「更多 → 显示与语言」打开骨架，查看主角色的关节和部件随动作的变化。手机端点底部的「表情」，可以边切换口型边看效果。
 
 高清截图 · [桌面端工作台](./docs/studio-desktop.png)　/　[移动端工作台](./docs/studio-mobile.png)
 

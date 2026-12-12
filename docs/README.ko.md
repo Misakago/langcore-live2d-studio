@@ -29,7 +29,7 @@
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./studio-mobile.gif" alt="모바일 Studio · 소리 · 표정 패널" width="22%" /></a>
 </p>
 
-왼쪽 위 초상화에서 캐릭터를 고른 뒤 윙크를 해 보고 **W** 키로 메시를 확인하세요. 휴대폰에서는 하단의 표정 탭을 누르세요.
+왼쪽 위 초상화에서 캐릭터를 고른 뒤 윙크를 해 보고 **W** 키로 메시를, **B** 키로 골격을 확인하세요. 「더보기 → 화면 및 언어」에서도 메인 캐릭터의 골격 표시를 전환할 수 있습니다. 휴대폰에서는 하단의 표정 탭을 누르세요.
 
 원본 이미지 · [데스크톱 Studio](./studio-desktop.png)　/　[모바일 Studio](./studio-mobile.png)
 
