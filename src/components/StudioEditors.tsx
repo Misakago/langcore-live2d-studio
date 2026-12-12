@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -17,9 +17,10 @@ import { useI18n } from '../i18n/translations';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
 import { PartPreviewModal } from './PartPreviewModal';
 import { useStudioExtras } from './studioI18nExtras';
-import { buildPhysicsToggleItems, filterAndGroupParts, PART_GROUP_ORDER } from './studioPanelModel';
-
-type PartFilter = 'all' | 'face' | 'hair' | 'body' | 'accessory';
+import {
+  buildPhysicsToggleItems, filterAndGroupParts, filterLayerView, INITIAL_LAYER_VIEW,
+  PART_GROUP_ORDER, toggleLayerGroup, type PartFilter,
+} from './studioPanelModel';
 
 const PART_FILTERS: PartFilter[] = ['all', 'face', 'hair', 'body', 'accessory'];
 
@@ -150,15 +151,10 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
   }) => {
     const { locale, t, getPartLabel } = useI18n();
     const extras = useStudioExtras(locale);
-    const [partFilter, setPartFilter] = useState<PartFilter>('all');
-    const [partQuery, setPartQuery] = useState('');
+    const searchInput = useRef<HTMLInputElement>(null);
+    const [layerView, setLayerView] = useState(INITIAL_LAYER_VIEW);
+    const { filter: partFilter, query: partQuery, expanded } = layerView;
     const [previewPartId, setPreviewPartId] = useState<string | null>(null);
-    const [collapsedPartGroups, setCollapsedPartGroups] = useState<Record<string, boolean>>({});
-    const autoExpandAllGroups = partQuery.trim().length > 0 || partFilter !== 'all';
-    const isGroupClosed = (group: string) => collapsedPartGroups[group] ?? !autoExpandAllGroups;
-    const togglePartGroup = (group: string) => {
-      setCollapsedPartGroups({ ...collapsedPartGroups, [group]: !isGroupClosed(group) });
-    };
 
     const handleClosePreview = useCallback(() => setPreviewPartId(null), []);
 
@@ -167,11 +163,7 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
       [manifest?.parts, partFilter, partQuery, getPartLabel]
     );
 
-    const setAllPartGroups = (collapsed: boolean) => {
-      const next: Record<string, boolean> = {};
-      for (const g of PART_GROUP_ORDER) next[g] = collapsed;
-      setCollapsedPartGroups(next);
-    };
+    const anyOpen = groupedParts.some(({ group }) => expanded.includes(group));
 
     return (
       <>
@@ -186,13 +178,11 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
           >
             <Search className="w-3.5 h-3.5 text-[var(--md-sys-color-on-surface-variant)] shrink-0" />
             <input
+              ref={searchInput}
               type="search"
               aria-label={extras.searchLayersPlaceholder}
               value={partQuery}
-              onChange={(e) => {
-                setPartQuery(e.target.value);
-                setCollapsedPartGroups({});
-              }}
+              onChange={(e) => setLayerView(filterLayerView(layerView, partFilter, e.target.value))}
               placeholder={extras.searchLayersPlaceholder}
               className="flex-1 bg-transparent text-[11.5px] outline-none min-w-0 placeholder:text-[var(--md-sys-color-on-surface-variant)]"
               style={{ color: 'var(--md-sys-color-on-surface)' }}
@@ -201,8 +191,8 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
               <button
                 type="button"
                 onClick={() => {
-                  setPartQuery('');
-                  setCollapsedPartGroups({});
+                  setLayerView(filterLayerView(layerView, partFilter, ''));
+                  searchInput.current?.focus({ preventScroll: true });
                 }}
                 aria-label={extras.clearSearch}
                 className="w-5 h-5 rounded-full flex items-center justify-center cursor-pointer"
@@ -280,10 +270,7 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
                     key={fid}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => {
-                      setPartFilter(fid);
-                      setCollapsedPartGroups({});
-                    }}
+                    onClick={() => setLayerView(filterLayerView(layerView, fid, partQuery))}
                     className="md3-interactive px-2 py-0.5 rounded-full text-[11px] font-medium cursor-pointer"
                     style={{
                       background: active
@@ -304,14 +291,11 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
             {groupedParts.length > 1 && (
               <button
                 type="button"
-                onClick={() => {
-                  const anyOpen = groupedParts.some((g) => !isGroupClosed(g.group));
-                  setAllPartGroups(anyOpen);
-                }}
+                onClick={() => setLayerView({ ...layerView, expanded: anyOpen ? [] : PART_GROUP_ORDER })}
                 className="text-[10.5px] font-medium px-1.5 py-0.5 rounded cursor-pointer hover:underline"
                 style={{ color: 'var(--md-sys-color-primary)' }}
               >
-                {groupedParts.some((g) => !isGroupClosed(g.group)) ? extras.collapseAll : extras.expandAll}
+                {anyOpen ? extras.collapseAll : extras.expandAll}
               </button>
             )}
           </div>
@@ -322,7 +306,7 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
             </div>
           ) : (
             groupedParts.map(({ group, items }) => {
-              const isCollapsed = isGroupClosed(group);
+              const isCollapsed = !expanded.includes(group);
               const visibleCount = items.reduce(
                 (acc, p) => acc + ((partStates[p.id]?.visible ?? true) ? 1 : 0),
                 0
@@ -346,7 +330,7 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
                     <button
                       type="button"
                       aria-expanded={!isCollapsed}
-                      onClick={() => togglePartGroup(group)}
+                      onClick={() => setLayerView(toggleLayerGroup(layerView, group))}
                       className="flex-1 min-w-0 py-0.5 flex items-center gap-1.5 text-left cursor-pointer hover:opacity-90"
                     >
                       {isCollapsed ? (
