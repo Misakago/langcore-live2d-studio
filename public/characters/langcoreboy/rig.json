@@ -1,0 +1,1163 @@
+{
+  "schema": 2,
+  "packId": "langcoreboy",
+  "contentHash": "586670b3",
+  "modelName": "语核君 LangCore Boy · Commercial NB3 Live2D v3",
+  "version": "3.0.0-commercial-nb3-full",
+  "canvasWidth": 864,
+  "canvasHeight": 1152,
+  "headPivot": [
+    432,
+    368
+  ],
+  "neckPivot": [
+    432,
+    412
+  ],
+  "eyeLCenter": [
+    480.4669926650367,
+    277.7628361858191
+  ],
+  "eyeRCenter": [
+    383.40928882438317,
+    279
+  ],
+  "mouthCenter": [
+    432,
+    337
+  ],
+  "parts": [
+    {
+      "id": "back_hair",
+      "name": "Back Hair (3-Step)",
+      "nameZh": "后发（三段摆锤）",
+      "group": "hair",
+      "zIndex": 0,
+      "pivot": [
+        432,
+        210
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/langcoreboy/parts/back_hair.png",
+      "bounds": {
+        "x": 207,
+        "y": 60,
+        "w": 452,
+        "h": 354
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ribbon_R",
+      "name": "Right Lower Ribbon",
+      "nameZh": "右垂坠机能飘带",
+      "group": "accessory",
+      "zIndex": 1,
+      "pivot": [
+        258,
+        872
+      ],
+      "meshCols": 6,
+      "meshRows": 12,
+      "src": "./characters/langcoreboy/parts/ribbon_R.png",
+      "bounds": {
+        "x": 150,
+        "y": 851,
+        "w": 133,
+        "h": 301
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_R",
+      "name": "Right Arm & Sleeve",
+      "nameZh": "右臂与机能蓬蓬袖",
+      "group": "body",
+      "zIndex": 2,
+      "pivot": [
+        292,
+        468
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/langcoreboy/parts/arm_R.png",
+      "bounds": {
+        "x": 0,
+        "y": 419,
+        "w": 359,
+        "h": 573
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_L",
+      "name": "Left Arm & Sleeve",
+      "nameZh": "左臂与机能蓬蓬袖",
+      "group": "body",
+      "zIndex": 3,
+      "pivot": [
+        572,
+        468
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/langcoreboy/parts/arm_L.png",
+      "bounds": {
+        "x": 506,
+        "y": 419,
+        "w": 357,
+        "h": 576
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_inner",
+      "name": "Inner LC Crop & Legs",
+      "nameZh": "内搭躯干与腿部",
+      "group": "body",
+      "zIndex": 4,
+      "pivot": [
+        432,
+        425
+      ],
+      "meshCols": 16,
+      "meshRows": 36,
+      "src": "./characters/langcoreboy/parts/body_inner.png",
+      "bounds": {
+        "x": 262,
+        "y": 328,
+        "w": 341,
+        "h": 824
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "neck_shadow",
+      "name": "Dynamic Chin Shadow",
+      "nameZh": "动态下颌颈影",
+      "group": "body",
+      "zIndex": 5,
+      "pivot": [
+        432,
+        374
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/neck_shadow.png",
+      "bounds": {
+        "x": 401,
+        "y": 353,
+        "w": 63,
+        "h": 30
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "body_inner"
+    },
+    {
+      "id": "skirt_pleated",
+      "name": "Pleated Skirt (Cloth)",
+      "nameZh": "独立百褶裙摆（布料物理）",
+      "group": "body",
+      "zIndex": 6,
+      "pivot": [
+        432,
+        675
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/langcoreboy/parts/skirt_pleated.png",
+      "bounds": {
+        "x": 189,
+        "y": 641,
+        "w": 484,
+        "h": 420
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "jacket_torso",
+      "name": "White Tech Jacket",
+      "nameZh": "白色机能风短外套",
+      "group": "body",
+      "zIndex": 7,
+      "pivot": [
+        432,
+        430
+      ],
+      "meshCols": 14,
+      "meshRows": 12,
+      "src": "./characters/langcoreboy/parts/jacket_torso.png",
+      "bounds": {
+        "x": 239,
+        "y": 380,
+        "w": 388,
+        "h": 359
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "strap_R",
+      "name": "Right Shoulder Strap",
+      "nameZh": "右肩垂坠菱环带",
+      "group": "accessory",
+      "zIndex": 8,
+      "pivot": [
+        324,
+        440
+      ],
+      "meshCols": 4,
+      "meshRows": 12,
+      "src": "./characters/langcoreboy/parts/strap_R.png",
+      "bounds": {
+        "x": 252,
+        "y": 413,
+        "w": 98,
+        "h": 376
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "strap_L",
+      "name": "Left Shoulder Strap",
+      "nameZh": "左肩垂坠菱环带",
+      "group": "accessory",
+      "zIndex": 9,
+      "pivot": [
+        540,
+        440
+      ],
+      "meshCols": 4,
+      "meshRows": 12,
+      "src": "./characters/langcoreboy/parts/strap_L.png",
+      "bounds": {
+        "x": 514,
+        "y": 414,
+        "w": 96,
+        "h": 303
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hip_pouch_ribbon_L",
+      "name": "Hip Pouch, Tag & LC Ribbon",
+      "nameZh": "腰包、蓝牌与 LC 飘带",
+      "group": "accessory",
+      "zIndex": 10,
+      "pivot": [
+        535,
+        715
+      ],
+      "meshCols": 10,
+      "meshRows": 16,
+      "src": "./characters/langcoreboy/parts/hip_pouch_ribbon_L.png",
+      "bounds": {
+        "x": 466,
+        "y": 691,
+        "w": 249,
+        "h": 461
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "cat_ear_R",
+      "name": "Right Cyber Cat Ear",
+      "nameZh": "右机械发光猫耳",
+      "group": "accessory",
+      "zIndex": 11,
+      "pivot": [
+        358,
+        175
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/langcoreboy/parts/cat_ear_R.png",
+      "bounds": {
+        "x": 278,
+        "y": 50,
+        "w": 125,
+        "h": 169
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "cat_ear_L",
+      "name": "Left Cyber Cat Ear",
+      "nameZh": "左机械发光猫耳",
+      "group": "accessory",
+      "zIndex": 12,
+      "pivot": [
+        506,
+        175
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/langcoreboy/parts/cat_ear_L.png",
+      "bounds": {
+        "x": 461,
+        "y": 50,
+        "w": 125,
+        "h": 169
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ear_R",
+      "name": "Right Ear (NB3 Rear)",
+      "nameZh": "右耳（反视差景深）",
+      "group": "head",
+      "zIndex": 13,
+      "pivot": [
+        345,
+        296
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/ear_R.png",
+      "bounds": {
+        "x": 321,
+        "y": 265,
+        "w": 59,
+        "h": 69
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ear_L",
+      "name": "Left Ear (NB3 Rear)",
+      "nameZh": "左耳（反视差景深）",
+      "group": "head",
+      "zIndex": 14,
+      "pivot": [
+        519,
+        296
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/ear_L.png",
+      "bounds": {
+        "x": 483,
+        "y": 265,
+        "w": 60,
+        "h": 69
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "face_base",
+      "name": "Earless Face (4x4 Bezier)",
+      "nameZh": "无耳脸部底模（四阶贝塞尔）",
+      "group": "head",
+      "zIndex": 15,
+      "pivot": [
+        432,
+        368
+      ],
+      "meshCols": 14,
+      "meshRows": 14,
+      "src": "./characters/langcoreboy/parts/face_base.png",
+      "bounds": {
+        "x": 321,
+        "y": 107,
+        "w": 222,
+        "h": 278
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "nose",
+      "name": "Nose (+2.5D Parallax)",
+      "nameZh": "鼻尖（高景深视差）",
+      "group": "face",
+      "zIndex": 16,
+      "pivot": [
+        431,
+        304
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/langcoreboy/parts/nose.png",
+      "bounds": {
+        "x": 424,
+        "y": 297,
+        "w": 15,
+        "h": 21
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_sclera",
+      "name": "Right Sclera (Mask)",
+      "nameZh": "右眼眼白（蒙版）",
+      "group": "face",
+      "zIndex": 17,
+      "pivot": [
+        383.40928882438317,
+        279
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_R_sclera.png",
+      "bounds": {
+        "x": 333,
+        "y": 244,
+        "w": 77,
+        "h": 60
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_sclera",
+      "name": "Left Sclera (Mask)",
+      "nameZh": "左眼眼白（蒙版）",
+      "group": "face",
+      "zIndex": 18,
+      "pivot": [
+        480.4669926650367,
+        277.7628361858191
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_L_sclera.png",
+      "bounds": {
+        "x": 453,
+        "y": 249,
+        "w": 58,
+        "h": 54
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_iris",
+      "name": "Right Iris (Jelly)",
+      "nameZh": "右眼虹膜（果冻物理）",
+      "group": "face",
+      "zIndex": 19,
+      "pivot": [
+        383.40928882438317,
+        279
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/langcoreboy/parts/eye_R_iris.png",
+      "bounds": {
+        "x": 360,
+        "y": 252,
+        "w": 48,
+        "h": 51
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_iris",
+      "name": "Left Iris (Jelly)",
+      "nameZh": "左眼虹膜（果冻物理）",
+      "group": "face",
+      "zIndex": 20,
+      "pivot": [
+        480.4669926650367,
+        277.7628361858191
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/langcoreboy/parts/eye_L_iris.png",
+      "bounds": {
+        "x": 453,
+        "y": 251,
+        "w": 57,
+        "h": 52
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_highlight_sub",
+      "name": "Right Sub-Sparkle",
+      "nameZh": "右眼青光次高光",
+      "group": "face",
+      "zIndex": 21,
+      "pivot": [
+        383.40928882438317,
+        279
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_R_highlight_sub.png",
+      "bounds": {
+        "x": 369,
+        "y": 280,
+        "w": 33,
+        "h": 19
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_highlight_sub",
+      "name": "Left Sub-Sparkle",
+      "nameZh": "左眼青光次高光",
+      "group": "face",
+      "zIndex": 22,
+      "pivot": [
+        480.4669926650367,
+        277.7628361858191
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_L_highlight_sub.png",
+      "bounds": {
+        "x": 461,
+        "y": 279,
+        "w": 40,
+        "h": 20
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_highlight_main",
+      "name": "Right Jelly Highlight",
+      "nameZh": "右眼果冻主高光",
+      "group": "face",
+      "zIndex": 23,
+      "pivot": [
+        383.40928882438317,
+        279
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_R_highlight_main.png",
+      "bounds": {
+        "x": 379,
+        "y": 263,
+        "w": 22,
+        "h": 28
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_highlight_main",
+      "name": "Left Jelly Highlight",
+      "nameZh": "左眼果冻主高光",
+      "group": "face",
+      "zIndex": 24,
+      "pivot": [
+        480.4669926650367,
+        277.7628361858191
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_L_highlight_main.png",
+      "bounds": {
+        "x": 458,
+        "y": 263,
+        "w": 46,
+        "h": 28
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_starry",
+      "name": "Right LangCore Star",
+      "nameZh": "右眼语核星芒（星星眼）",
+      "group": "face",
+      "zIndex": 25,
+      "pivot": [
+        383.40928882438317,
+        279
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_R_starry.png",
+      "bounds": {
+        "x": 350,
+        "y": 242,
+        "w": 70,
+        "h": 72
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_starry",
+      "name": "Left LangCore Star",
+      "nameZh": "左眼语核星芒（星星眼）",
+      "group": "face",
+      "zIndex": 26,
+      "pivot": [
+        480.4669926650367,
+        277.7628361858191
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_L_starry.png",
+      "bounds": {
+        "x": 443,
+        "y": 243,
+        "w": 71,
+        "h": 71
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_lashes_lower",
+      "name": "Right Lower Lash",
+      "nameZh": "右眼下睫毛",
+      "group": "face",
+      "zIndex": 27,
+      "pivot": [
+        383.40928882438317,
+        279
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/langcoreboy/parts/eye_R_lashes_lower.png",
+      "bounds": {
+        "x": 358,
+        "y": 288,
+        "w": 40,
+        "h": 12
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_lower",
+      "name": "Left Lower Lash",
+      "nameZh": "左眼下睫毛",
+      "group": "face",
+      "zIndex": 28,
+      "pivot": [
+        480.4669926650367,
+        277.7628361858191
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/langcoreboy/parts/eye_L_lashes_lower.png",
+      "bounds": {
+        "x": 464,
+        "y": 287,
+        "w": 40,
+        "h": 14
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_lashes_upper",
+      "name": "Right Upper Lash",
+      "nameZh": "右眼上睫毛（路径变形）",
+      "group": "face",
+      "zIndex": 29,
+      "pivot": [
+        383.40928882438317,
+        279
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_R_lashes_upper.png",
+      "bounds": {
+        "x": 334,
+        "y": 247,
+        "w": 79,
+        "h": 51
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_upper",
+      "name": "Left Upper Lash",
+      "nameZh": "左眼上睫毛（路径变形）",
+      "group": "face",
+      "zIndex": 30,
+      "pivot": [
+        480.4669926650367,
+        277.7628361858191
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_L_lashes_upper.png",
+      "bounds": {
+        "x": 449,
+        "y": 245,
+        "w": 81,
+        "h": 50
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_crease",
+      "name": "Right Double Eyelid",
+      "nameZh": "右眼双眼皮褶皱",
+      "group": "face",
+      "zIndex": 31,
+      "pivot": [
+        383.40928882438317,
+        279
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/langcoreboy/parts/eye_R_crease.png",
+      "bounds": {
+        "x": 368,
+        "y": 248,
+        "w": 40,
+        "h": 18
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_crease",
+      "name": "Left Double Eyelid",
+      "nameZh": "左眼双眼皮褶皱",
+      "group": "face",
+      "zIndex": 32,
+      "pivot": [
+        480.4669926650367,
+        277.7628361858191
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/langcoreboy/parts/eye_L_crease.png",
+      "bounds": {
+        "x": 454,
+        "y": 248,
+        "w": 39,
+        "h": 17
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_closed",
+      "name": "Right Closed Smile",
+      "nameZh": "右眼微笑闭眼",
+      "group": "face",
+      "zIndex": 33,
+      "pivot": [
+        383.40928882438317,
+        279
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_R_closed.png",
+      "bounds": {
+        "x": 335,
+        "y": 257,
+        "w": 80,
+        "h": 36
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_closed",
+      "name": "Left Closed Smile",
+      "nameZh": "左眼微笑闭眼",
+      "group": "face",
+      "zIndex": 34,
+      "pivot": [
+        480.4669926650367,
+        277.7628361858191
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/eye_L_closed.png",
+      "bounds": {
+        "x": 449,
+        "y": 257,
+        "w": 80,
+        "h": 36
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_cavity",
+      "name": "Mouth Cavity (Mask)",
+      "nameZh": "口腔内壁（蒙版）",
+      "group": "face",
+      "zIndex": 35,
+      "pivot": [
+        432,
+        337
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/langcoreboy/parts/mouth_cavity.png",
+      "bounds": {
+        "x": 406,
+        "y": 319,
+        "w": 52,
+        "h": 40
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_tongue",
+      "name": "Mouth Tongue",
+      "nameZh": "舌头（蒙版裁剪）",
+      "group": "face",
+      "zIndex": 36,
+      "pivot": [
+        432,
+        337
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/mouth_tongue.png",
+      "bounds": {
+        "x": 410,
+        "y": 326,
+        "w": 44,
+        "h": 33
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "mouth_cavity"
+    },
+    {
+      "id": "mouth_teeth",
+      "name": "Upper Teeth",
+      "nameZh": "上排牙齿（蒙版裁剪）",
+      "group": "face",
+      "zIndex": 37,
+      "pivot": [
+        432,
+        337
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/langcoreboy/parts/mouth_teeth.png",
+      "bounds": {
+        "x": 416,
+        "y": 322,
+        "w": 31,
+        "h": 11
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "mouth_cavity"
+    },
+    {
+      "id": "mouth_lip_open",
+      "name": "Open Lip Outline",
+      "nameZh": "张口唇线（A/I/E）",
+      "group": "face",
+      "zIndex": 38,
+      "pivot": [
+        432,
+        337
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/langcoreboy/parts/mouth_lip_open.png",
+      "bounds": {
+        "x": 406,
+        "y": 319,
+        "w": 52,
+        "h": 38
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_pout",
+      "name": "Rounded Pout O/U",
+      "nameZh": "嘟嘴圆唇（O/U 专用）",
+      "group": "face",
+      "zIndex": 39,
+      "pivot": [
+        432,
+        337
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/langcoreboy/parts/mouth_pout.png",
+      "bounds": {
+        "x": 415,
+        "y": 318,
+        "w": 34,
+        "h": 39
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_closed",
+      "name": "Closed Lip Line",
+      "nameZh": "闭口微笑唇线",
+      "group": "face",
+      "zIndex": 40,
+      "pivot": [
+        432,
+        337
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/langcoreboy/parts/mouth_closed.png",
+      "bounds": {
+        "x": 410,
+        "y": 328,
+        "w": 44,
+        "h": 18
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_R",
+      "name": "Right Eyebrow (Path)",
+      "nameZh": "右眉毛（三点曲线）",
+      "group": "face",
+      "zIndex": 41,
+      "pivot": [
+        388,
+        229
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/langcoreboy/parts/brow_R.png",
+      "bounds": {
+        "x": 346,
+        "y": 219,
+        "w": 65,
+        "h": 21
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_L",
+      "name": "Left Eyebrow (Path)",
+      "nameZh": "左眉毛（三点曲线）",
+      "group": "face",
+      "zIndex": 42,
+      "pivot": [
+        474.00000000000006,
+        229
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/langcoreboy/parts/brow_L.png",
+      "bounds": {
+        "x": 446,
+        "y": 219,
+        "w": 65,
+        "h": 20
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_R",
+      "name": "Right Side Hair (3-Step)",
+      "nameZh": "右侧发（独立三段摆）",
+      "group": "hair",
+      "zIndex": 43,
+      "pivot": [
+        336,
+        145
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/langcoreboy/parts/hair_side_R.png",
+      "bounds": {
+        "x": 209,
+        "y": 115,
+        "w": 177,
+        "h": 291
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_L",
+      "name": "Left Side Hair (3-Step)",
+      "nameZh": "左侧发（独立三段摆）",
+      "group": "hair",
+      "zIndex": 44,
+      "pivot": [
+        528,
+        145
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/langcoreboy/parts/hair_side_L.png",
+      "bounds": {
+        "x": 470,
+        "y": 115,
+        "w": 186,
+        "h": 289
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs",
+      "name": "Center Bangs & Crown",
+      "nameZh": "中刘海与头顶发冠",
+      "group": "hair",
+      "zIndex": 45,
+      "pivot": [
+        432,
+        130
+      ],
+      "meshCols": 14,
+      "meshRows": 12,
+      "src": "./characters/langcoreboy/parts/hair_bangs.png",
+      "bounds": {
+        "x": 274,
+        "y": 62,
+        "w": 315,
+        "h": 284
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ahoge",
+      "name": "Bouncy Ahoge",
+      "nameZh": "独立呆毛（高弹物理）",
+      "group": "hair",
+      "zIndex": 46,
+      "pivot": [
+        401,
+        74
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/langcoreboy/parts/ahoge.png",
+      "bounds": {
+        "x": 383,
+        "y": 31,
+        "w": 88,
+        "h": 55
+      },
+      "visible": true,
+      "opacity": 1
+    }
+  ],
+  "bust": {
+    "left": [
+      478.000224,
+      517.00032
+    ],
+    "right": [
+      385.999776,
+      517.00032
+    ],
+    "radius": [
+      46.000223999999996,
+      46.000512
+    ],
+    "amount": 0.45,
+    "explicit": true
+  },
+  "capabilities": {
+    "ledGlow": true,
+    "whaleTail": false,
+    "headFins": false,
+    "catEars": true,
+    "starryEyes": true,
+    "bust": true
+  },
+  "currentParams": {
+    "ParamAngleX": 8.147939376179348,
+    "ParamAngleY": -0.09997025003048268,
+    "ParamAngleZ": -2.546231055056046,
+    "ParamEyeLOpen": 1,
+    "ParamEyeROpen": 1,
+    "ParamEyeLSmile": 0,
+    "ParamEyeRSmile": 0,
+    "ParamEyeBallX": 0.2987577771265761,
+    "ParamEyeBallY": -0.004165427084603445,
+    "ParamEyeStarry": 0,
+    "ParamBrowLY": 0,
+    "ParamBrowRY": 0,
+    "ParamBrowLAngle": 0,
+    "ParamBrowRAngle": 0,
+    "ParamBrowLForm": 0,
+    "ParamBrowRForm": 0,
+    "ParamMouthOpenY": 0,
+    "ParamMouthForm": 0.25,
+    "ParamMouthFunnel": 0,
+    "ParamMouthPucker": 0,
+    "ParamMouthX": 0,
+    "ParamCheekPuff": 0,
+    "ParamCheek": 0.22,
+    "ParamBodyAngleX": 3.2252260030709916,
+    "ParamBodyAngleY": -0.02499256250762067,
+    "ParamBodyAngleZ": -1.8672361070411005,
+    "ParamArmL": -0.047973958583403906,
+    "ParamArmR": 0.0470853341386885,
+    "ParamBreath": 0.977524816598534,
+    "ParamCatEarGlow": 0.8262309583552991,
+    "ParamHairFront": 0.08735466748476028,
+    "ParamHairSide1": 0.09182024002075195,
+    "ParamHairSide2": 0.1379067450761795,
+    "ParamHairBack1": -0.028150903061032295,
+    "ParamHairBack2": 0.0608489029109478,
+    "ParamAhoge": 0.21238628029823303,
+    "ParamCatEarBounce": 0.039753690361976624,
+    "ParamEyeJellyX": -0.10114048421382904,
+    "ParamEyeJellyY": 0.0035258703865110874,
+    "ParamLashWiggle": 0.0036944441962987185,
+    "ParamSkirtSway": 0.33608555793762207,
+    "ParamRibbonSway": 1.25,
+    "ParamTailSway": -0.3132089376449585,
+    "ParamBustX": -0.07429594426869106,
+    "ParamBustY": 0.04630837638604265
+  },
+  "physicsConfig": {
+    "enabled": true,
+    "hairStiffness": 1,
+    "hairDamping": 0.72,
+    "eyeJellyIntensity": 1.15,
+    "clothIntensity": 1.15,
+    "earBounce": 1.1,
+    "bustIntensity": 1,
+    "bustSoftness": 1,
+    "breathEnabled": true,
+    "breathSpeed": 1,
+    "breathAmp": 1,
+    "autoBlink": true,
+    "blinkInterval": 3.4,
+    "ledPulse": true
+  }
+}
