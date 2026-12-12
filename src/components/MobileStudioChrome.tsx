@@ -54,6 +54,8 @@ import { CharacterSwitcher } from './CharacterSwitcher';
 import { useStudioExtras } from './studioI18nExtras';
 import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
 import { StudioSlider } from './StudioSlider';
+import { HeadDirectionPad } from './HeadDirectionPad';
+import type { HeadAngles } from './headDirections';
 import { SpeechPanel, useSpeechDict } from './SpeechPanel';
 import { useI18n } from '../i18n/translations';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
@@ -111,6 +113,7 @@ interface MobileStudioChromeProps {
   overlayCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   // Inspector (params / parts / physics)
   params: ParamValues;
+  onChangeHead?: (angles: HeadAngles) => void;
   onChangeParam: (id: ParamId, value: number) => void;
   onResetParams: () => void;
   manifest: RigManifest | null;
@@ -195,6 +198,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   videoRef,
   overlayCanvasRef,
   params,
+  onChangeHead,
   onChangeParam,
   onResetParams,
   manifest,
@@ -904,6 +908,9 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                 </div>
 
                 <div className="flex flex-col gap-0.5">
+                  {paramGroup === 'head' && onChangeHead && (
+                    <HeadDirectionPad x={params.ParamAngleX} y={params.ParamAngleY} onChange={onChangeHead} />
+                  )}
                   {activeParams.map((def) => (
                     <StudioSlider
                       key={def.id}
