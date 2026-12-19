@@ -71,7 +71,9 @@ export async function resolveFloatingRefCommitSha(
     endpointPrefix = `${options.refResolverBaseUrl.replace(/\/+$/, '')}/api/github-ref`;
   } else if (
     typeof globalThis.location?.origin === 'string' &&
-    /^https?:\/\//i.test(globalThis.location.origin)
+    /^https?:\/\//i.test(globalThis.location.origin) &&
+    (import.meta as { env?: { VITE_STATIC_HOST?: string } }).env?.VITE_STATIC_HOST !== 'true' &&
+    !globalThis.location.hostname?.endsWith('.github.io')
   ) {
     endpointPrefix = '/api/github-ref';
   }

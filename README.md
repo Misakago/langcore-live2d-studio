@@ -18,6 +18,12 @@
   - 摄像头面捕可选 30 / 60 FPS 帧率上限（`#404`）。
   - *注：保留本地自研渲染与物理引擎模块以完整支持上述亓月专属定制功能，未切换至上游 `#413` 的外置 `banana-live2d-player` 包。*
 
+## 在线体验（GitHub Pages）
+
+- 网页版地址：<https://mizauka.github.io/langcore-live2d-studio/>
+- 每次推送到 `main` 分支后，GitHub Actions（`.github/workflows/deploy.yml`）会自动执行角色包完整性检查、全量单元测试、生产构建与无损 WebP 纹理压缩，并发布至 GitHub Pages。
+- 首次启用仅需在仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
+
 ## 本地运行
 
 ```bash

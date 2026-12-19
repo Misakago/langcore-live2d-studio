@@ -15,7 +15,7 @@ if (!existsSync('public/mediapipe/wasm')) {
 }
 
 export default defineConfig({
-  base: './',
+  base: process.env.VITE_BASE || './',
   define: {
     'import.meta.env.HAS_DEFAULT_MUSIC': JSON.stringify(existsSync('public/bgm/default.m4a')),
     'import.meta.env.HAS_SAR_ART': JSON.stringify(

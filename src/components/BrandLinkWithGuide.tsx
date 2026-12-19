@@ -16,6 +16,12 @@ export function useOnlineCount(): number | null {
   useEffect(() => {
     const obs = new URLSearchParams(window.location.search).get('obs');
     if (obs === '1' || obs === 'true') return;
+    if (
+      import.meta.env.VITE_STATIC_HOST === 'true' ||
+      window.location.hostname.endsWith('.github.io')
+    ) {
+      return;
+    }
 
     const id = getOrCreatePresenceId();
     const HEARTBEAT_MS = 90_000;

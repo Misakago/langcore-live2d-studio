@@ -1,25 +1,26 @@
-name: Deploy Cloudflare Workers
+name: Deploy GitHub Pages
 
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/DISCUSSION_TEMPLATE/**'
   workflow_dispatch:
-    inputs:
-      show_dafeiyu:
-        description: Show Dafeiyu character pack (VITE_SHOW_DAFEIYU)
-        type: boolean
-        default: false
-
-concurrency:
-  group: cloudflare-production
-  cancel-in-progress: false
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Build and deploy
+  build:
+    name: Build & optimize for GitHub Pages
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -30,16 +31,19 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install
+      - name: Install dependencies
         run: npm ci
 
-      - name: Check character packs
+      - name: Check character pack integrity
         run: npm run check:packs
 
-      - name: Build
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build production bundle
         run: npm run build
         env:
-          VITE_SHOW_DAFEIYU: ${{ github.event.inputs.show_dafeiyu == 'true' && 'true' || vars.VITE_SHOW_DAFEIYU }}
+          VITE_STATIC_HOST: 'true'
 
       - name: Install WebP tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends webp
@@ -47,9 +51,22 @@ jobs:
       - name: Optimize dist textures (lossless WebP)
         run: node scripts/deploy/optimize-dist.mjs dist
 
-      - name: Deploy Workers Static Assets
-        uses: cloudflare/wrangler-action@v4
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config config/wrangler.jsonc
+          path: dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
