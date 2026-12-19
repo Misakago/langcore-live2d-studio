@@ -9,94 +9,51 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="语核酱" />
-    <meta name="application-name" content="语核酱" />
+    <meta name="apple-mobile-web-app-title" content="亓月 Studio" />
+    <meta name="application-name" content="亓月 Studio" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0e131f" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f4f6fb" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="canonical" href="https://langcore-live2d-studio.togetherconsider.workers.dev/" />
 
-    <title>语核酱 Studio · LangCore Live2D Studio — Zero-SDK WebGL2 Live2D &amp; ARKit 52 Face Tracking</title>
+    <title>亓月 QiTide Studio — Zero-SDK WebGL2 Live2D &amp; ARKit 52 Face Tracking</title>
     <meta
       name="description"
-      content="Zero-SDK WebGL2 Live2D character studio powered by Nano Banana 3 layer decomposition, Bézier FFD, Stencil jelly eyes, Physics3 coupled pendulums, local MediaPipe ARKit 52 face tracking, lip-sync, and Desktop Pet / PiP mode. 开源零 SDK WebGL2 Live2D 工作室，支持大香蕉 3 拆件、物理摆动、本地面捕与透明桌宠。"
+      content="亓月（QiTide）专属零 SDK WebGL2 Live2D 工作室，支持 83 件精拆、连续嘴型变形、吐舌限宽、耳朵与尾巴独立控制（含左右切侧）、Physics3 物理、iPhone VTS / 摄像头本地面捕与 OBS 透明源。Based on LangCore Live2D Studio (AGPL-3.0)."
     />
     <meta
       name="keywords"
-      content="Live2D, WebGL2, Zero-SDK Live2D, Nano Banana 3, ARKit 52, MediaPipe, Face Tracking, Physics3, VTuber, 语核酱, LangCore Live2D Studio, 开源 Live2D, 网页面捕, 桌面宠物"
+      content="Live2D, WebGL2, QiTide, 亓月, ARKit 52, MediaPipe, VTube Studio, Face Tracking, Physics3, VTuber, LangCore Live2D Studio"
     />
-    <meta name="author" content="Misakago / LangCore" />
-    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta name="author" content="Mizauka (based on Misakago / LangCore Live2D Studio)" />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="LangCore Live2D Studio" />
-    <meta property="og:url" content="https://langcore-live2d-studio.togetherconsider.workers.dev/" />
-    <meta property="og:title" content="语核酱 Studio · LangCore Live2D Studio — Zero-SDK WebGL2 Live2D" />
+    <meta property="og:site_name" content="亓月 QiTide Studio" />
+    <meta property="og:title" content="亓月 QiTide Studio — Zero-SDK WebGL2 Live2D" />
     <meta
       property="og:description"
-      content="Commercial-grade, zero-SDK WebGL2 Live2D studio with Nano Banana 3 part decomposition, Physics3 pendulums, local MediaPipe ARKit 52 face tracking, and Desktop Pet / PiP mode."
+      content="Dedicated WebGL2 Live2D Studio for QiTide (亓月) with continuous mouth rigging, independent ear & tail controls, Physics3 pendulums, local ARKit 52 / iPhone VTS tracking, and OBS transparent source."
     />
     <meta property="og:locale" content="zh_CN" />
     <meta property="og:locale:alternate" content="zh_TW" />
     <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:locale:alternate" content="ja_JP" />
     <meta property="og:locale:alternate" content="ko_KR" />
-
-    <!-- Twitter / X Card -->
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="语核酱 Studio · LangCore Live2D Studio — Zero-SDK WebGL2 Live2D" />
-    <meta
-      name="twitter:description"
-      content="Zero-SDK WebGL2 Live2D studio with Nano Banana 3 layer decomposition, Physics3, and local MediaPipe ARKit 52 face tracking."
-    />
-
-    <!-- Structured Data (JSON-LD) -->
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "LangCore Live2D Studio",
-        "alternateName": "语核酱 Studio",
-        "url": "https://langcore-live2d-studio.togetherconsider.workers.dev/",
-        "description": "Zero-SDK WebGL2 Live2D studio featuring Nano Banana 3 part decomposition, Bézier FFD, Stencil masking, Physics3 coupled pendulums, local MediaPipe ARKit 52 face tracking, and Desktop Pet / PiP mode.",
-        "applicationCategory": "MultimediaApplication",
-        "operatingSystem": "Web, Windows, macOS, iOS, Android",
-        "inLanguage": ["zh-CN", "zh-TW", "en", "ja", "ko"],
-        "isAccessibleForFree": true,
-        "license": "https://www.gnu.org/licenses/agpl-3.0.html",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        },
-        "author": {
-          "@type": "Person",
-          "name": "Misakago",
-          "url": "https://github.com/Misakago"
-        },
-        "sameAs": [
-          "https://github.com/Misakago/langcore-live2d-studio",
-          "https://www.bilibili.com/video/BV1vgCez2Ekv/"
-        ]
-      }
-    </script>
   </head>
   <body>
     <div id="root"></div>
     <noscript>
       <main style="max-width:720px;margin:48px auto;padding:0 20px;font-family:system-ui,-apple-system,sans-serif;line-height:1.6;">
-        <h1>LangCore Live2D Studio (语核酱 Studio)</h1>
+        <h1>亓月 QiTide Studio</h1>
         <p>
-          Zero-SDK WebGL2 Live2D character studio powered by Nano Banana 3 part decomposition, Bézier FFD,
-          Stencil masking, Physics3 coupled pendulums, and local MediaPipe ARKit 52 face tracking.
+          Dedicated Zero-SDK WebGL2 Live2D studio for QiTide (亓月), based on LangCore Live2D Studio (AGPL-3.0).
           Please enable JavaScript and WebGL2 to run the interactive studio.
         </p>
         <p>
-          <a href="https://github.com/Misakago/langcore-live2d-studio">GitHub Repository</a> ·
-          <a href="https://github.com/Misakago/langcore-live2d-studio/discussions">Community Workshop (创意工坊)</a>
+          <a href="https://github.com/Mizauka/langcore-live2d-studio">GitHub Repository</a> ·
+          <a href="https://github.com/Misakago/langcore-live2d-studio">Upstream Engine (LangCore Live2D Studio)</a>
         </p>
       </main>
     </noscript>

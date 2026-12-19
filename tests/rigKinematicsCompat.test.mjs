@@ -187,6 +187,27 @@ const GOLDEN_CHARACTERS = [
     expectedRoles: {},
     nonTailPartIds: ['cat_tail'],
   },
+  {
+    id: 'qitide',
+    capabilities: {
+      ledGlow: false,
+      tail: true,
+      tailNativeSide: 1,
+      headFins: true,
+      catEars: false,
+      starryEyes: true,
+    },
+    outfitAccessories: ['collar_zipper', 'badge_chest', 'skirt_ribbon_tassel'],
+    expectedRoles: {
+      tail: PartRole.TAIL,
+      head_fin_L_front: PartRole.HEAD_FIN,
+      head_fin_R_front: PartRole.HEAD_FIN,
+      mouth_closed: PartRole.MOUTH_CLOSED,
+      mouth_tongue_out: PartRole.MOUTH_TONGUE_OUT,
+      skirt_pleated: PartRole.SKIRT_PLEATED,
+    },
+    nonTailPartIds: ['twintail_L_center_wisp'],
+  },
 ];
 
 test(

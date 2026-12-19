@@ -5,7 +5,7 @@
     "name": "Mizauka",
     "url": "https://github.com/Mizauka"
   },
-  "order": 14,
+  "order": 0,
   "accent": "#18B8A8",
   "assetBase": "./characters/qitide",
   "rig": "rig.json",

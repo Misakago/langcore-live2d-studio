@@ -65,7 +65,6 @@ import { useI18n } from '../i18n/translations';
 import { Head9AxisToggle, LayerEditor, PhysicsEditor } from './StudioEditors';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { BrandLink } from './BrandLinkWithGuide';
-import { WorkshopShelf } from './WorkshopShelf';
 
 export type MobileSheetId =
   | 'expr'
@@ -418,10 +417,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           </div>
         )}
       </div>
-
-      {!activeSheet && !auxiliaryOpen && !holoCardOpen && (
-        <WorkshopShelf placement="mobile" />
-      )}
 
       {/* 3. Quick Floating Mode Switcher Pill (visible when no bottom sheet is open) */}
       {!activeSheet && !auxiliaryOpen && (

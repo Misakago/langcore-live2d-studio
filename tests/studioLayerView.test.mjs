@@ -5,7 +5,7 @@ import {
   INITIAL_LAYER_VIEW, PART_GROUP_ORDER, filterAndGroupParts, filterLayerView, toggleLayerGroup,
 } from '../src/components/studioPanelModel.ts';
 
-const { parts } = JSON.parse(readFileSync(new URL('../public/model/rig.json', import.meta.url), 'utf8'));
+const { parts } = JSON.parse(readFileSync(new URL('../public/characters/qitide/rig.json', import.meta.url), 'utf8'));
 const results = ({ filter, query }) => filterAndGroupParts(parts, filter, query, p => p.name).groupedParts;
 
 test('iris matches start open and can be collapsed and reopened without changing the full list', () => {

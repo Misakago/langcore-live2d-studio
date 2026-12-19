@@ -1,7 +1,7 @@
 {
-  "name": "语核酱 Studio",
-  "short_name": "语核酱",
-  "description": "Zero-SDK WebGL2 Live2D studio with Physics3, local ARKit 52 face tracking, and Nano Banana 3 character packs",
+  "name": "亓月 QiTide Studio",
+  "short_name": "亓月 Studio",
+  "description": "Dedicated Zero-SDK WebGL2 Live2D studio for QiTide (亓月) with Physics3, local ARKit 52 & iPhone VTS tracking, and independent ear & tail controls",
   "start_url": "./",
   "scope": "./",
   "id": "./",
@@ -9,5 +9,5 @@
   "display_override": ["standalone", "minimal-ui", "browser"],
   "orientation": "any",
   "background_color": "#f4f6fb",
-  "theme_color": "#2557d6"
+  "theme_color": "#18B8A8"
 }

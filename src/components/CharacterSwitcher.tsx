@@ -121,6 +121,25 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
       setPromptOpen(true);
     };
 
+    if (allPacks.length <= 1) {
+      return (
+        <div
+          className={`character-trigger ${compact ? 'h-9' : 'h-10'} cursor-default select-none`}
+          aria-label={copy.name}
+          data-tooltip={copy.tagline}
+        >
+          <span
+            className="size-7 rounded-full overflow-hidden grid place-items-center shrink-0"
+            style={{ backgroundColor: `color-mix(in srgb, ${selected.accent} 18%, transparent)` }}
+          >
+            <Portrait key={selected.id} pack={selected} name={copy.name} />
+          </span>
+          <span className="truncate font-semibold">{copy.name}</span>
+          {loading && <LoaderCircle size={16} className="animate-spin shrink-0" />}
+        </div>
+      );
+    }
+
     return (
       <>
         <button

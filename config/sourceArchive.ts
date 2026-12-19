@@ -45,8 +45,8 @@ export function sourceArchive(): Plugin {
     name: 'langcore-source-archive',
     apply: 'build',
     config() {
-      // A downloaded single-character project must not publish its user's source.
-      if (!existsSync(readme)) return;
+      // A downloaded single-character project or dedicated fork must not emit the upstream langcore bundle.
+      if (!existsSync(readme) || !existsSync('public/model/rig.json')) return;
       instructions = readFileSync(readme, 'utf8');
       const entries: Zippable = {};
       const prefix = 'langcore-live2d-studio/';

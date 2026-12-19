@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { getOrCreatePresenceId } from '../bridge/presenceId';
+import { CHARACTER_PACKS, resolvePackCopy } from '../characters/registry';
+import { useI18n } from '../i18n/translations';
 
 export const X_POST_URL = 'https://x.com/misakagogogo/status/2130546112713179347';
 export const BILIBILI_URL = 'https://www.bilibili.com/video/BV1vgCez2Ekv/';
 export const QQ_GROUP_URL = 'https://qm.qq.com/q/y1q9qcWsQa';
 export const DISCORD_URL = 'https://discord.gg/8xuhXXWG8';
-export const GITHUB_REPO_URL = 'https://github.com/Misakago/langcore-live2d-studio';
+export const GITHUB_REPO_URL = 'https://github.com/Mizauka/langcore-live2d-studio';
 
 export function useOnlineCount(): number | null {
   const [count, setCount] = useState<number | null>(null);
@@ -109,19 +111,24 @@ export const DiscordLogoIcon: React.FC<{ className?: string }> = ({ className })
 );
 
 export const BrandLink: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+  const { locale } = useI18n();
+  const singlePack = CHARACTER_PACKS.length === 1 ? CHARACTER_PACKS[0] : null;
+  const singleCopy = singlePack ? resolvePackCopy(singlePack, locale) : null;
+  const label = singleCopy ? singleCopy.studioTitle : 'LangCore';
+  const shortLabel = singleCopy ? singleCopy.name : 'LC';
   return (
     <a
-      href="./"
+      href={singlePack ? GITHUB_REPO_URL : './'}
       target="_blank"
       rel="noopener noreferrer"
       className={`inline-flex items-center gap-0.5 font-bold tracking-[-0.015em] hover:underline shrink-0 rounded-full text-[var(--md-sys-color-primary)] ${
         compact ? 'text-[13px] px-1 h-11 -ml-0.5' : 'text-[14px] px-1.5 h-10 -ml-1.5'
       }`}
-      aria-label="LangCore"
-      data-tooltip="LangCore Live2D Studio"
+      aria-label={label}
+      data-tooltip={singleCopy ? singleCopy.tagline : 'LangCore Live2D Studio'}
     >
-      <span>LangCore</span>
-      {compact && <span aria-hidden="true" className="brand-short">LC</span>}
+      <span>{label}</span>
+      {compact && <span aria-hidden="true" className="brand-short">{shortLabel}</span>}
       {!compact && <ArrowUpRight className="w-3.5 h-3.5 opacity-80" />}
     </a>
   );

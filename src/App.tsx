@@ -123,7 +123,6 @@ import type { EarTwitchSide } from './components/EarTailControls';
 import type { HeadAngles } from './components/headDirections';
 import { MiniStagePipView } from './components/MiniStagePipView';
 import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
-import { WorkshopShelf } from './components/WorkshopShelf';
 import { itemSlug } from './sarCard/sarPresets';
 import { CommandPalette } from './components/CommandPalette';
 import { CubismExportDialog, type CubismExportSummary } from './components/CubismExportDialog';
@@ -1511,12 +1510,15 @@ export function App() {
 
   // Keep browser document.title (and open Mini Stage title/lang) synced with active character pack & locale
   useEffect(() => {
-    document.title = `LangCore Live2D Studio · ${activeCopy.name}`;
+    document.title =
+      CHARACTER_PACKS.length === 1
+        ? activeCopy.studioTitle
+        : `LangCore Live2D Studio · ${activeCopy.name}`;
     if (pipWindow && !pipWindow.closed) {
       pipWindow.document.title = `${activeCopy.studioTitle} · ${t.miniStageMode}`;
       syncMiniStageTheme(pipWindow, theme, document.documentElement.lang);
     }
-  }, [activeCopy.studioTitle, pipWindow, t.miniStageMode, theme]);
+  }, [activeCopy.name, activeCopy.studioTitle, pipWindow, t.miniStageMode, theme]);
 
   // Ensure open Mini Stage is cleanly closed if main tab reloads or unmounts
   useEffect(() => {
@@ -5636,8 +5638,6 @@ export function App() {
                 onExportCubism={handleExportCubism}
                 cubismExportBusy={cubismExportBusy}
               />
-
-              <WorkshopShelf placement="desktop" />
             </>
           )}
         </>

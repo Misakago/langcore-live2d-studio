@@ -818,8 +818,11 @@ test('augmentRigManifest preserves head9Axis capabilities and tags user head acc
 
 test('all bundled character rigs parse cleanly with head9Axis fallback preserved', () => {
   const charsDir = new URL('../public/characters/', import.meta.url);
-  const langcore = JSON.parse(readFileSync(new URL('../public/model/rig.json', import.meta.url), 'utf8'));
-  assert.equal(typeof parseRigManifest(langcore, 'langcore').capabilities.head9Axis, 'boolean');
+  const langcoreUrl = new URL('../public/model/rig.json', import.meta.url);
+  if (existsSync(langcoreUrl)) {
+    const langcore = JSON.parse(readFileSync(langcoreUrl, 'utf8'));
+    assert.equal(typeof parseRigManifest(langcore, 'langcore').capabilities.head9Axis, 'boolean');
+  }
   if (!existsSync(charsDir)) return;
   for (const entry of readdirSync(charsDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
