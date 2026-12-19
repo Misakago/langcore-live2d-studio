@@ -37,3 +37,18 @@ export function hairRootWeight(band: HairRootBand | null, y: number, strandV: nu
   if (t <= 0) return 1;
   return 1 - t * t * (3 - 2 * t);
 }
+
+/**
+ * Cheek / temple support for side-attached hair strands.
+ * Outward sway (`raw * sideSign > 0`, e.g. the lower hanging side during a head tilt) passes
+ * through unchanged. Inward sway (`raw * sideSign < 0`, the raised side during a head tilt)
+ * eases smoothly into a soft ceiling `inwardCap` with unit slope at 0 (C1-smooth), so gentle
+ * breeze and small shakes stay symmetric while strong head tilts never droop across the eyes.
+ */
+export function dampInwardHairSway(raw: number, sideSign: number, inwardCap = 0.14): number {
+  if (!Number.isFinite(raw) || raw === 0 || sideSign === 0 || inwardCap <= 0) return raw;
+  const outward = raw * sideSign;
+  if (outward >= 0) return raw;
+  const inward = -outward;
+  return -inwardCap * Math.tanh(inward / inwardCap) * sideSign;
+}

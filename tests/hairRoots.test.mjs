@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hairRootBand, hairRootWeight } from '../src/engine/hairRoots.ts';
+import { dampInwardHairSway, hairRootBand, hairRootWeight } from '../src/engine/hairRoots.ts';
 
 const bangs = { x: 343, y: 84, w: 177, h: 137 };
 const back = { x: 261, y: 84, w: 343, h: 537 };
@@ -49,4 +49,28 @@ test('missing, disjoint or below-eye hair layers retain the authored parallax', 
     assert.equal(original, null);
     assert.equal(hairRootWeight(original, 100, 0), 0);
   }
+});
+
+test('dampInwardHairSway keeps outward hanging sway full-strength while softly capping raised-side inward droop', () => {
+  // Exact zero identity and center-strand (sideSign=0) passthrough
+  assert.equal(dampInwardHairSway(0, 1, 0.14), 0);
+  assert.equal(dampInwardHairSway(0, -1, 0.14), 0);
+  assert.equal(dampInwardHairSway(-0.9, 0, 0.14), -0.9);
+  assert.equal(dampInwardHairSway(0.9, 0, 0.14), 0.9);
+
+  // Outward sway (lower hanging side during head tilt) passes through untouched
+  assert.equal(dampInwardHairSway(0.95, 1, 0.14), 0.95);
+  assert.equal(dampInwardHairSway(-0.95, -1, 0.14), -0.95);
+
+  // Inward sway (raised side during head tilt) is symmetrically capped below inwardCap
+  const raisedRight = dampInwardHairSway(-1.0, 1, 0.14);
+  const raisedLeft = dampInwardHairSway(1.0, -1, 0.14);
+  assert.equal(raisedRight, -raisedLeft);
+  assert.ok(raisedRight < 0 && Math.abs(raisedRight) <= 0.14 && Math.abs(raisedRight) > 0.13);
+
+  // C1-smooth unit slope at 0 so subtle breeze/micro-sway never has a kink
+  const eps = 1e-4;
+  const slopeInward = (dampInwardHairSway(0, 1, 0.14) - dampInwardHairSway(-eps, 1, 0.14)) / eps;
+  const slopeOutward = (dampInwardHairSway(eps, 1, 0.14) - dampInwardHairSway(0, 1, 0.14)) / eps;
+  assert.ok(Math.abs(slopeInward - 1) < 1e-3 && Math.abs(slopeOutward - 1) < 1e-3);
 });
