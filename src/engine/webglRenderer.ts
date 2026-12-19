@@ -4403,8 +4403,15 @@ export class Live2DWebGLRenderer {
         case PartRole.HAIR_SIDE: {
           // Sub-segments (_mid / _tip) share parent hair_side_L/R root & continuous gv -> zero seam!
           const sideSign = isLeftPart ? 1 : -1;
-          const effSide1 = dampInwardHairSway(p.ParamHairSide1, sideSign, 0.14);
-          const effSide2 = dampInwardHairSway(p.ParamHairSide2, sideSign, 0.14);
+          const hasSplitSide = isLeftPart
+            ? p.ParamHairSideL1 !== 0 || p.ParamHairSideL2 !== 0
+            : p.ParamHairSideR1 !== 0 || p.ParamHairSideR2 !== 0;
+          const effSide1 = hasSplitSide
+            ? (isLeftPart ? p.ParamHairSideL1 : p.ParamHairSideR1)
+            : dampInwardHairSway(p.ParamHairSide1, sideSign, 0.22);
+          const effSide2 = hasSplitSide
+            ? (isLeftPart ? p.ParamHairSideL2 : p.ParamHairSideR2)
+            : dampInwardHairSway(p.ParamHairSide2, sideSign, 0.22);
           const gv = Math.max(0, Math.min(1, (by0 - sideParentTopY) / sideParentH));
           const midW = Math.sin(gv * Math.PI * 0.85);
           const tipW = Math.pow(gv, 1.75);
@@ -4429,7 +4436,7 @@ export class Live2DWebGLRenderer {
             : v;
           const tipW = Math.pow(Math.max(0, (gv - 0.18) / 0.82), 1.65);
           const phaseScale = 1 + strandLag * 0.4;
-          const effFront = dampInwardHairSway(p.ParamHairFront, part.sideSign, 0.18);
+          const effFront = dampInwardHairSway(p.ParamHairFront, part.sideSign, 0.24);
           x += effFront * 15 * tipW * phaseScale * pScale * (this.skull.active ? this.skull.strandWeight(bx0, by0) : 1);
           y -= Math.abs(effFront) * 2.8 * tipW * pScale;
           this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, gv), 0.88, 0.82, 0.05);

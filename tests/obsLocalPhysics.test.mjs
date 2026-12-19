@@ -33,7 +33,9 @@ const STUDIO_CONFIG = {
 };
 
 const PHYSICS_OUTPUTS = [
-  'ParamHairFront', 'ParamHairSide1', 'ParamHairSide2', 'ParamHairBack1', 'ParamHairBack2',
+  'ParamHairFront', 'ParamHairSide1', 'ParamHairSide2',
+  'ParamHairSideL1', 'ParamHairSideL2', 'ParamHairSideR1', 'ParamHairSideR2',
+  'ParamHairBack1', 'ParamHairBack2',
   'ParamAhoge', 'ParamCatEarBounce', 'ParamEyeJellyX', 'ParamEyeJellyY', 'ParamLashWiggle',
   'ParamSkirtSway', 'ParamRibbonSway', 'ParamTailSway', 'ParamBustX', 'ParamBustY',
 ];

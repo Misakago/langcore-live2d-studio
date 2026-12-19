@@ -120,22 +120,75 @@ export interface PendulumNodeConfig {
   scale: number;        // output multiplier
 }
 
-// Strand limit, in output units (stage deflection * scale). Past STRAND_KNEE a strand meets its bend
-// limit: stiffness rises to k*(1+STRAND_LIMIT_STIFFNESS) and damping to the critical value for that
-// stiffness, like a strand pressed into the hair around it. The swing turns around without sticking
-// and without bouncing back off the limit. The output eases into STRAND_OUTPUT_LIMIT instead of being clipped.
-const STRAND_KNEE = 1.0;
+/**
+ * C1-smooth symmetric soft clamp: exact identity inside `|value| <= limit * kneeRatio`,
+ * then eases asymptotically into `(-limit, +limit)` via tanh with unit slope at the knee.
+ * Eliminates abrupt velocity-to-zero wall stops when head, body, or physics parameters
+ * approach their travel limits.
+ */
+export function softClamp(value: number, limit: number, kneeRatio = 0.68): number {
+  if (!Number.isFinite(value) || value === 0 || !Number.isFinite(limit) || limit <= 0) return 0;
+  const r = Number.isFinite(kneeRatio) ? Math.max(0, Math.min(0.99, kneeRatio)) : 0.68;
+  const av = Math.abs(value);
+  const knee = limit * r;
+  if (av <= knee) return value;
+  const span = limit - knee;
+  const eased = knee + span * Math.tanh((av - knee) / span);
+  return value < 0 ? -eased : eased;
+}
+
+// Strand limit, in output units (stage deflection * scale).
+// Three smooth physical stages work together so fast hair/cloth/ear/tail swings decelerate
+// progressively over 8-12 frames instead of slamming abruptly from high velocity to 0:
+// 1. Directional outward cushion (STRAND_BRAKE_START -> STRAND_BRAKE_END) progressively damps
+//    outward velocity approaching the limit while relaxing smoothly on inward return (no stall).
+// 2. Gentle progressive restoring tension past STRAND_SPRING_KNEE with guaranteed critical
+//    damping (no wall shock, no chatter/bounce).
+// 3. Wide C1-smooth output saturation (STRAND_OUT_KNEE -> STRAND_OUTPUT_LIMIT) so visual tip
+//    velocity tapers smoothly to zero at maximum sweep.
+const STRAND_OUT_KNEE = 0.70;
 const STRAND_OUTPUT_LIMIT = 1.25;
-const STRAND_LIMIT_STIFFNESS = 20;
+const STRAND_BRAKE_START = 0.52;
+const STRAND_BRAKE_END = 1.18;
+const STRAND_BRAKE_CRIT_MULT = 2.35;
+const STRAND_VEL_SCALE = 0.85;
+const STRAND_SPRING_KNEE = 0.84;
+const STRAND_SPRING_CUSHION = 0.40;
+const STRAND_LIMIT_STIFFNESS = 7.0;
 // Fixed integration step: the chain advances in exact 1/480 s steps at every frame rate, carries the
 // remainder to the next frame, and outputs the state interpolated between its last two steps.
 const STRAND_SUBSTEP = 1 / 480;
 
-function strandOutput(y: number): number {
+/** Optional asymmetric cheek/temple support for left/right side-hair pendulum chains. */
+export interface PendulumAsymmetry {
+  /** +1 for screen-right side hair (inward = -X), -1 for screen-left side hair (inward = +X). */
+  outwardSign: -1 | 1;
+  /** Output-unit inward knee where soft cheek spring begins (e.g. 0.16). */
+  inwardKnee: number;
+  /** Output-unit soft asymptotic span beyond inwardKnee (e.g. 0.14). */
+  inwardSpan: number;
+  /** Output-unit outward position where progressive inward air/cheek deceleration begins (e.g. 0.45). */
+  approachStart: number;
+}
+
+function strandOutput(y: number, asym?: PendulumAsymmetry): number {
+  if (asym) {
+    const outY = y * asym.outwardSign;
+    if (outY >= 0) {
+      if (outY <= STRAND_OUT_KNEE) return y;
+      const span = STRAND_OUTPUT_LIMIT - STRAND_OUT_KNEE;
+      return (STRAND_OUT_KNEE + span * Math.tanh((outY - STRAND_OUT_KNEE) / span)) * asym.outwardSign;
+    }
+    const inY = -outY;
+    const outKnee = asym.inwardKnee + 0.06;
+    if (inY <= outKnee) return y;
+    const span = asym.inwardSpan;
+    return -(outKnee + span * Math.tanh((inY - outKnee) / span)) * asym.outwardSign;
+  }
   const ay = Math.abs(y);
-  if (ay <= STRAND_KNEE) return y;
-  const span = STRAND_OUTPUT_LIMIT - STRAND_KNEE;
-  const s = STRAND_KNEE + span * Math.tanh((ay - STRAND_KNEE) / span);
+  if (ay <= STRAND_OUT_KNEE) return y;
+  const span = STRAND_OUTPUT_LIMIT - STRAND_OUT_KNEE;
+  const s = STRAND_OUT_KNEE + span * Math.tanh((ay - STRAND_OUT_KNEE) / span);
   return y < 0 ? -s : s;
 }
 
@@ -148,13 +201,15 @@ interface PendulumNodeState {
 export class MultiPendulumChain {
   private nodes: PendulumNodeState[];
   private configs: PendulumNodeConfig[];
+  private asymmetry?: PendulumAsymmetry;
   // Time not yet integrated (in fixed steps, 0..1) and the inputs integrated over it.
   private pending = 0;
   private pendingTarget = 0;
   private pendingImpulse = 0;
 
-  constructor(configs: PendulumNodeConfig[]) {
+  constructor(configs: PendulumNodeConfig[], asymmetry?: PendulumAsymmetry) {
     this.configs = configs;
+    this.asymmetry = asymmetry;
     this.nodes = configs.map(() => ({ angle: 0, vel: 0, prevAngle: 0 }));
   }
 
@@ -190,8 +245,8 @@ export class MultiPendulumChain {
 
   /**
    * Zero-GC variant of step() writing stage outputs into a preallocated array or Float32Array.
-   * Uses progressive elastic soft-stop resistance and smooth tanh output saturation so hair
-   * and cloth glide to a weightless apex instead of slamming/bouncing off a hard clamp wall.
+   * Uses C1-smooth progressive cushion limits and optional asymmetric cheek support so hair
+   * decelerates organically to zero velocity instead of slamming abruptly into a hard stop.
    */
   public stepInto(
     dt: number,
@@ -205,6 +260,7 @@ export class MultiPendulumChain {
     const total = this.pending + frameSteps;
     const steps = Math.floor(total + 1e-9);
     const h = STRAND_SUBSTEP;
+    const asym = this.asymmetry;
 
     for (let s = 0; s < steps; s++) {
       // Each step sees the frame inputs averaged over its own fixed step, so a one-frame impulse
@@ -222,11 +278,86 @@ export class MultiPendulumChain {
         // Coupled restoring force toward parent + inertial lag from parent acceleration
         const k = (cfg.stiffness * stiffnessMult) / Math.max(0.35, cfg.length);
         const c = cfg.damping * dampingMult;
-        const limitK = k * STRAND_LIMIT_STIFFNESS;
-        const knee = STRAND_KNEE / cfg.scale;
-        const over = st.angle > knee ? st.angle - knee : st.angle < -knee ? st.angle + knee : 0;
-        st.vel += ((parentAngle - st.angle) * k + parentAccel * cfg.reaction - over * limitK) * h;
-        st.vel *= Math.exp(-(over === 0 ? c : Math.max(c, 2 * Math.sqrt(k + limitK))) * h);
+        const knee = STRAND_SPRING_KNEE / cfg.scale;
+        let limitForce = 0;
+        let damp = c;
+
+        if (asym) {
+          const sign = asym.outwardSign;
+          const outAngle = st.angle * sign;
+          const outY = outAngle * cfg.scale;
+          const outVel = st.vel * sign * cfg.scale;
+
+          // Progressive outward aerodynamic cushion (brakes fast outward travel smoothly)
+          if (outY > STRAND_BRAKE_START) {
+            const p = Math.min(1, (outY - STRAND_BRAKE_START) / (STRAND_BRAKE_END - STRAND_BRAKE_START));
+            const sp = p * p * (3 - 2 * p);
+            const dirW = 0.5 + 0.5 * Math.tanh(outVel / STRAND_VEL_SCALE);
+            const brakeCrit = STRAND_BRAKE_CRIT_MULT * Math.sqrt(k);
+            damp = Math.max(damp, c + (brakeCrit - c) * sp * dirW);
+          }
+
+          if (outAngle > knee) {
+            const over = outAngle - knee;
+            const cushion = STRAND_SPRING_CUSHION / cfg.scale;
+            const u = over < cushion ? over / cushion : 1;
+            const effK = k * STRAND_LIMIT_STIFFNESS * u;
+            limitForce -= over * effK * sign;
+            const crit = 2 * Math.sqrt(k + effK);
+            const baseGap = Math.max(0, 2 * Math.sqrt(k) - c);
+            damp = Math.max(damp, crit - baseGap * (1 - u));
+          }
+
+          // Early progressive air/cheek deceleration on the inward approach so return momentum
+          // eases smoothly to zero instead of slamming from high speed into the cheek limit.
+          const approachStart = asym.approachStart / cfg.scale;
+          const approachEnd = -(asym.inwardKnee + 0.06) / cfg.scale;
+          if (outAngle < approachStart) {
+            const prog = Math.min(1, (approachStart - outAngle) / Math.max(1e-4, approachStart - approachEnd));
+            const smoothProg = prog * prog * (3 - 2 * prog);
+            const inwardMove = 0.25 + 0.75 * (0.5 + 0.5 * Math.tanh(-outVel / STRAND_VEL_SCALE));
+            const cheekCrit = 2.15 * Math.sqrt(k);
+            damp = Math.max(damp, c + (cheekCrit - c) * smoothProg * inwardMove);
+          }
+
+          const inKnee = asym.inwardKnee / cfg.scale;
+          if (outAngle < -inKnee) {
+            const over = -inKnee - outAngle;
+            const cushion = 0.28 / cfg.scale;
+            const u = over < cushion ? over / cushion : 1;
+            const w = u * u * (3 - 2 * u);
+            const effK = k * 4.5 * w;
+            limitForce += over * effK * sign;
+            const crit = 2 * Math.sqrt(k + effK);
+            damp = Math.max(damp, c + (crit - c) * u);
+          }
+        } else {
+          const absY = Math.abs(st.angle) * cfg.scale;
+          if (absY > STRAND_BRAKE_START) {
+            const sign = st.angle >= 0 ? 1 : -1;
+            const outVel = st.vel * sign * cfg.scale;
+            const p = Math.min(1, (absY - STRAND_BRAKE_START) / (STRAND_BRAKE_END - STRAND_BRAKE_START));
+            const sp = p * p * (3 - 2 * p);
+            const dirW = 0.5 + 0.5 * Math.tanh(outVel / STRAND_VEL_SCALE);
+            const brakeCrit = STRAND_BRAKE_CRIT_MULT * Math.sqrt(k);
+            damp = Math.max(damp, c + (brakeCrit - c) * sp * dirW);
+          }
+
+          const over = st.angle > knee ? st.angle - knee : st.angle < -knee ? st.angle + knee : 0;
+          if (over !== 0) {
+            const absOver = Math.abs(over);
+            const cushion = STRAND_SPRING_CUSHION / cfg.scale;
+            const u = absOver < cushion ? absOver / cushion : 1;
+            const effK = k * STRAND_LIMIT_STIFFNESS * u;
+            limitForce = -over * effK;
+            const crit = 2 * Math.sqrt(k + effK);
+            const baseGap = Math.max(0, 2 * Math.sqrt(k) - c);
+            damp = Math.max(damp, crit - baseGap * (1 - u));
+          }
+        }
+
+        st.vel += ((parentAngle - st.angle) * k + parentAccel * cfg.reaction + limitForce) * h;
+        st.vel *= Math.exp(-damp * h);
         st.angle += st.vel * h;
 
         // Pass cascading parent motion + lag down to child segment (i + 1)
@@ -247,13 +378,19 @@ export class MultiPendulumChain {
     }
     for (let i = 0; i < this.nodes.length; i++) {
       const st = this.nodes[i];
-      out[i] = strandOutput((st.prevAngle + (st.angle - st.prevAngle) * this.pending) * this.configs[i].scale);
+      out[i] = strandOutput(
+        (st.prevAngle + (st.angle - st.prevAngle) * this.pending) * this.configs[i].scale,
+        asym
+      );
     }
   }
 
   public getOutputs(): number[] {
     return this.nodes.map((n, i) =>
-      strandOutput((n.prevAngle + (n.angle - n.prevAngle) * this.pending) * this.configs[i].scale)
+      strandOutput(
+        (n.prevAngle + (n.angle - n.prevAngle) * this.pending) * this.configs[i].scale,
+        this.asymmetry
+      )
     );
   }
 }

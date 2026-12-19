@@ -478,6 +478,11 @@ const SWAP_ON_MIRROR: ReadonlyArray<readonly [ParamId, ParamId]> = [
   ['ParamEarTwitchL', 'ParamEarTwitchR'],
 ];
 
+const SWAP_AND_NEGATE_ON_MIRROR: ReadonlyArray<readonly [ParamId, ParamId]> = [
+  ['ParamHairSideL1', 'ParamHairSideR1'],
+  ['ParamHairSideL2', 'ParamHairSideR2'],
+];
+
 /** Copy `src` into `out` with left/right motion mirrored. `out` must not alias `src`. */
 export function mirrorParams(src: ParamValues, out: ParamValues): ParamValues {
   Object.assign(out, src);
@@ -485,6 +490,10 @@ export function mirrorParams(src: ParamValues, out: ParamValues): ParamValues {
   for (const [l, r] of SWAP_ON_MIRROR) {
     out[l] = src[r];
     out[r] = src[l];
+  }
+  for (const [l, r] of SWAP_AND_NEGATE_ON_MIRROR) {
+    out[l] = -src[r];
+    out[r] = -src[l];
   }
   return out;
 }

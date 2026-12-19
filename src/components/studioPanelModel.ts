@@ -59,6 +59,14 @@ export function filterParamDefinitionsForCapabilities(
   const hasAnimalEars = capabilities.catEars || capabilities.headFins;
   return PARAM_DEFINITIONS.filter((def) => {
     if (groupId !== null && def.group !== groupId) return false;
+    if (
+      def.id === 'ParamHairSideL1' ||
+      def.id === 'ParamHairSideL2' ||
+      def.id === 'ParamHairSideR1' ||
+      def.id === 'ParamHairSideR2'
+    ) {
+      return false;
+    }
     if (!capabilities.ledGlow && def.id === 'ParamCatEarGlow') return false;
     if (
       !hasAnimalEars &&

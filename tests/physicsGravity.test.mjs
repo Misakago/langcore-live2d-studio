@@ -191,3 +191,45 @@ test('vigorous head shake produces silky hair sway without hard flat-top wall cl
   assert.equal(flatTopFrames, 0, 'hair must never flat-top freeze against a hard 1.25 wall');
   assert.ok(maxStep2 < 0.35, `expected smooth frame-to-frame tip motion without wall bounce snap, got maxStep=${maxStep2}`);
 });
+
+test('raised-side hair decelerates smoothly into cheek support without sudden velocity-to-zero brake shock', () => {
+  const engine = new Live2DPhysicsEngine();
+  const base = createDefaultParams();
+  const studioCfg = { ...TEST_PHYSICS_CONFIG, hairDamping: 0.72 };
+  const sideL = [];
+  const sideR = [];
+
+  // Snap ParamAngleZ from 0 -> -30 deg over 0.25s, then hold 2.0s (reproduces user video)
+  for (let f = 0; f < 135; f++) {
+    const u = Math.min(1, f / 15);
+    const z = -30 * (u * u * (3 - 2 * u));
+    const out = engine.update(1 / 60, { ...base, ParamAngleZ: z }, studioCfg, false);
+    sideL.push(out.ParamHairSideL2);
+    sideR.push(out.ParamHairSideR2);
+  }
+
+  // Hanging side (R, screen-left) hangs freely outward; raised side (L, screen-right) rests softly on cheek
+  const settledL = sideL[sideL.length - 1];
+  const settledR = sideR[sideR.length - 1];
+  assert.ok(settledR < -0.55, `expected lower hanging side R to hang freely, got ${settledR}`);
+  assert.ok(settledL < -0.08 && settledL > -0.25, `expected raised side L to rest gently on cheek, got ${settledL}`);
+
+  // Raised side L must never droop deeply across the face nor suffer a sudden brick-wall deceleration into its cheek limit
+  const minL = Math.min(...sideL);
+  assert.ok(minL > -0.32, `expected raised side L peak inward drape > -0.32, got ${minL}`);
+
+  let maxInwardBrake = 0;
+  for (let f = 30; f < sideL.length; f++) {
+    const vPrev = (sideL[f - 1] - sideL[f - 2]) * 60;
+    const vCurr = (sideL[f] - sideL[f - 1]) * 60;
+    // Measure deceleration while moving inward (vPrev < 0) approaching/entering cheek support (pos < 0.3)
+    if (vPrev < -0.2 && sideL[f] < 0.3) {
+      const decel = Math.abs(vCurr - vPrev) * 60;
+      if (decel > maxInwardBrake) maxInwardBrake = decel;
+    }
+  }
+  assert.ok(
+    maxInwardBrake < 45,
+    `expected smooth feather-soft cheek deceleration (< 45), got maxInwardBrake=${maxInwardBrake.toFixed(1)}`
+  );
+});

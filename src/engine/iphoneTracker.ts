@@ -6,7 +6,7 @@ import type {
   SharedStudioControl,
   TrackingTelemetry,
 } from '../types/live2d.ts';
-import { OneEuroFilter } from './bezierWarp.ts';
+import { OneEuroFilter, softClamp } from './bezierWarp.ts';
 import { mapVBridgerFineMouthAndNose } from './vbridgerMouth.ts';
 import { coupleMouthOpenWithTongueOut, mapIphoneTongueOut } from './tongueOut.ts';
 import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
@@ -208,20 +208,20 @@ export function mapIphoneHeadAngles(
   const mirrorSign = mirror ? -1 : 1;
   const screenRightSign = mirror ? 1 : -1;
   return {
-    yawDeg: clamp(
+    yawDeg: softClamp(
       wrapAngleDeltaDeg(raw.yaw - calibration.yaw) * 1.05 * headSensitivity * screenRightSign,
-      -30,
-      30
+      30,
+      0.65
     ),
-    pitchDeg: clamp(
+    pitchDeg: softClamp(
       -wrapAngleDeltaDeg(raw.pitch - calibration.pitch) * 1.05 * headSensitivity,
-      -30,
-      30
+      30,
+      0.65
     ),
-    rollDeg: clamp(
+    rollDeg: softClamp(
       wrapAngleDeltaDeg(raw.roll - calibration.roll) * 1.0 * headSensitivity * mirrorSign,
-      -30,
-      30
+      30,
+      0.65
     ),
   };
 }
@@ -799,7 +799,7 @@ export class IPhoneVtsTracker {
       headSens,
       config.mirror
     );
-    const posLeanX = clamp((rawPosX - this.calibration.posX) * 0.9 * mirrorSign, -8, 8);
+    const posLeanX = softClamp((rawPosX - this.calibration.posX) * 0.9 * mirrorSign, 8, 0.65);
 
     // Eyes (Apple TrueDepth ARKit 52 via VTube Studio iOS UDP)
     // VTS iOS emits front-camera/image-side *Left/*Right blendshape names (swapped relative to
@@ -824,12 +824,12 @@ export class IPhoneVtsTracker {
     const browUpR = bs.browOuterUpRight ?? 0;
     const browDownL = bs.browDownLeft ?? 0;
     const browDownR = bs.browDownRight ?? 0;
-    const rawBrowLY = clamp((browUpL * 0.72 + browUpInner * 0.62 - browDownL * 1.05) * 1.28, -1, 1);
-    const rawBrowRY = clamp((browUpR * 0.72 + browUpInner * 0.62 - browDownR * 1.05) * 1.28, -1, 1);
-    const rawBrowLAngle = clamp((browUpInner * 0.95 - browDownL) * 0.85, -1, 1);
-    const rawBrowRAngle = clamp((browUpInner * 0.95 - browDownR) * 0.85, -1, 1);
-    const rawBrowLForm = clamp((browUpL + browUpInner * 0.58 - browDownL) * 0.85, -1, 1);
-    const rawBrowRForm = clamp((browUpR + browUpInner * 0.58 - browDownR) * 0.85, -1, 1);
+    const rawBrowLY = softClamp((browUpL * 0.72 + browUpInner * 0.62 - browDownL * 1.05) * 1.28, 1, 0.72);
+    const rawBrowRY = softClamp((browUpR * 0.72 + browUpInner * 0.62 - browDownR * 1.05) * 1.28, 1, 0.72);
+    const rawBrowLAngle = softClamp((browUpInner * 0.95 - browDownL) * 0.85, 1, 0.72);
+    const rawBrowRAngle = softClamp((browUpInner * 0.95 - browDownR) * 0.85, 1, 0.72);
+    const rawBrowLForm = softClamp((browUpL + browUpInner * 0.58 - browDownL) * 0.85, 1, 0.72);
+    const rawBrowRForm = softClamp((browUpR + browUpInner * 0.58 - browDownR) * 0.85, 1, 0.72);
 
     // Mouth, Jaw, Cheek & Eye-Smile ARKit Channels (VTS iOS swapped L/R naming)
     const mouthCheek = computeArkitMouthCheekParams({
@@ -851,9 +851,9 @@ export class IPhoneVtsTracker {
       ParamAngleX: yawDeg,
       ParamAngleY: pitchDeg,
       ParamAngleZ: rollDeg,
-      ParamBodyAngleX: clamp(yawDeg * 0.38 + posLeanX * 0.5, -15, 15),
-      ParamBodyAngleY: clamp(pitchDeg * 0.24, -10, 10),
-      ParamBodyAngleZ: clamp(rollDeg * 0.44 + posLeanX * 0.35, -12, 12),
+      ParamBodyAngleX: softClamp(yawDeg * 0.38 + posLeanX * 0.5, 15, 0.65),
+      ParamBodyAngleY: softClamp(pitchDeg * 0.24, 10, 0.65),
+      ParamBodyAngleZ: softClamp(rollDeg * 0.44 + posLeanX * 0.35, 12, 0.65),
       ParamBodyPosX: bodyPosX,
       ParamBodyPosY: bodyPosY,
       ParamBodyPosZ: bodyPosZ,
@@ -875,7 +875,7 @@ export class IPhoneVtsTracker {
       ParamMouthForm: mouthCheek.mouthForm,
       ParamMouthFunnel: mouthCheek.mouthFunnel,
       ParamMouthPucker: mouthCheek.mouthPucker,
-      ParamMouthX: clamp(mouthCheek.mouthX + fineMouth.asymmetricMouthX, -1, 1),
+      ParamMouthX: softClamp(mouthCheek.mouthX + fineMouth.asymmetricMouthX, 1, 0.72),
       ParamCheekPuff: mouthCheek.cheekPuff,
       ParamCheek: mouthCheek.cheek,
       ParamMouthTongueOut: tongueOut,

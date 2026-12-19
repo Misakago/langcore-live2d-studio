@@ -1,6 +1,6 @@
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import type { FaceTrackingConfig, ParamId, ParamValues, TrackingTelemetry } from '../types/live2d.ts';
-import { OneEuroFilter } from './bezierWarp.ts';
+import { OneEuroFilter, softClamp } from './bezierWarp.ts';
 import { computeEyeAndGazeParams } from './petFaceCompensation.ts';
 import { mapVBridgerFineMouthAndNose } from './vbridgerMouth.ts';
 import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
@@ -175,9 +175,9 @@ export function mapWebcamHeadAngles(
   const mirrorSign = mirror ? -1 : 1;
   const screenRightSign = mirror ? 1 : -1;
   return {
-    yawDeg: clamp((raw.yaw - calibration.yaw) * 1.18 * headSensitivity * mirrorSign, -30, 30),
-    pitchDeg: clamp(-(raw.pitch - calibration.pitch) * 1.28 * headSensitivity, -30, 30),
-    rollDeg: clamp((raw.roll - calibration.roll) * 1.08 * headSensitivity * screenRightSign, -30, 30),
+    yawDeg: softClamp((raw.yaw - calibration.yaw) * 1.18 * headSensitivity * mirrorSign, 30, 0.65),
+    pitchDeg: softClamp(-(raw.pitch - calibration.pitch) * 1.28 * headSensitivity, 30, 0.65),
+    rollDeg: softClamp((raw.roll - calibration.roll) * 1.08 * headSensitivity * screenRightSign, 30, 0.65),
   };
 }
 
@@ -682,12 +682,12 @@ export class WebcamFaceTracker {
     const browUpR = bs.browOuterUpRight ?? 0;
     const browDownL = bs.browDownLeft ?? 0;
     const browDownR = bs.browDownRight ?? 0;
-    const rawBrowLY = clamp((browUpL * 0.72 + browUpInner * 0.52 - browDownL * 1.15) * 1.28, -1, 1);
-    const rawBrowRY = clamp((browUpR * 0.72 + browUpInner * 0.52 - browDownR * 1.15) * 1.28, -1, 1);
-    const rawBrowLAngle = clamp((browUpInner - browDownL) * 0.95, -1, 1);
-    const rawBrowRAngle = clamp((browUpInner - browDownR) * 0.95, -1, 1);
-    const rawBrowLForm = clamp((browUpL + browUpInner * 0.5 - browDownL) * 0.85, -1, 1);
-    const rawBrowRForm = clamp((browUpR + browUpInner * 0.5 - browDownR) * 0.85, -1, 1);
+    const rawBrowLY = softClamp((browUpL * 0.72 + browUpInner * 0.52 - browDownL * 1.15) * 1.28, 1, 0.72);
+    const rawBrowRY = softClamp((browUpR * 0.72 + browUpInner * 0.52 - browDownR * 1.15) * 1.28, 1, 0.72);
+    const rawBrowLAngle = softClamp((browUpInner - browDownL) * 0.95, 1, 0.72);
+    const rawBrowRAngle = softClamp((browUpInner - browDownR) * 0.95, 1, 0.72);
+    const rawBrowLForm = softClamp((browUpL + browUpInner * 0.5 - browDownL) * 0.85, 1, 0.72);
+    const rawBrowRForm = softClamp((browUpR + browUpInner * 0.5 - browDownR) * 0.85, 1, 0.72);
 
     // Mouth, Jaw, Cheek & Eye-Smile ARKit Channels (parity-aligned with iPhone tracker)
     const mouthCheek = computeArkitMouthCheekParams({
@@ -708,9 +708,9 @@ export class WebcamFaceTracker {
       ParamAngleX: yawDeg,
       ParamAngleY: pitchDeg,
       ParamAngleZ: rollDeg,
-      ParamBodyAngleX: clamp(yawDeg * 0.36, -15, 15),
-      ParamBodyAngleY: clamp(pitchDeg * 0.22, -10, 10),
-      ParamBodyAngleZ: clamp(rollDeg * 0.4, -12, 12),
+      ParamBodyAngleX: softClamp(yawDeg * 0.36, 15, 0.65),
+      ParamBodyAngleY: softClamp(pitchDeg * 0.22, 10, 0.65),
+      ParamBodyAngleZ: softClamp(rollDeg * 0.4, 12, 0.65),
       ParamBodyPosX: bodyPosX,
       ParamBodyPosY: bodyPosY,
       ParamBodyPosZ: bodyPosZ,
@@ -730,7 +730,7 @@ export class WebcamFaceTracker {
       ParamMouthForm: mouthCheek.mouthForm,
       ParamMouthFunnel: mouthCheek.mouthFunnel,
       ParamMouthPucker: mouthCheek.mouthPucker,
-      ParamMouthX: clamp(mouthCheek.mouthX + fineMouth.asymmetricMouthX, -1, 1),
+      ParamMouthX: softClamp(mouthCheek.mouthX + fineMouth.asymmetricMouthX, 1, 0.72),
       ParamCheekPuff: mouthCheek.cheekPuff,
       ParamCheek: mouthCheek.cheek,
       ParamMouthPress: fineMouth.mouthPress,

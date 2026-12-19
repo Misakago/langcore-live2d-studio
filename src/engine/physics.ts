@@ -4,7 +4,7 @@ import {
   type PhysicsConfig,
   type PhysicsExternalForce,
 } from '../types/live2d.ts';
-import { MultiPendulumChain } from './bezierWarp.ts';
+import { MultiPendulumChain, softClamp } from './bezierWarp.ts';
 
 // Time constant (s) of the low-pass applied to clamped drive signals. ~3/4 of a 30 Hz tracker
 // frame: long enough to spread a held pose update over its sample period at any render rate,
@@ -37,6 +37,24 @@ export class Live2DPhysicsEngine {
     { length: 0.95, reaction: 1.0, damping: 5.5, stiffness: 46, scale: 0.85 },
     { length: 1.25, reaction: 1.15, damping: 4.4, stiffness: 36, scale: 1.15 },
   ]);
+
+  // Cheek/temple-supported per-side side-hair chains: hanging side gets full outward swing,
+  // raised side smoothly cushions toward the cheek instead of hitting a sudden clip wall.
+  private hairSideLChain = new MultiPendulumChain(
+    [
+      { length: 0.95, reaction: 1.0, damping: 5.5, stiffness: 46, scale: 0.85 },
+      { length: 1.25, reaction: 1.15, damping: 4.4, stiffness: 36, scale: 1.15 },
+    ],
+    { outwardSign: 1, inwardKnee: 0.16, inwardSpan: 0.14, approachStart: 0.45 }
+  );
+
+  private hairSideRChain = new MultiPendulumChain(
+    [
+      { length: 0.95, reaction: 1.0, damping: 5.5, stiffness: 46, scale: 0.85 },
+      { length: 1.25, reaction: 1.15, damping: 4.4, stiffness: 36, scale: 1.15 },
+    ],
+    { outwardSign: -1, inwardKnee: 0.16, inwardSpan: 0.14, approachStart: 0.45 }
+  );
 
   private hairBackChain = new MultiPendulumChain([
     { length: 1.15, reaction: 0.92, damping: 5.0, stiffness: 38, scale: 0.85 },
@@ -133,6 +151,8 @@ export class Live2DPhysicsEngine {
   public reset(): void {
     this.hairFrontChain.reset();
     this.hairSideChain.reset();
+    this.hairSideLChain.reset();
+    this.hairSideRChain.reset();
     this.hairBackChain.reset();
     this.ahogeChain.reset();
     this.catEarChain.reset();
@@ -213,16 +233,20 @@ export class Live2DPhysicsEngine {
     if (nextTimer === 0 && Math.abs(angle) < 1e-4 && Math.abs(vel) < 1e-4) {
       return [0, 0, 0];
     }
-    const accel = -165 * angle + drive;
-    let nextVel = (vel + accel * dt) * Math.exp(-8.8 * dt);
-    let nextAngle = angle + nextVel * dt;
-    if (nextAngle > 2.2) {
-      nextAngle = 2.2;
-      if (nextVel > 0) nextVel = 0;
-    } else if (nextAngle < -2.2) {
-      nextAngle = -2.2;
-      if (nextVel < 0) nextVel = 0;
+    const earKnee = 1.5;
+    const earOver = angle > earKnee ? angle - earKnee : angle < -earKnee ? angle + earKnee : 0;
+    let limitForce = 0;
+    let damp = 8.8;
+    if (earOver !== 0) {
+      const u = Math.min(1, Math.abs(earOver) / 0.7);
+      const effK = 165 * 4.5 * u;
+      limitForce = -earOver * effK;
+      const crit = 2 * Math.sqrt(165 + effK);
+      damp = Math.max(damp, crit - Math.max(0, 2 * Math.sqrt(165) - damp) * (1 - u));
     }
+    const accel = -165 * angle + drive + limitForce;
+    const nextVel = (vel + accel * dt) * Math.exp(-damp * dt);
+    const nextAngle = Math.max(-2.6, Math.min(2.6, angle + nextVel * dt));
     return [nextAngle, nextVel, nextTimer];
   }
 
@@ -319,9 +343,9 @@ export class Live2DPhysicsEngine {
       this.vpxLp += ((curPosX - this.prevPosX) / dt - this.vpxLp) * lp;
       this.vpyLp += ((curPosY - this.prevPosY) / dt - this.vpyLp) * lp;
       this.vpzLp += ((curPosZ - this.prevPosZ) / dt - this.vpzLp) * lp;
-      const vpx = Math.max(-8, Math.min(8, this.vpxLp));
-      const vpy = Math.max(-8, Math.min(8, this.vpyLp));
-      const vpz = Math.max(-8, Math.min(8, this.vpzLp));
+      const vpx = softClamp(this.vpxLp, 8, 0.68);
+      const vpy = softClamp(this.vpyLp, 8, 0.68);
+      const vpz = softClamp(this.vpzLp, 8, 0.68);
       const vgx = (out.ParamEyeBallX - this.prevGazeX) / dt;
       const vgy = (out.ParamEyeBallY - this.prevGazeY) / dt;
       const vEyeOpen = (avgEyeOpen - this.prevEyeOpen) / dt;
@@ -381,6 +405,31 @@ export class Live2DPhysicsEngine {
       );
       out.ParamHairSide1 = this.stageScratch[0];
       out.ParamHairSide2 = this.stageScratch[1];
+
+      // Per-side cheek-supported side-hair chains (L = screen-right +1, R = screen-left -1)
+      const sideGravityL = headGravityTilt < 0 ? headGravityTilt * 0.2 : headGravityTilt;
+      this.hairSideLChain.stepInto(
+        dt,
+        sideGravityL + breeze1,
+        hairImpulse * 1.15,
+        kMult,
+        dMult,
+        this.stageScratch
+      );
+      out.ParamHairSideL1 = this.stageScratch[0];
+      out.ParamHairSideL2 = this.stageScratch[1];
+
+      const sideGravityR = headGravityTilt > 0 ? headGravityTilt * 0.2 : headGravityTilt;
+      this.hairSideRChain.stepInto(
+        dt,
+        sideGravityR + breeze1,
+        hairImpulse * 1.15,
+        kMult,
+        dMult,
+        this.stageScratch
+      );
+      out.ParamHairSideR1 = this.stageScratch[0];
+      out.ParamHairSideR2 = this.stageScratch[1];
 
       // Back Hair 2-Stage Coupled Chain
       this.hairBackChain.stepInto(
@@ -543,6 +592,10 @@ export class Live2DPhysicsEngine {
       this.vpxLp = this.vpyLp = this.vpzLp = this.bustFxLp = this.bustFyLp = 0;
       out.ParamEarTwitchL = 0;
       out.ParamEarTwitchR = 0;
+      out.ParamHairSideL1 = 0;
+      out.ParamHairSideL2 = 0;
+      out.ParamHairSideR1 = 0;
+      out.ParamHairSideR2 = 0;
       out.ParamBustX = 0;
       out.ParamBustY = 0;
     }
@@ -618,29 +671,82 @@ export class Live2DPhysicsEngine {
     fx = this.bustFxLp;
     const fyMax = kY * 1.4;
     const fxMax = kX * 1.4;
-    fy = fy > fyMax ? fyMax : fy < -fyMax ? -fyMax : fy;
-    fx = fx > fxMax ? fxMax : fx < -fxMax ? -fxMax : fx;
+    fy = softClamp(fy, fyMax, 0.7);
+    fx = softClamp(fx, fxMax, 0.7);
 
     // Static gravity sag in the rolled body frame (local gravity gains a +X component).
     const targetX = (out.ParamBodyAngleZ / 12) * 0.22 + extGravX * 0.26;
     const targetY = extGravY * 0.16;
 
-    const steps = dt > 0.025 ? 2 : 1;
+    // Smooth progressive cushion & directional outward air-brake replace the old hard bounce wall
+    // so vigorous jumps/turns decelerate softly without a velocity-to-zero snap.
+    const steps = Math.max(2, Math.ceil(dt / (1 / 240)));
     const h = dt / steps;
-    const decay = Math.exp(-c * h);
+    const bustBrakeStart = 0.80;
+    const bustBrakeEnd = 1.55;
+    const bustSpringKnee = 1.05;
+    const bustSpringCushion = 0.55;
+
     for (let i = 0; i < steps; i++) {
-      this.bustVY += (fy + (targetY - this.bustY) * kY) * h;
-      this.bustVY *= decay;
+      // Y axis
+      let limitFy = 0;
+      let dampY = c;
+      const absY = Math.abs(this.bustY);
+      if (absY > bustBrakeStart) {
+        const signY = this.bustY >= 0 ? 1 : -1;
+        const p = Math.min(1, (absY - bustBrakeStart) / (bustBrakeEnd - bustBrakeStart));
+        const sp = p * p * (3 - 2 * p);
+        const dirW = 0.5 + 0.5 * Math.tanh((this.bustVY * signY) / 1.2);
+        dampY = Math.max(dampY, c + (2.2 * Math.sqrt(kY) - c) * sp * dirW);
+      }
+      const overY =
+        this.bustY > bustSpringKnee
+          ? this.bustY - bustSpringKnee
+          : this.bustY < -bustSpringKnee
+            ? this.bustY + bustSpringKnee
+            : 0;
+      if (overY !== 0) {
+        const u = Math.min(1, Math.abs(overY) / bustSpringCushion);
+        const effK = kY * 6.0 * u;
+        limitFy = -overY * effK;
+        const crit = 2 * Math.sqrt(kY + effK);
+        dampY = Math.max(dampY, crit - Math.max(0, 2 * Math.sqrt(kY) - c) * (1 - u));
+      }
+      this.bustVY += (fy + (targetY - this.bustY) * kY + limitFy) * h;
+      this.bustVY *= Math.exp(-dampY * h);
       this.bustY += this.bustVY * h;
-      this.bustVX += (fx + (targetX - this.bustX) * kX) * h;
-      this.bustVX *= decay;
+
+      // X axis
+      let limitFx = 0;
+      let dampX = c;
+      const absX = Math.abs(this.bustX);
+      if (absX > bustBrakeStart) {
+        const signX = this.bustX >= 0 ? 1 : -1;
+        const p = Math.min(1, (absX - bustBrakeStart) / (bustBrakeEnd - bustBrakeStart));
+        const sp = p * p * (3 - 2 * p);
+        const dirW = 0.5 + 0.5 * Math.tanh((this.bustVX * signX) / 1.2);
+        dampX = Math.max(dampX, c + (2.2 * Math.sqrt(kX) - c) * sp * dirW);
+      }
+      const overX =
+        this.bustX > bustSpringKnee
+          ? this.bustX - bustSpringKnee
+          : this.bustX < -bustSpringKnee
+            ? this.bustX + bustSpringKnee
+            : 0;
+      if (overX !== 0) {
+        const u = Math.min(1, Math.abs(overX) / bustSpringCushion);
+        const effK = kX * 6.0 * u;
+        limitFx = -overX * effK;
+        const crit = 2 * Math.sqrt(kX + effK);
+        dampX = Math.max(dampX, crit - Math.max(0, 2 * Math.sqrt(kX) - c) * (1 - u));
+      }
+      this.bustVX += (fx + (targetX - this.bustX) * kX + limitFx) * h;
+      this.bustVX *= Math.exp(-dampX * h);
       this.bustX += this.bustVX * h;
     }
-    const lim = 1.6;
-    if (this.bustY > lim) { this.bustY = lim; this.bustVY *= -0.3; }
-    else if (this.bustY < -lim) { this.bustY = -lim; this.bustVY *= -0.3; }
-    if (this.bustX > lim) { this.bustX = lim; this.bustVX *= -0.3; }
-    else if (this.bustX < -lim) { this.bustX = -lim; this.bustVX *= -0.3; }
+    // Extreme safety guard only against numeric overflow
+    this.bustY = Math.max(-2.4, Math.min(2.4, this.bustY));
+    this.bustX = Math.max(-2.4, Math.min(2.4, this.bustX));
 
     // Pendulum arc: a sideways swing also lifts the tissue a little.
     const yArc = this.bustY - 0.12 * this.bustX * this.bustX;

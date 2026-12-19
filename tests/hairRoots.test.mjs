@@ -62,15 +62,17 @@ test('dampInwardHairSway keeps outward hanging sway full-strength while softly c
   assert.equal(dampInwardHairSway(0.95, 1, 0.14), 0.95);
   assert.equal(dampInwardHairSway(-0.95, -1, 0.14), -0.95);
 
-  // Inward sway (raised side during head tilt) is symmetrically capped below inwardCap
-  const raisedRight = dampInwardHairSway(-1.0, 1, 0.14);
-  const raisedLeft = dampInwardHairSway(1.0, -1, 0.14);
+  // Inward sway (raised side during head tilt) is symmetrically damped below inwardCap without freezing flat
+  const raisedRight = dampInwardHairSway(-1.0, 1, 0.22);
+  const raisedLeft = dampInwardHairSway(1.0, -1, 0.22);
   assert.equal(raisedRight, -raisedLeft);
-  assert.ok(raisedRight < 0 && Math.abs(raisedRight) <= 0.14 && Math.abs(raisedRight) > 0.13);
+  assert.ok(raisedRight < 0 && Math.abs(raisedRight) < 0.22 && Math.abs(raisedRight) > 0.16);
+  // Still smoothly responsive between 0.5 and 1.0 (never a flat zero-velocity wall)
+  assert.ok(Math.abs(dampInwardHairSway(-1.0, 1, 0.22)) - Math.abs(dampInwardHairSway(-0.5, 1, 0.22)) > 0.02);
 
   // C1-smooth unit slope at 0 so subtle breeze/micro-sway never has a kink
   const eps = 1e-4;
-  const slopeInward = (dampInwardHairSway(0, 1, 0.14) - dampInwardHairSway(-eps, 1, 0.14)) / eps;
-  const slopeOutward = (dampInwardHairSway(eps, 1, 0.14) - dampInwardHairSway(0, 1, 0.14)) / eps;
+  const slopeInward = (dampInwardHairSway(0, 1, 0.22) - dampInwardHairSway(-eps, 1, 0.22)) / eps;
+  const slopeOutward = (dampInwardHairSway(eps, 1, 0.22) - dampInwardHairSway(0, 1, 0.22)) / eps;
   assert.ok(Math.abs(slopeInward - 1) < 1e-3 && Math.abs(slopeOutward - 1) < 1e-3);
 });

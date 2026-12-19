@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Live2DPhysicsEngine } from '../src/engine/physics.ts';
-import { MultiPendulumChain } from '../src/engine/bezierWarp.ts';
+import { MultiPendulumChain, softClamp } from '../src/engine/bezierWarp.ts';
+import { mapIphoneHeadAngles } from '../src/engine/iphoneTracker.ts';
+import { mapWebcamHeadAngles } from '../src/engine/faceTracker.ts';
 import { createDefaultParams } from '../src/types/live2d.ts';
 
 // App defaults (src/App.tsx DEFAULT_PHYSICS_CONFIG) with auto-blink and LED pulse off.
@@ -233,14 +235,117 @@ test('a strand swung far past its range turns around no more often than it would
   }
 });
 
-test('a strand inside its range moves exactly as if it had no limit', () => {
+test('a strand inside its linear core moves exactly as if it had no limit', () => {
   for (const [name, chain] of Object.entries(CHAINS)) {
     const probe = Math.max(...sway(chain, 60, 0.5, 0.01).map(Math.abs));
-    const gain = (0.01 * 0.9) / probe; // peaks at 0.9, just inside the range
+    const gain = (0.01 * 0.48) / probe; // peaks at 0.48, inside the 0.52 progressive cushion onset
     const half = sway(chain, 60, 0.5, gain / 2);
     const full = sway(chain, 60, 0.5, gain);
     const peak = Math.max(...full.map(Math.abs));
-    assert.ok(peak > 0.85 && peak < 1.0, `${name} peak ${peak}`);
+    assert.ok(peak > 0.44 && peak < 0.52, `${name} peak ${peak}`);
     full.forEach((y, i) => assert.ok(Math.abs(y - 2 * half[i]) <= 1e-12 * Math.max(1, Math.abs(y)), `${name} frame ${i}: ${y} vs ${2 * half[i]}`));
+  }
+});
+
+test('all strands and bust decelerate progressively into their limits without a velocity-to-zero cliff', () => {
+  // Fast head + body whip reproducing vigorous live tracking movement into max sweep.
+  const engine = new Live2DPhysicsEngine();
+  const base = createDefaultParams();
+  for (let i = 0; i < 60; i++) engine.update(1 / 60, base, QUIET, false);
+
+  const channels = [
+    'ParamHairFront',
+    'ParamHairSide1',
+    'ParamHairSide2',
+    'ParamHairSideL2',
+    'ParamHairSideR2',
+    'ParamHairBack2',
+    'ParamAhoge',
+    'ParamSkirtSway',
+    'ParamRibbonSway',
+    'ParamTailSway',
+    'ParamBustX',
+    'ParamBustY',
+  ];
+  const traces = Object.fromEntries(channels.map((c) => [c, []]));
+
+  for (let i = 0; i < 120; i++) {
+    const t = i / 60;
+    const u = Math.min(1, t / 0.24);
+    const s = u * u * (3 - 2 * u);
+    const out = engine.update(
+      1 / 60,
+      {
+        ...base,
+        ParamAngleX: 30 * s,
+        ParamAngleZ: -30 * s,
+        ParamBodyAngleX: 15 * s,
+        ParamBodyAngleZ: -12 * s,
+        ParamBodyPosX: 0.9 * s,
+        ParamBodyPosY: -0.7 * s,
+      },
+      QUIET,
+      false
+    );
+    for (const c of channels) traces[c].push(out[c]);
+  }
+
+  for (const c of channels) {
+    const ys = traces[c];
+    const maxAbs = Math.max(...ys.map(Math.abs));
+    assert.ok(Number.isFinite(maxAbs) && maxAbs <= 1.25, `${c} exceeded limit: ${maxAbs}`);
+    // Verify smooth braking: no single 60 Hz frame loses more than 42% of peak speed while
+    // approaching an extremity (a hard wall stop drops 65-85% of velocity in 1-2 frames).
+    const vs = ys.map((y, i) => (i === 0 ? 0 : (y - ys[i - 1]) * 60));
+    const maxV = Math.max(...vs.map(Math.abs));
+    let maxFrameVelDrop = 0;
+    for (let i = 2; i < vs.length; i++) {
+      // Only measure deceleration toward zero when moving away from center near outer travel
+      if (Math.abs(ys[i - 1]) > 0.55 && ys[i - 1] * vs[i - 1] > 0) {
+        const drop = Math.abs(vs[i - 1]) - Math.abs(vs[i]);
+        if (drop > maxFrameVelDrop) maxFrameVelDrop = drop;
+      }
+    }
+    const maxAllowedDrop = Math.max(1.5, maxV * 0.42);
+    assert.ok(
+      maxFrameVelDrop <= maxAllowedDrop,
+      `${c} decelerated too abruptly near limit: 1-frame velocity drop ${maxFrameVelDrop.toFixed(2)}/s > ${maxAllowedDrop.toFixed(2)}/s (peakV=${maxV.toFixed(2)}/s)`
+    );
+  }
+});
+
+test('softClamp and head trackers ease smoothly into +/-30 deg without abrupt wall stops', () => {
+  // Exact identity inside knee, C1 smooth across knee, strictly bounded below limit
+  assert.ok(Object.is(softClamp(0, 30, 0.65), 0));
+  assert.ok(Object.is(softClamp(-0, 30, 0.65), 0));
+  assert.equal(softClamp(19.5, 30, 0.65), 19.5);
+  assert.equal(softClamp(-12, 30, 0.65), -12);
+  assert.ok(softClamp(1000, 30, 0.65) <= 30 && softClamp(1000, 30, 0.65) > 29.99);
+
+  // Check continuous slope (C1) across the knee at 19.5 deg
+  const eps = 1e-4;
+  const slopeLeft = (softClamp(19.5, 30, 0.65) - softClamp(19.5 - eps, 30, 0.65)) / eps;
+  const slopeRight = (softClamp(19.5 + eps, 30, 0.65) - softClamp(19.5, 30, 0.65)) / eps;
+  assert.ok(Math.abs(slopeLeft - 1) < 1e-4 && Math.abs(slopeRight - 1) < 1e-4);
+
+  // Sweep raw roll from 0 -> 45 deg at steady 1 deg/frame: output velocity must taper smoothly,
+  // never jumping directly from ~1.0 deg/frame to 0.0 deg/frame as a hard clamp does.
+  const zeroCal = { yaw: 0, pitch: 0, roll: 0 };
+  for (const [label, mapper] of [
+    ['iphone', (r) => mapIphoneHeadAngles({ yaw: 0, pitch: 0, roll: -r }, zeroCal, 1, true).rollDeg],
+    ['webcam', (r) => mapWebcamHeadAngles({ yaw: 0, pitch: 0, roll: r }, zeroCal, 1, true).rollDeg],
+  ]) {
+    const angles = Array.from({ length: 46 }, (_, deg) => mapper(deg));
+    const steps = angles.slice(1).map((a, i) => a - angles[i]);
+    let maxStepDrop = 0;
+    for (let i = 1; i < steps.length; i++) {
+      const drop = steps[i - 1] - steps[i];
+      if (drop > maxStepDrop) maxStepDrop = drop;
+    }
+    assert.ok(angles[angles.length - 1] <= 30 && angles[angles.length - 1] > 28.5, `${label} end=${angles[angles.length - 1]}`);
+    assert.ok(
+      maxStepDrop < 0.12,
+      `${label} head limit has abrupt velocity cliff: max slope drop ${maxStepDrop.toFixed(4)} deg/deg`
+    );
   }
 });
