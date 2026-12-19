@@ -6,6 +6,11 @@ import {
 } from '../types/live2d.ts';
 import { MultiPendulumChain } from './bezierWarp.ts';
 
+// Time constant (s) of the low-pass applied to clamped drive signals. ~3/4 of a 30 Hz tracker
+// frame: long enough to spread a held pose update over its sample period at any render rate,
+// short enough to sit well above the chains' 0.5-2.6 Hz modes.
+const DRIVE_LOWPASS_TAU = 0.025;
+
 /**
  * WebGL2 Coupled Pendulum Physics Engine
  *
@@ -25,21 +30,21 @@ import { MultiPendulumChain } from './bezierWarp.ts';
  */
 export class Live2DPhysicsEngine {
   private hairFrontChain = new MultiPendulumChain([
-    { length: 0.95, reaction: 0.72, damping: 4.5, stiffness: 36, scale: 0.92 },
+    { length: 0.8, reaction: 0.95, damping: 6.4, stiffness: 52, scale: 1.0 },
   ]);
 
   private hairSideChain = new MultiPendulumChain([
-    { length: 1.15, reaction: 0.76, damping: 3.6, stiffness: 30, scale: 0.85 },
-    { length: 1.55, reaction: 0.92, damping: 2.5, stiffness: 20, scale: 1.08 },
+    { length: 0.95, reaction: 1.0, damping: 5.5, stiffness: 46, scale: 0.85 },
+    { length: 1.25, reaction: 1.15, damping: 4.4, stiffness: 36, scale: 1.15 },
   ]);
 
   private hairBackChain = new MultiPendulumChain([
-    { length: 1.35, reaction: 0.72, damping: 3.4, stiffness: 24, scale: 0.85 },
-    { length: 1.8, reaction: 0.88, damping: 2.3, stiffness: 16, scale: 1.08 },
+    { length: 1.15, reaction: 0.92, damping: 5.0, stiffness: 38, scale: 0.85 },
+    { length: 1.45, reaction: 1.1, damping: 4.0, stiffness: 30, scale: 1.15 },
   ]);
 
   private ahogeChain = new MultiPendulumChain([
-    { length: 0.75, reaction: 1.05, damping: 3.0, stiffness: 48, scale: 1.05 },
+    { length: 0.65, reaction: 1.45, damping: 3.6, stiffness: 68, scale: 1.15 },
   ]);
 
   private catEarChain = new MultiPendulumChain([
@@ -107,12 +112,17 @@ export class Live2DPhysicsEngine {
   private prevGazeY = 0;
   private prevEyeOpen = 1;
   private prevInitialized = false;
-  // Smoothed angular velocities filter out asynchronous VTS/webcam packet spikes without adding static lag
+  // Low-passed drive signals filter out asynchronous 30 Hz tracker spikes frame-rate independently.
   private smoothVx = 0;
   private smoothVy = 0;
   private smoothVz = 0;
   private smoothVbx = 0;
   private smoothVbz = 0;
+  private vpxLp = 0;
+  private vpyLp = 0;
+  private vpzLp = 0;
+  private bustFxLp = 0;
+  private bustFyLp = 0;
 
   private elapsed = 0;
   private blinkTimer = 2.4;
@@ -153,6 +163,7 @@ export class Live2DPhysicsEngine {
     this.smoothVz = 0;
     this.smoothVbx = 0;
     this.smoothVbz = 0;
+    this.vpxLp = this.vpyLp = this.vpzLp = this.bustFxLp = this.bustFyLp = 0;
     this.prevInitialized = false;
     this.blinkPhase = -1;
     this.blinkTimer = 2.2;
@@ -289,28 +300,28 @@ export class Live2DPhysicsEngine {
         this.prevGazeY = out.ParamEyeBallY;
         this.prevEyeOpen = avgEyeOpen;
         this.prevInitialized = true;
+        this.smoothVx = this.smoothVy = this.smoothVz = this.smoothVbx = this.smoothVbz = 0;
+        this.vpxLp = this.vpyLp = this.vpzLp = this.bustFxLp = this.bustFyLp = 0;
       }
-      const rawVx = (out.ParamAngleX - this.prevAngleX) / dt;
-      const rawVy = (out.ParamAngleY - this.prevAngleY) / dt;
-      const rawVz = (out.ParamAngleZ - this.prevAngleZ) / dt;
-      const rawVbx = (out.ParamBodyAngleX - this.prevBodyX) / dt;
-      const rawVbz = (out.ParamBodyAngleZ - this.prevBodyZ) / dt;
-      // Exponential velocity smoothing (tau ~ 28ms) removes harsh VTS UDP packet-step spikes
-      // while preserving immediate first-frame inertial kick on rapid head rolls.
-      const velAlpha = 1 - Math.exp(-dt / 0.028);
-      this.smoothVx += (rawVx - this.smoothVx) * velAlpha;
-      this.smoothVy += (rawVy - this.smoothVy) * velAlpha;
-      this.smoothVz += (rawVz - this.smoothVz) * velAlpha;
-      this.smoothVbx += (rawVbx - this.smoothVbx) * velAlpha;
-      this.smoothVbz += (rawVbz - this.smoothVbz) * velAlpha;
+      // Tracker poses arrive held (~30 Hz), so the frame that carries an update spikes to Δ/dt.
+      // Low-pass with a fixed time constant before clamping so drive & soft-limits stay frame-rate independent.
+      const lp = 1 - Math.exp(-dt / DRIVE_LOWPASS_TAU);
+      this.smoothVx += ((out.ParamAngleX - this.prevAngleX) / dt - this.smoothVx) * lp;
+      this.smoothVy += ((out.ParamAngleY - this.prevAngleY) / dt - this.smoothVy) * lp;
+      this.smoothVz += ((out.ParamAngleZ - this.prevAngleZ) / dt - this.smoothVz) * lp;
+      this.smoothVbx += ((out.ParamBodyAngleX - this.prevBodyX) / dt - this.smoothVbx) * lp;
+      this.smoothVbz += ((out.ParamBodyAngleZ - this.prevBodyZ) / dt - this.smoothVbz) * lp;
       const vx = this.smoothVx;
       const vy = this.smoothVy;
       const vz = this.smoothVz;
       const vbx = this.smoothVbx;
       const vbz = this.smoothVbz;
-      const vpx = Math.max(-8, Math.min(8, (curPosX - this.prevPosX) / dt));
-      const vpy = Math.max(-8, Math.min(8, (curPosY - this.prevPosY) / dt));
-      const vpz = Math.max(-8, Math.min(8, (curPosZ - this.prevPosZ) / dt));
+      this.vpxLp += ((curPosX - this.prevPosX) / dt - this.vpxLp) * lp;
+      this.vpyLp += ((curPosY - this.prevPosY) / dt - this.vpyLp) * lp;
+      this.vpzLp += ((curPosZ - this.prevPosZ) / dt - this.vpzLp) * lp;
+      const vpx = Math.max(-8, Math.min(8, this.vpxLp));
+      const vpy = Math.max(-8, Math.min(8, this.vpyLp));
+      const vpz = Math.max(-8, Math.min(8, this.vpzLp));
       const vgx = (out.ParamEyeBallX - this.prevGazeX) / dt;
       const vgy = (out.ParamEyeBallY - this.prevGazeY) / dt;
       const vEyeOpen = (avgEyeOpen - this.prevEyeOpen) / dt;
@@ -346,10 +357,7 @@ export class Live2DPhysicsEngine {
       // in +Y-down canvas space, so world gravity (0, +1) projects onto +X — matching stepBust).
       const headGravityTilt =
         (out.ParamAngleZ / 30) * 0.72 + (out.ParamBodyAngleZ / 15) * 0.35 + extGravX * 0.72;
-      const rawHairImpulse = (-vx * 0.015 - vz * 0.022 - vbz * 0.028) * 14 - vpx * 7.5 - extImpX * 13;
-      // Smooth tanh compression prevents sudden head-snap spikes from slamming hair into extreme arcs
-      // while preserving crisp inertial lag on rapid head rolls.
-      const hairImpulse = 34 * Math.tanh(rawHairImpulse / 34);
+      const hairImpulse = (-vx * 0.015 - vz * 0.022 - vbz * 0.028) * 14 - vpx * 7.5 - extImpX * 13;
 
       // Front Bangs
       this.hairFrontChain.stepInto(
@@ -388,14 +396,13 @@ export class Live2DPhysicsEngine {
 
       // Bouncy Ahoge reacts delightfully to nods, head rolls, breathing & happy/starry emotions!
       const happyPerk = ((out.ParamEyeLSmile + out.ParamEyeRSmile) * 0.5) * 0.2 + out.ParamEyeStarry * 0.28;
-      const rawAhogeImpulse =
+      const ahogeImpulse =
         (-vx * 0.021 - vz * 0.032 + vy * 0.02) * 16 -
         vpx * 8.5 +
         vpy * 6.0 +
         vpz * 3.0 -
         extImpX * 14 +
         extImpY * 12;
-      const ahogeImpulse = 36 * Math.tanh(rawAhogeImpulse / 36);
       this.ahogeChain.stepInto(
         dt,
         headGravityTilt * 0.85 + breeze1 * 1.6 + happyPerk,
@@ -500,9 +507,9 @@ export class Live2DPhysicsEngine {
       let burstImpulse = 0;
       if (this.tailWagBurstRemaining > 0) {
         burstEnv = Math.sin((this.tailWagBurstRemaining / 0.95) * Math.PI);
-        this.tailWagBurstPhase += dt * 7.4;
-        burstTarget = Math.sin(this.tailWagBurstPhase) * burstEnv * this.tailWagBurstAmp * 1.05;
-        burstImpulse = Math.cos(this.tailWagBurstPhase) * burstEnv * this.tailWagBurstAmp * 16.0;
+        this.tailWagBurstPhase += dt * 7.0;
+        burstTarget = Math.sin(this.tailWagBurstPhase) * burstEnv * this.tailWagBurstAmp * 1.15;
+        burstImpulse = Math.cos(this.tailWagBurstPhase) * burstEnv * this.tailWagBurstAmp * 11.0;
         this.tailWagBurstRemaining = Math.max(0, this.tailWagBurstRemaining - dt);
       }
       const activeWag = Math.min(1, Math.max(manualWag, burstEnv * this.tailWagBurstAmp));
@@ -523,7 +530,7 @@ export class Live2DPhysicsEngine {
         dMult * (0.82 - activeWag * 0.14),
         this.stageScratch
       );
-      out.ParamTailSway = Math.max(-1.2, Math.min(1.2, this.stageScratch[2]));
+      out.ParamTailSway = this.stageScratch[2];
 
       this.stepBust(dt, out, config, vx, vy, vbx, vbz, vpx, vpy, vpz, extGravX, extGravY, extImpX, extImpY);
     } else {
@@ -532,6 +539,8 @@ export class Live2DPhysicsEngine {
       this.earTwitchL = this.earTwitchVL = this.earTwitchTimerL = 0;
       this.earTwitchR = this.earTwitchVR = this.earTwitchTimerR = 0;
       this.tailWagBurstRemaining = 0;
+      this.smoothVx = this.smoothVy = this.smoothVz = this.smoothVbx = this.smoothVbz = 0;
+      this.vpxLp = this.vpyLp = this.vpzLp = this.bustFxLp = this.bustFyLp = 0;
       out.ParamEarTwitchL = 0;
       out.ParamEarTwitchR = 0;
       out.ParamBustX = 0;
@@ -600,7 +609,13 @@ export class Live2DPhysicsEngine {
     let fy = vby * 2.7 + vBreath * 13 + vy * 0.3 + vpy * 18 + vpz * 11 + extImpY * 22;
     // Chest swings toward +X with BodyAngleX / BodyPosX / +roll → tissue lags toward −X.
     let fx = -vbx * 1.45 - vbz * 1.8 - vx * 0.25 - vpx * 16 - extImpX * 18;
-    // Clamp tracker spikes so a single noisy frame can't fling the mesh.
+    // Clamp tracker spikes so a single noisy frame can't fling the mesh. Low-pass first so the
+    // clamp acts per unit time, not per render frame.
+    const lp = 1 - Math.exp(-dt / DRIVE_LOWPASS_TAU);
+    this.bustFyLp += (fy - this.bustFyLp) * lp;
+    this.bustFxLp += (fx - this.bustFxLp) * lp;
+    fy = this.bustFyLp;
+    fx = this.bustFxLp;
     const fyMax = kY * 1.4;
     const fxMax = kX * 1.4;
     fy = fy > fyMax ? fyMax : fy < -fyMax ? -fyMax : fy;
