@@ -193,7 +193,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
       return (
         <aside
           data-tour="inspector"
-          className="fixed top-[76px] right-3 z-20 w-[312px] max-w-[calc(100vw-1.5rem)] rounded-[16px] hig-material overflow-hidden"
+          className="fixed top-[76px] right-3 z-20 w-[312px] max-w-[calc(100vw-1.5rem)] rounded-none hig-material overflow-hidden"
         >
           <button
             type="button"
@@ -218,7 +218,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
       <>
         <aside
           data-tour="inspector"
-          className="fixed top-[76px] bottom-3 right-3 z-20 w-[312px] max-w-[calc(100vw-1.5rem)] rounded-[20px] hig-material flex flex-col overflow-hidden"
+          className="fixed top-[76px] bottom-3 right-3 z-20 w-[312px] max-w-[calc(100vw-1.5rem)] rounded-none hig-material flex flex-col overflow-hidden"
         >
           {/* Segmented Inspector Tabs + Collapse Button */}
           <div
@@ -269,7 +269,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
               <div className="flex flex-col gap-2">
                 {hasEarTail && (
                   <div
-                    className="rounded-[14px] overflow-hidden"
+                    className="rounded-none border border-[var(--divider-hairline)] overflow-hidden"
                     style={{
                       background: 'var(--md-sys-color-surface-container-low)',
                       border: '1px solid var(--md-sys-color-outline-variant)',
@@ -348,7 +348,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                   return (
                     <div
                       key={groupId}
-                      className="rounded-[14px] overflow-hidden"
+                      className="rounded-none border border-[var(--divider-hairline)] overflow-hidden"
                       style={{
                         background: 'var(--md-sys-color-surface-container-low)',
                         border: '1px solid var(--md-sys-color-outline-variant)',

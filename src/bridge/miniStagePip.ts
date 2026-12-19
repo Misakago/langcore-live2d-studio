@@ -232,9 +232,18 @@ export function syncMiniStageTheme(
   lang?: string
 ): void {
   if (!pipWindow?.document?.documentElement) return;
-  pipWindow.document.documentElement.setAttribute('data-theme', theme);
+  const targetRoot = pipWindow.document.documentElement;
+  targetRoot.setAttribute('data-theme', theme);
+  if (typeof document !== 'undefined' && document.documentElement) {
+    const surface = document.documentElement.getAttribute('data-surface-mode');
+    if (surface) targetRoot.setAttribute('data-surface-mode', surface);
+    const accent = document.documentElement.getAttribute('data-accent');
+    if (accent) targetRoot.setAttribute('data-accent', accent);
+    const inlineCss = document.documentElement.getAttribute('style');
+    if (inlineCss) targetRoot.setAttribute('style', inlineCss);
+  }
   if (lang) {
-    pipWindow.document.documentElement.lang = lang;
+    targetRoot.lang = lang;
   }
 }
 

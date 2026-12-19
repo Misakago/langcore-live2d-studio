@@ -3,8 +3,15 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
   Check, Copy, Camera, ChevronDown, CircleHelp, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
-  Moon, Music2, Ribbon, Sun, Upload, Users, X,
+  Moon, Music2, Palette, Ribbon, Sun, Upload, Users, X,
 } from 'lucide-react';
+import {
+  VALANCE_PALETTES,
+  VALANCE_UI_COPY,
+  type ValanceAccentScheme,
+  type ValancePaletteId,
+  type ValanceSurfaceMode,
+} from '../theme/valanceTheme';
 import { useI18n } from '../i18n/translations';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import { STAGE_COPY } from '../stage/stageI18n';
@@ -22,6 +29,12 @@ interface Props {
   mobile: boolean;
   online: string | null;
   theme: 'light' | 'dark';
+  valancePalette?: ValancePaletteId;
+  valanceSurface?: ValanceSurfaceMode;
+  valanceAccent?: ValanceAccentScheme;
+  onSelectValancePalette?: (id: ValancePaletteId, e?: React.MouseEvent) => void;
+  onSelectValanceSurface?: (mode: ValanceSurfaceMode, e?: React.MouseEvent) => void;
+  onToggleValanceAccent?: (e?: React.MouseEvent) => void;
   render: RenderOptions;
   stageThemeLabel?: string;
   backdrop: Md3Backdrop | null;
@@ -41,7 +54,7 @@ interface Props {
   onSnapshot: () => void;
   onExport: () => void;
   onImport: () => void;
-  onTheme: () => void;
+  onTheme: (e?: React.MouseEvent) => void;
   onHide: () => void;
   onTour: () => void;
   onClose: () => void;
@@ -73,7 +86,7 @@ export function ShareFallback({ url, title, note, onClose }: { url: string; titl
         {note && <span className="mt-2 block">{note}</span>}
         <textarea readOnly autoFocus value={url} rows={4} onFocus={selectCopyField}
           onClick={selectCopyField}
-          className="mt-3 w-full rounded-xl bg-[var(--md-sys-color-surface-container)] p-3 text-base" />
+          className="mt-3 w-full rounded-none border border-[var(--divider-hairline)] bg-[var(--md-sys-color-surface-container)] p-3 text-base" />
       </label>
     </Panel>
   );
@@ -194,7 +207,7 @@ export function StudioTools(p: Props) {
       <p className="text-xs mt-2 text-[var(--md-sys-color-on-surface-variant)]">{t.lookHint}</p>
       <h3>{t.displaySettings}</h3>
       <div className="tool-grid">
-        <button type="button" onClick={p.onTheme}>{p.theme === 'dark' ? <Sun /> : <Moon />}{t.toggleTheme}</button>
+        <button type="button" onClick={(e) => p.onTheme(e)}>{p.theme === 'dark' ? <Sun /> : <Moon />}{t.toggleTheme}</button>
         <button type="button" aria-pressed={p.render.showMeshWireframe}
           onClick={() => run(() => p.onRender({ showMeshWireframe: !p.render.showMeshWireframe }))}>
           <Grid3X3 />{t.wireframe}
@@ -202,6 +215,54 @@ export function StudioTools(p: Props) {
         <button type="button" onClick={() => run(p.onHide)}><EyeOff />{t.hideChrome}</button>
         <button type="button" onClick={() => run(p.onTour)}><CircleHelp />{t.tourReplay}</button>
       </div>
+      {p.onSelectValancePalette && p.onSelectValanceSurface && (
+        <>
+          <h3>{VALANCE_UI_COPY[locale].sectionTitle}</h3>
+          <div className="valance-theme-block">
+            <div className="valance-palette-grid" role="group" aria-label={VALANCE_UI_COPY[locale].paletteLabel}>
+              {VALANCE_PALETTES.map((pal) => (
+                <button
+                  key={pal.id}
+                  type="button"
+                  className="valance-palette-chip"
+                  aria-pressed={(p.valancePalette ?? 'valance') === pal.id}
+                  onClick={(e) => p.onSelectValancePalette?.(pal.id, e)}
+                >
+                  <span className="valance-palette-dots" aria-hidden="true">
+                    <span className="valance-palette-dot" style={{ background: pal.primaryHex }} />
+                    <span className="valance-palette-dot" style={{ background: pal.secondaryHex }} />
+                  </span>
+                  <span className="truncate">{pal.names[locale]}</span>
+                </button>
+              ))}
+            </div>
+            <div className="valance-surface-row" role="group" aria-label={VALANCE_UI_COPY[locale].surfaceLabel}>
+              {(['monet', 'simple', 'oled'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className="valance-surface-btn"
+                  aria-pressed={(p.valanceSurface ?? 'monet') === mode}
+                  onClick={(e) => p.onSelectValanceSurface?.(mode, e)}
+                >
+                  {VALANCE_UI_COPY[locale].surfaces[mode]}
+                </button>
+              ))}
+            </div>
+            {p.onToggleValanceAccent && (
+              <button
+                type="button"
+                className="valance-palette-chip"
+                aria-pressed={p.valanceAccent === 'swapped'}
+                onClick={(e) => p.onToggleValanceAccent?.(e)}
+              >
+                <Palette size={14} />
+                <span>{VALANCE_UI_COPY[locale].swapAccent}</span>
+              </button>
+            )}
+          </div>
+        </>
+      )}
       <h3>{t.communityLinks} {p.online && <span className="font-normal"> · {p.online}</span>}</h3>
       <div className="tool-links">
         {sources.map(([href, name, title, icon]) => (

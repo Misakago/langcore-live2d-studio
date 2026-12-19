@@ -59,7 +59,7 @@ export const CubismExportDialog: React.FC<CubismExportDialogProps> = ({ result, 
         readOnly
         value={result.prompt}
         aria-label={copy.copy}
-        className="w-full min-h-[96px] h-[132px] rounded-[14px] p-3 text-base lg:text-[13px] leading-relaxed resize-none"
+        className="w-full min-h-[96px] h-[132px] rounded-none border border-[var(--divider-hairline)] p-3 text-base lg:text-[13px] leading-relaxed resize-none"
         style={{
           background: 'var(--md-sys-color-surface-container-high)',
           color: 'var(--md-sys-color-on-surface)',

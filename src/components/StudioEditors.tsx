@@ -61,7 +61,7 @@ const PartLayerRow: React.FC<{
           onClick={() => onPreview(part.id)}
           aria-label={`${previewTitle} · ${label}`}
           data-tooltip={previewTitle}
-          className="group relative w-8 h-8 rounded-[7px] checker-backdrop overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"
+          className="group relative w-8 h-8 rounded-none checker-backdrop overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"
         >
           <img
             src={part.src}
@@ -317,7 +317,7 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
               return (
                 <div
                   key={group}
-                  className="rounded-[14px] overflow-hidden"
+                  className="rounded-none border border-[var(--divider-hairline)] overflow-hidden"
                   style={{
                     background: 'var(--md-sys-color-surface-container-low)',
                     border: '1px solid var(--md-sys-color-outline-variant)',
@@ -452,7 +452,7 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
 
         {!capabilities.ledGlow && (
           <div
-            className="px-3 py-2 rounded-[12px] flex items-center gap-2 text-[11px]"
+            className="px-3 py-2 rounded-none flex items-center gap-2 text-[11px]"
             style={{
               background: 'var(--md-sys-color-secondary-container)',
               color: 'var(--md-sys-color-on-secondary-container)',
@@ -464,7 +464,7 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
         )}
 
         <div
-          className="rounded-[14px] overflow-hidden divide-y"
+          className="rounded-none border border-[var(--divider-hairline)] overflow-hidden divide-y"
           style={{
             background: 'var(--md-sys-color-surface-container-low)',
             border: '1px solid var(--md-sys-color-outline-variant)',
@@ -505,7 +505,7 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
         </div>
 
         <div
-          className="rounded-[14px] p-3 flex flex-col gap-0.5"
+          className="rounded-none border border-[var(--divider-hairline)] p-3 flex flex-col gap-0.5"
           style={{
             background: 'var(--md-sys-color-surface-container-low)',
             border: '1px solid var(--md-sys-color-outline-variant)',
@@ -623,7 +623,7 @@ export const Head9AxisToggle: React.FC<Head9AxisToggleProps> = React.memo(
 
     return (
       <div
-        className="mb-1.5 rounded-[12px] overflow-hidden"
+        className="mb-1.5 rounded-none border border-[var(--divider-hairline)] overflow-hidden"
         style={{
           background: 'var(--md-sys-color-surface-container)',
           border: '1px solid var(--md-sys-color-outline-variant)',

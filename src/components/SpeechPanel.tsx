@@ -305,7 +305,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
             aria-label={d.voice}
             value={settings.voiceURI}
             onChange={(e) => engine.updateSettings({ voiceURI: e.target.value })}
-            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2"
+            className="h-11 lg:h-9 px-2 rounded-none text-base lg:text-[13px] focus-visible:outline-2"
             style={inputStyle}
           >
             <option value="">{d.voiceAuto}</option>
@@ -369,7 +369,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
             aria-label={d.endpoint}
             autoCapitalize="none" spellCheck={false}
             placeholder={d.endpoint}
-            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
+            className="h-11 lg:h-9 px-2 rounded-none text-base lg:text-[13px] focus-visible:outline-2 select-text"
             style={inputStyle}
           />
           <input
@@ -380,7 +380,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
             autoCapitalize="none" spellCheck={false}
             placeholder={d.apiKey}
             autoComplete="off"
-            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
+            className="h-11 lg:h-9 px-2 rounded-none text-base lg:text-[13px] focus-visible:outline-2 select-text"
             style={inputStyle}
           />
           <input
@@ -391,7 +391,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
             aria-label={d.model}
             autoCapitalize="none" spellCheck={false}
             placeholder={d.model}
-            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
+            className="h-11 lg:h-9 px-2 rounded-none text-base lg:text-[13px] focus-visible:outline-2 select-text"
             style={inputStyle}
           />
           <datalist id="speech-cloud-models">
@@ -415,7 +415,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
                 setForceCustomVoice(false);
                 engine.updateSettings({ cloudVoice: e.target.value });
               }}
-              className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2"
+              className="h-11 lg:h-9 px-2 rounded-none text-base lg:text-[13px] focus-visible:outline-2"
               style={inputStyle}
             >
               {provider.voices.map((v) => {
@@ -439,7 +439,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
               aria-label={d.cloudVoice}
               autoCapitalize="none" spellCheck={false}
               placeholder={d.cloudVoice}
-              className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
+              className="h-11 lg:h-9 px-2 rounded-none text-base lg:text-[13px] focus-visible:outline-2 select-text"
               style={inputStyle}
             />
           )}
@@ -640,7 +640,7 @@ export const SpeechPanel: React.FC = () => {
   return (
     <div className="flex flex-col gap-2.5">
       <div
-        className="rounded-[14px] p-2 flex flex-col gap-1.5"
+        className="rounded-none border border-[var(--divider-hairline)] p-2 flex flex-col gap-1.5"
         style={{
           background: 'var(--md-sys-color-surface-container-low)',
           border: '1px solid var(--md-sys-color-outline-variant)',

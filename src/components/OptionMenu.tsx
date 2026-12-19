@@ -127,7 +127,7 @@ export const OptionMenu: React.FC<OptionMenuProps> = ({
             buttons[next]?.focus();
           }}
           aria-label={ariaLabel}
-          className="absolute right-0 mt-2 min-w-36 max-h-[calc(100dvh-88px)] studio-scroll overflow-y-auto overscroll-contain p-1.5 rounded-[16px] hig-material z-50 flex flex-col gap-0.5"
+          className="absolute right-0 mt-2 min-w-36 max-h-[calc(100dvh-88px)] studio-scroll overflow-y-auto overscroll-contain p-1.5 rounded-none hig-material z-50 flex flex-col gap-0.5"
           style={{ boxShadow: 'var(--hig-shadow-lg)' }}
         >
           {items.map((item) => (
@@ -141,7 +141,7 @@ export const OptionMenu: React.FC<OptionMenuProps> = ({
                 closeMenu();
                 item.onSelect();
               }}
-              className="md3-interactive w-full shrink-0 min-h-10 pointer-coarse:min-h-11 px-2.5 rounded-[10px] text-[12.5px] font-medium flex items-center justify-between gap-3 cursor-pointer whitespace-nowrap"
+              className="md3-interactive w-full shrink-0 min-h-10 pointer-coarse:min-h-11 px-2.5 rounded-none text-[12.5px] font-medium flex items-center justify-between gap-3 cursor-pointer whitespace-nowrap"
               style={{
                 background: item.active ? 'var(--md-sys-color-primary-container)' : 'transparent',
                 color: item.active

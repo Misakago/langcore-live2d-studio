@@ -281,7 +281,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
         data-tour="header"
         data-editing={!!activeSheet || auxiliaryOpen || undefined}
         data-camera={showPiP || undefined}
-        className="studio-mobile-header pointer-events-auto fixed left-2.5 right-2.5 z-30 h-12 px-2.5 rounded-[16px] hig-material flex items-center justify-between gap-1.5 overflow-visible"
+        className="studio-mobile-header pointer-events-auto fixed left-2.5 right-2.5 z-30 h-12 px-2.5 rounded-none hig-material flex items-center justify-between gap-1.5 overflow-visible"
         style={{ top: 'max(8px, env(safe-area-inset-top))' }}
       >
         <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -354,7 +354,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           }
         }}
         data-editing={!!activeSheet || auxiliaryOpen || undefined}
-        className="mobile-camera pointer-events-auto fixed right-2.5 z-25 rounded-[14px] overflow-hidden transition-all duration-200"
+        className="mobile-camera pointer-events-auto fixed right-2.5 z-25 rounded-none overflow-hidden transition-all duration-200"
         style={{
           top: 'calc(max(8px, env(safe-area-inset-top)) + 56px)',
           width: showPiP ? (pipExpanded ? '116px' : '96px') : '1px',
@@ -496,7 +496,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
       {activeSheet && (
         <section
           aria-label={t.controlPanel}
-          className="studio-sheet pointer-events-auto fixed left-2.5 right-2.5 z-25 rounded-[22px] hig-material-elevated mobile-sheet-enter flex flex-col overflow-hidden"
+          className="studio-sheet pointer-events-auto fixed left-2.5 right-2.5 z-25 rounded-none hig-material-elevated mobile-sheet-enter flex flex-col overflow-hidden"
           style={{
             bottom: 'calc(max(10px, env(safe-area-inset-bottom)) + 66px)',
             maxHeight: '42dvh',
@@ -596,7 +596,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     type="button"
                     data-testid="mobile-character-transform-btn"
                     onClick={onTransform}
-                    className="md3-interactive h-10 px-3 rounded-[12px] text-[12.5px] font-semibold cursor-pointer flex items-center justify-center gap-1.5 truncate"
+                    className="md3-interactive h-10 px-3 rounded-none text-[12.5px] font-semibold cursor-pointer flex items-center justify-center gap-1.5 truncate"
                     style={{
                       background: 'var(--md-sys-color-primary-container)',
                       color: 'var(--md-sys-color-on-primary-container)',
@@ -619,7 +619,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                         aria-pressed={active}
                         data-expr-id={preset.id}
                         onClick={() => onSelectExpression(preset.id)}
-                        className="md3-interactive h-10 px-1.5 rounded-[12px] text-[12px] font-medium cursor-pointer flex items-center justify-center truncate"
+                        className="md3-interactive h-10 px-1.5 rounded-none text-[12px] font-medium cursor-pointer flex items-center justify-center truncate"
                         style={{
                           background: active
                             ? 'var(--md-sys-color-primary-container)'
@@ -651,7 +651,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                           type="button"
                           aria-pressed={active}
                           onClick={() => onSelectVowel(v)}
-                          className="md3-interactive h-10 rounded-[11px] text-[11.5px] font-semibold flex items-center justify-center cursor-pointer truncate px-0.5"
+                          className="md3-interactive h-10 rounded-none text-[11.5px] font-semibold flex items-center justify-center cursor-pointer truncate px-0.5"
                           style={{
                             background: active
                               ? 'var(--md-sys-color-secondary-container)'
@@ -737,7 +737,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                               type="button"
                               aria-pressed={active}
                               onClick={() => onToggleProp(prop.id)}
-                              className="md3-interactive h-9 px-2.5 rounded-[11px] text-[11.5px] font-medium cursor-pointer flex items-center gap-1.5 truncate"
+                              className="md3-interactive h-9 px-2.5 rounded-none text-[11.5px] font-medium cursor-pointer flex items-center gap-1.5 truncate"
                               style={{
                                 background: active
                                   ? 'var(--md-sys-color-tertiary-container)'
@@ -769,7 +769,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
               <div className="flex flex-col gap-2.5">
                 {telemetry.error && (
                   <div
-                    className="flex items-start gap-1.5 p-2 rounded-[11px] text-[11px]"
+                    className="flex items-start gap-1.5 p-2 rounded-none text-[11px]"
                     style={{
                       background: 'var(--md-sys-color-error-container)',
                       color: 'var(--md-sys-color-on-error-container)',
@@ -817,7 +817,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     onClick={() =>
                       onChangeTrackingConfig({ privacyMode: !trackingConfig.privacyMode })
                     }
-                    className="md3-interactive h-11 rounded-[12px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer"
+                    className="md3-interactive h-11 rounded-none flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer"
                     style={{
                       background: trackingConfig.privacyMode
                         ? 'var(--md-sys-color-primary-container)'
@@ -836,7 +836,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     type="button"
                     onClick={onCalibrate}
                     disabled={!cameraActive}
-                    className="md3-interactive h-11 rounded-[12px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer disabled:opacity-40"
+                    className="md3-interactive h-11 rounded-none flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer disabled:opacity-40"
                     style={{
                       background: 'var(--md-sys-color-surface-container)',
                       color: 'var(--md-sys-color-on-surface)',
@@ -851,7 +851,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     type="button"
                     aria-pressed={trackingConfig.mirror}
                     onClick={() => onChangeTrackingConfig({ mirror: !trackingConfig.mirror })}
-                    className="md3-interactive h-11 rounded-[12px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer"
+                    className="md3-interactive h-11 rounded-none flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer"
                     style={{
                       background: trackingConfig.mirror
                         ? 'var(--md-sys-color-secondary-container)'
@@ -871,7 +871,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     aria-pressed={audioActive}
                     aria-busy={audioStarting}
                     onClick={onToggleAudioLipSync}
-                    className="md3-interactive h-11 rounded-[12px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer"
+                    className="md3-interactive h-11 rounded-none flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer"
                     style={{
                       background: audioActive
                         ? 'var(--md-sys-color-tertiary-container)'

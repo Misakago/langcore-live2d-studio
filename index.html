@@ -12,9 +12,22 @@
     <meta name="apple-mobile-web-app-title" content="亓月 Studio" />
     <meta name="application-name" content="亓月 Studio" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0e131f" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#f4f6fb" />
+    <meta name="theme-color" content="#FDFCF9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#273033" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#FDFCF9" />
+    <script>
+      (() => {
+        try {
+          const t = localStorage.getItem('langcore-valance-theme');
+          const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.setAttribute('data-theme', t === 'dark' || t === 'light' ? t : (prefersDark ? 'dark' : 'light'));
+          const s = localStorage.getItem('langcore-valance-surface');
+          if (s === 'monet' || s === 'simple' || s === 'oled') document.documentElement.setAttribute('data-surface-mode', s);
+          const a = localStorage.getItem('langcore-valance-accent');
+          if (a === 'swapped') document.documentElement.setAttribute('data-accent', 'swapped');
+        } catch {}
+      })();
+    </script>
     <link rel="icon" type="image/png" href="./characters/qitide/avatar.png" />
     <link rel="apple-touch-icon" href="./characters/qitide/avatar.png" />
     <link rel="manifest" href="./manifest.webmanifest" />

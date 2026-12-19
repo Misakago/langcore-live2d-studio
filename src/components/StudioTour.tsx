@@ -138,7 +138,7 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
       />
       {hole && (
         <div
-          className="absolute rounded-[18px] pointer-events-none"
+          className="absolute rounded-none pointer-events-none"
           style={{
             left: hole.x,
             top: hole.y,
@@ -150,7 +150,7 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
         />
       )}
       <div
-        className="absolute w-[min(320px,calc(100vw-24px))] rounded-[18px] hig-material-elevated p-3.5 flex flex-col gap-3 palette-enter"
+        className="absolute w-[min(320px,calc(100vw-24px))] rounded-none hig-material-elevated p-3.5 flex flex-col gap-3 palette-enter"
         style={{
           background: 'var(--md-sys-color-surface-container-lowest)',
           left: cardLeft,

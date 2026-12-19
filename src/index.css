@@ -1,131 +1,83 @@
 @import "tailwindcss";
 
+/* Enforce Valance 3-Geometry Law for standard Tailwind radii:
+   pure 0px sharp rectangles for cards/panels/inputs while preserving rounded-full capsules & circles. */
+@theme {
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+}
+
 /* ==========================================================================
-   LangCore Live2D Studio — Material Design 3 + Apple HIG Design System
-   Seed Primary: #2E66E5 (LangCore Sapphire)
-   Secondary:    #3BA0F2 (Sky Cyan)
-   Tertiary:     #49C936 (Neon Lime Accents)
+   LangCore Live2D Studio — Valance UI Flat-Geometric Design System
+   Core palette, surface, and motion tokens come from
+   `@mizauka/valance-ui-vue/tokens.css` (imported in src/main.tsx).
+   Strict 3-Geometry Law: 0px sharp rectangles, pure circles, pure capsules;
+   zero box-shadow / drop-shadow / backdrop-filter blur.
    ========================================================================== */
 
 :root,
-[data-theme="light"] {
-  color-scheme: light;
-
-  /* MD3 Tonal Palette — Light */
-  --md-sys-color-primary: #2557d6;
-  --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #dbe4ff;
-  --md-sys-color-on-primary-container: #0b2463;
-
-  --md-sys-color-secondary: #1e6fa8;
-  --md-sys-color-on-secondary: #ffffff;
-  --md-sys-color-secondary-container: #d3ebff;
-  --md-sys-color-on-secondary-container: #002b47;
-
-  --md-sys-color-tertiary: #238626;
-  --md-sys-color-tertiary-container: #cffad0;
-  --md-sys-color-on-tertiary-container: #073309;
-
-  --md-sys-color-error: #ba1a1a;
-  --md-sys-color-error-container: #ffdad6;
-  --md-sys-color-on-error-container: #410002;
-
-  /* MD3 Surface Hierarchy */
-  --md-sys-color-surface: #f4f6fb;
-  --md-sys-color-surface-dim: #e5e9f2;
-  --md-sys-color-surface-container-lowest: #ffffff;
-  --md-sys-color-surface-container-low: #f7f9fd;
-  --md-sys-color-surface-container: #eef2f9;
-  --md-sys-color-surface-container-high: #e6ebf4;
-  --md-sys-color-surface-container-highest: #dce3f0;
-
-  --md-sys-color-on-surface: #141b29;
-  --md-sys-color-on-surface-variant: #4d586e;
-  --md-sys-color-outline: #77839b;
-  --md-sys-color-outline-variant: rgba(20, 27, 41, 0.1);
-
-  /* Apple HIG Materials & Vibrancy */
-  --hig-glass-bg: rgba(255, 255, 255, 0.76);
-  --hig-glass-elevated: rgba(255, 255, 255, 0.88);
-  --hig-glass-border: rgba(255, 255, 255, 0.65);
-  --hig-separator: rgba(20, 27, 41, 0.08);
-  --hig-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
-  --hig-shadow-md: 0 8px 28px -6px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04);
-  --hig-shadow-lg: 0 18px 48px -12px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.05);
-
-  /* Stage Backdrop */
-  --stage-radial-a: #f9fbff;
-  --stage-radial-b: #e6eefc;
-  --stage-grid: rgba(37, 87, 214, 0.065);
-
-  /* Fast Tooltip (Opaque inverse pill — zero WebGL backdrop-filter readback) */
-  --studio-tooltip-bg: rgba(18, 25, 39, 0.94);
-  --studio-tooltip-fg: #f4f7ff;
-  --studio-tooltip-border: rgba(255, 255, 255, 0.12);
-  --studio-tooltip-shadow: 0 6px 20px -4px rgba(15, 23, 42, 0.28), 0 2px 6px rgba(15, 23, 42, 0.14);
-  --studio-tooltip-kbd-bg: rgba(255, 255, 255, 0.14);
-  --studio-tooltip-kbd-fg: #dbe6ff;
-  --studio-tooltip-kbd-border: rgba(255, 255, 255, 0.18);
-}
-
+[data-theme="light"],
 [data-theme="dark"] {
-  color-scheme: dark;
+  /* Bridge Studio semantic tokens directly onto Valance UI design tokens */
+  --md-sys-color-primary: var(--accent-primary);
+  --md-sys-color-on-primary: var(--accent-primary-ink);
+  --md-sys-color-primary-container: var(--accent-primary-soft);
+  --md-sys-color-on-primary-container: var(--accent-primary-text);
 
-  /* MD3 Tonal Palette — Dark */
-  --md-sys-color-primary: #8cb2ff;
-  --md-sys-color-on-primary: #07225e;
-  --md-sys-color-primary-container: #1b3d91;
-  --md-sys-color-on-primary-container: #dbe4ff;
+  --md-sys-color-secondary: var(--accent-secondary);
+  --md-sys-color-on-secondary: var(--accent-secondary-ink);
+  --md-sys-color-secondary-container: var(--accent-secondary-soft);
+  --md-sys-color-on-secondary-container: var(--accent-secondary-text);
 
-  --md-sys-color-secondary: #76ccf8;
-  --md-sys-color-on-secondary: #00344f;
-  --md-sys-color-secondary-container: #0c4b73;
-  --md-sys-color-on-secondary-container: #d3ebff;
+  --md-sys-color-tertiary: var(--accent-success);
+  --md-sys-color-tertiary-container: var(--accent-success-soft);
+  --md-sys-color-on-tertiary-container: var(--accent-success-text);
 
-  --md-sys-color-tertiary: #6ef24c;
-  --md-sys-color-tertiary-container: #144d17;
-  --md-sys-color-on-tertiary-container: #cffad0;
+  --md-sys-color-error: var(--accent-danger);
+  --md-sys-color-error-container: var(--accent-danger-soft);
+  --md-sys-color-on-error-container: var(--accent-danger-text);
 
-  --md-sys-color-error: #ffb4ab;
-  --md-sys-color-error-container: #93000a;
-  --md-sys-color-on-error-container: #ffdad6;
+  /* Valance Flat Surface Hierarchy */
+  --md-sys-color-surface: var(--bg-base);
+  --md-sys-color-surface-dim: var(--bg-activity);
+  --md-sys-color-surface-container-lowest: var(--bg-elevated);
+  --md-sys-color-surface-container-low: var(--bg-base);
+  --md-sys-color-surface-container: var(--bg-surface);
+  --md-sys-color-surface-container-high: var(--bg-chip);
+  --md-sys-color-surface-container-highest: var(--bg-hover);
 
-  /* MD3 Surface Hierarchy */
-  --md-sys-color-surface: #0e131f;
-  --md-sys-color-surface-dim: #0a0e18;
-  --md-sys-color-surface-container-lowest: #090d16;
-  --md-sys-color-surface-container-low: #131a29;
-  --md-sys-color-surface-container: #182032;
-  --md-sys-color-surface-container-high: #202a40;
-  --md-sys-color-surface-container-highest: #29354f;
+  --md-sys-color-on-surface: var(--text-primary);
+  --md-sys-color-on-surface-variant: var(--text-secondary);
+  --md-sys-color-outline: var(--divider-strong);
+  --md-sys-color-outline-variant: var(--divider-hairline);
 
-  --md-sys-color-on-surface: #edf2ff;
-  --md-sys-color-on-surface-variant: #9ba8c2;
-  --md-sys-color-outline: #6c7994;
-  --md-sys-color-outline-variant: rgba(237, 242, 255, 0.1);
+  /* Valance Flat Surfaces — Zero Blur & Zero Shadows */
+  --hig-glass-bg: var(--bg-surface);
+  --hig-glass-elevated: var(--bg-base);
+  --hig-glass-border: var(--divider-hairline);
+  --hig-separator: var(--divider-hairline);
+  --hig-shadow-sm: none;
+  --hig-shadow-md: none;
+  --hig-shadow-lg: none;
 
-  /* Apple HIG Dark Frosted Materials */
-  --hig-glass-bg: rgba(19, 26, 41, 0.74);
-  --hig-glass-elevated: rgba(26, 35, 54, 0.84);
-  --hig-glass-border: rgba(255, 255, 255, 0.1);
-  --hig-separator: rgba(255, 255, 255, 0.08);
-  --hig-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --hig-shadow-md: 0 10px 30px -6px rgba(0, 0, 0, 0.45);
-  --hig-shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, 0.65);
+  /* Valance Stage Backdrop */
+  --stage-radial-a: var(--bg-elevated);
+  --stage-radial-b: var(--bg-base);
+  --stage-grid: color-mix(in srgb, var(--accent-primary) 7%, transparent);
 
-  /* Stage Backdrop */
-  --stage-radial-a: #151e31;
-  --stage-radial-b: #0b101b;
-  --stage-grid: rgba(140, 178, 255, 0.07);
-
-  /* Fast Tooltip (Elevated dark surface — zero WebGL backdrop-filter readback) */
-  --studio-tooltip-bg: rgba(32, 42, 64, 0.96);
-  --studio-tooltip-fg: #f1f5ff;
-  --studio-tooltip-border: rgba(237, 242, 255, 0.16);
-  --studio-tooltip-shadow: 0 10px 26px -4px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
-  --studio-tooltip-kbd-bg: rgba(255, 255, 255, 0.11);
-  --studio-tooltip-kbd-fg: #cbd8f6;
-  --studio-tooltip-kbd-border: rgba(255, 255, 255, 0.16);
+  /* Fast Tooltip (Valance High-Contrast Flat Sharp Surface) */
+  --studio-tooltip-bg: var(--text-primary);
+  --studio-tooltip-fg: var(--bg-base);
+  --studio-tooltip-border: var(--divider-strong);
+  --studio-tooltip-shadow: none;
+  --studio-tooltip-kbd-bg: color-mix(in srgb, var(--bg-base) 16%, transparent);
+  --studio-tooltip-kbd-fg: var(--bg-base);
+  --studio-tooltip-kbd-border: color-mix(in srgb, var(--bg-base) 28%, transparent);
 }
 
 * {
@@ -143,7 +95,7 @@ body {
   background-color: var(--stage-radial-b);
   color: var(--md-sys-color-on-surface);
   overscroll-behavior: none;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -195,31 +147,47 @@ html.safari-bleed #root {
   font-variant-numeric: tabular-nums;
 }
 
-/* Apple HIG Frosted Glass Panel */
+/* Valance Flat Geometric Panels (zero backdrop blur, zero shadows) */
 .hig-material {
-  background: var(--hig-glass-bg);
-  backdrop-filter: blur(24px) saturate(185%);
-  -webkit-backdrop-filter: blur(24px) saturate(185%);
-  border: 1px solid var(--hig-glass-border);
-  box-shadow: var(--hig-shadow-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--divider-hairline);
+  box-shadow: none;
 }
 
 .hig-material-elevated {
-  background: var(--hig-glass-elevated);
-  backdrop-filter: blur(32px) saturate(200%);
-  -webkit-backdrop-filter: blur(32px) saturate(200%);
-  border: 1px solid var(--hig-glass-border);
-  box-shadow: var(--hig-shadow-lg);
+  background: var(--bg-base);
+  border: 1px solid var(--divider-strong);
+  box-shadow: none;
 }
 
-/* MD3 Expressive State Layer */
+/* Enforce Valance 0px sharp geometry on workbench panels, headers, menus, sheets & dialogs
+   (leaving pure circles/capsules using rounded-full intact). */
+.studio-desktop-header,
+.studio-mobile-header,
+aside.hig-material,
+section.hig-material,
+div.hig-material:not(.rounded-full),
+div.hig-material-elevated:not(.rounded-full),
+button.hig-material:not(.rounded-full),
+[role="menu"].hig-material,
+.studio-sheet,
+[data-stage-cast-panel],
+[data-extension-hub],
+.plugin-dock > div,
+.studio-feedback,
+.studio-keyboard-dialog > div {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Valance Interactive State Layer */
 .md3-interactive {
   position: relative;
   transition:
-    background-color 180ms cubic-bezier(0.2, 0, 0, 1),
-    transform 160ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
-    border-color 180ms ease;
+    background-color 160ms var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
+    color 160ms var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
+    transform 140ms var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
+    border-color 160ms ease;
 }
 
 .md3-interactive:active {
@@ -268,10 +236,10 @@ input[type="range"].studio-slider::-webkit-slider-thumb {
   height: 16px;
   border-radius: 9999px;
   background: var(--md-sys-color-primary);
-  border: 2.5px solid var(--md-sys-color-surface-container-lowest);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  border: 2px solid var(--bg-base);
+  box-shadow: none;
   margin-top: -5px;
-  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), box-shadow 140ms ease;
+  transition: transform 140ms var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1)), box-shadow 140ms ease;
 }
 
 input[type="range"].studio-slider::-moz-range-thumb {
@@ -280,9 +248,9 @@ input[type="range"].studio-slider::-moz-range-thumb {
   height: 16px;
   border-radius: 9999px;
   background: var(--md-sys-color-primary);
-  border: 2.5px solid var(--md-sys-color-surface-container-lowest);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
-  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), box-shadow 140ms ease;
+  border: 2px solid var(--bg-base);
+  box-shadow: none;
+  transition: transform 140ms var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1)), box-shadow 140ms ease;
 }
 
 input[type="range"].studio-slider:hover::-webkit-slider-thumb {
@@ -393,7 +361,7 @@ input[type="range"].studio-slider:active::-moz-range-thumb {
   mask-image: radial-gradient(ellipse 75% 75% at 50% 48%, black 35%, transparent 100%);
 }
 
-/* Crisp Keyboard Shortcut Keycap Badge */
+/* Valance Sharp Keyboard Keycap Badge */
 .studio-kbd {
   display: inline-flex;
   align-items: center;
@@ -401,14 +369,14 @@ input[type="range"].studio-slider:active::-moz-range-thumb {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 5px;
-  font-family: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+  border-radius: 0;
+  font-family: var(--font-mono, "JetBrains Mono", ui-monospace, monospace);
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
-  background: var(--md-sys-color-surface-container-highest);
-  color: var(--md-sys-color-on-surface-variant);
-  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--bg-chip);
+  color: var(--text-secondary);
+  border: 1px solid var(--divider-hairline);
 }
 
 /* 100+ Layer Virtualized Paint Optimization */
@@ -468,11 +436,11 @@ html.pet-transparent-mode #root {
   gap: 6px;
   max-width: min(280px, calc(100vw - 16px));
   padding: 5px 9px;
-  border-radius: 8px;
+  border-radius: 0;
   background: var(--studio-tooltip-bg);
   color: var(--studio-tooltip-fg);
   border: 1px solid var(--studio-tooltip-border);
-  box-shadow: var(--studio-tooltip-shadow);
+  box-shadow: none;
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.35;
@@ -515,8 +483,8 @@ html.pet-transparent-mode #root {
   min-width: 17px;
   height: 17px;
   padding: 0 4.5px;
-  border-radius: 4.5px;
-  font-family: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+  border-radius: 0;
+  font-family: var(--font-mono, "JetBrains Mono", ui-monospace, monospace);
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
@@ -584,7 +552,7 @@ html.pet-transparent-mode #root {
 .toolbar-actions { container-type: inline-size; white-space: nowrap; }
 .toolbar-actions > *, .toolbar-actions > button > svg { flex: none; }
 .toolbar-actions [role="menu"] {
-  background: color-mix(in srgb, var(--md-sys-color-surface) 94%, transparent);
+  background: var(--bg-base);
 }
 .toolbar-detail, .toolbar-share, .toolbar-cards { display: none; }
 @container (width < 555px) {
@@ -723,7 +691,7 @@ html.pet-transparent-mode #root {
   color: var(--md-sys-color-on-surface-variant);
   font-size: 13px;
   font-weight: 500;
-  border-radius: 10px;
+  border-radius: 0;
   outline-offset: -3px;
   cursor: pointer;
 }
@@ -735,8 +703,8 @@ html.pet-transparent-mode #root {
   bottom: 0;
   left: 16%;
   right: 16%;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
+  height: 2px;
+  border-radius: 0;
   background: currentColor;
 }
 @media (max-width: 420px) {
@@ -759,22 +727,24 @@ html.pet-transparent-mode #root {
   cursor: pointer;
 }
 .studio-tools {
-  background: var(--md-sys-color-surface);
+  background: var(--bg-base);
   width: min(500px, 100vw - 24px);
   max-width: none;
   max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   margin: auto;
   padding: 0;
   overflow: hidden;
-  border-radius: 26px;
+  border-radius: 0;
+  border: 1px solid var(--divider-strong);
   color: var(--md-sys-color-on-surface);
 }
 .studio-tools[open] { display: flex; flex-direction: column; }
-.studio-tools::backdrop { background: rgb(12 18 34 / 35%); }
+.studio-tools::backdrop { background: rgb(15 20 22 / 42%); }
 .studio-tools h3 {
   margin: 16px 2px 7px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--md-sys-color-on-surface-variant);
 }
 .tool-grid {
@@ -788,12 +758,13 @@ html.pet-transparent-mode #root {
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  min-height: 46px;
+  min-height: 44px;
   height: auto;
   text-align: start;
   font-size: 13px;
   font-weight: 500;
-  border-radius: 14px;
+  border-radius: 0;
+  border: 1px solid var(--divider-hairline);
   cursor: pointer;
   background: var(--md-sys-color-surface-container);
 }
@@ -837,12 +808,13 @@ html.pet-transparent-mode #root {
 
 .character-picker {
   position: fixed;
-  background: var(--md-sys-color-surface);
+  background: var(--bg-base);
   margin: 0;
   width: min(584px, 100vw - 20px);
   max-width: none;
   padding: 0;
-  border-radius: 24px;
+  border-radius: 0;
+  border: 1px solid var(--divider-strong);
   color: var(--md-sys-color-on-surface);
   overflow: hidden;
 }
@@ -919,7 +891,7 @@ html.pet-transparent-mode #root {
   flex-direction: column;
   align-items: stretch;
   min-width: 0;
-  border-radius: 16px;
+  border-radius: 0;
   overflow: hidden;
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container-lowest);
@@ -958,7 +930,7 @@ html.pet-transparent-mode #root {
 .character-card > :focus-visible {
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: -3px;
-  border-radius: 12px;
+  border-radius: 0;
 }
 @media (pointer: coarse) {
   .character-credit, .character-tab { min-height: 44px; }
@@ -1182,16 +1154,16 @@ input[type="range"].studio-slider:focus-visible {
   inset: 0;
   margin: auto;
   padding: 0;
-  border: 0;
-  border-radius: 22px;
+  border: 1px solid var(--divider-strong);
+  border-radius: 0;
   max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
   max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   color: var(--md-sys-color-on-surface);
-  background: var(--md-sys-color-surface);
+  background: var(--bg-base);
   overflow: auto;
   overscroll-behavior: contain;
 }
-.studio-prompt::backdrop { background: rgba(10, 15, 28, 0.44); backdrop-filter: blur(6px); }
+.studio-prompt::backdrop { background: rgba(15, 20, 22, 0.44); }
 
 .copy-fireworks { display: none; }
 @media (prefers-reduced-motion: no-preference) {
@@ -1283,11 +1255,11 @@ textarea[readonly], .sar-code {
   justify-content: center;
 }
 .studio-keyboard-dialog[open] { display: flex; }
-.studio-keyboard-dialog::backdrop { background: rgba(10, 15, 28, 0.44); backdrop-filter: blur(6px); }
+.studio-keyboard-dialog::backdrop { background: rgba(15, 20, 22, 0.44); }
 .studio-keyboard-dialog [role="option"] { min-height: 44px; cursor: pointer; }
 [data-parameter]:focus-within {
   background: color-mix(in srgb, var(--md-sys-color-primary) 9%, transparent);
-  border-radius: 10px;
+  border-radius: 0;
 }
 
 @media (max-width: 1023px) {
@@ -1494,7 +1466,7 @@ textarea[readonly], .sar-code {
   align-items: center;
   gap: 16px;
 }
-.qq-invite img { width: 100%; height: auto; border-radius: 14px; }
+.qq-invite img { width: 100%; height: auto; border-radius: 0; border: 1px solid var(--divider-hairline); }
 .qq-invite :is(a,button) {
   display: flex;
   align-items: center;
@@ -1541,4 +1513,86 @@ textarea[readonly], .sar-code {
 }
 @media (max-width: 420px) {
   .tool-links { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* ==========================================================================
+   Valance Appearance Controls (inside StudioTools)
+   ========================================================================== */
+.valance-theme-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--divider-hairline);
+}
+
+.valance-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.valance-palette-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--divider-hairline);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.valance-palette-chip:hover {
+  background: var(--bg-hover);
+}
+
+.valance-palette-chip[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary-text);
+  font-weight: 650;
+}
+
+.valance-palette-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.valance-palette-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.valance-surface-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.valance-surface-btn {
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--divider-hairline);
+  background: var(--bg-base);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.valance-surface-btn[aria-pressed="true"] {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary-ink);
 }

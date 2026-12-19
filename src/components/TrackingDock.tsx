@@ -159,7 +159,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
       className="fixed top-[76px] bottom-[76px] left-3 z-20 w-[264px] max-w-[calc(100vw-1.5rem)] flex flex-col gap-2.5 pointer-events-none"
     >
       {expressionsOpen ? (
-      <section className="pointer-events-auto rounded-[20px] hig-material p-3 flex flex-col gap-2.5">
+      <section className="pointer-events-auto rounded-none hig-material p-3 flex flex-col gap-2.5">
         <div className="flex items-center gap-1.5">
           <Smile className="w-3.5 h-3.5 text-[var(--md-sys-color-primary)]" />
           <h2 className="text-[12.5px] font-semibold tracking-[-0.01em] flex-1">{t.expressions}</h2>
@@ -180,7 +180,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             type="button"
             data-testid="character-transform-btn"
             onClick={onTransform}
-            className="md3-interactive h-8 px-3 rounded-[12px] text-[12px] font-semibold cursor-pointer flex items-center justify-center gap-1.5 truncate"
+            className="md3-interactive h-8 px-3 rounded-none text-[12px] font-semibold cursor-pointer flex items-center justify-center gap-1.5 truncate"
             style={{
               background: 'var(--md-sys-color-primary-container)',
               color: 'var(--md-sys-color-on-primary-container)',
@@ -202,7 +202,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                 aria-pressed={active}
                 data-expr-id={preset.id}
                 onClick={() => onSelectExpression(preset.id)}
-                className="md3-interactive h-8 px-2.5 rounded-[11px] text-[12px] font-medium cursor-pointer flex items-center justify-center truncate"
+                className="md3-interactive h-8 px-2.5 rounded-none text-[12px] font-medium cursor-pointer flex items-center justify-center truncate"
                 style={{
                   background: active
                     ? 'var(--md-sys-color-primary-container)'
@@ -238,7 +238,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onSelectVowel(v)}
-                  className="md3-interactive h-8 rounded-[10px] text-[11px] font-semibold flex items-center justify-center cursor-pointer truncate px-0.5"
+                  className="md3-interactive h-8 rounded-none text-[11px] font-semibold flex items-center justify-center cursor-pointer truncate px-0.5"
                   style={{
                     background: active
                       ? 'var(--md-sys-color-secondary-container)'
@@ -334,7 +334,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                       aria-pressed={active}
                       onClick={() => onToggleProp(prop.id)}
                       data-tooltip={label}
-                      className="md3-interactive h-7.5 px-2 rounded-[10px] text-[11px] font-medium cursor-pointer flex items-center gap-1.5 truncate"
+                      className="md3-interactive h-7.5 px-2 rounded-none text-[11px] font-medium cursor-pointer flex items-center gap-1.5 truncate"
                       style={{
                         background: active
                           ? 'var(--md-sys-color-tertiary-container)'
@@ -364,7 +364,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
           type="button"
           onClick={() => setExpressionsOpen(true)}
           aria-label={t.expressions}
-          className="pointer-events-auto w-full h-11 px-3 rounded-[16px] hig-material flex items-center gap-2 cursor-pointer text-left shrink-0"
+          className="pointer-events-auto w-full h-11 px-3 rounded-none hig-material flex items-center gap-2 cursor-pointer text-left shrink-0"
           style={{ color: 'var(--md-sys-color-on-surface)' }}
         >
           <Smile className="w-3.5 h-3.5 shrink-0 text-[var(--md-sys-color-primary)]" />
@@ -380,8 +380,8 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
       <section
         className={
           trackingOpen
-            ? 'relative pointer-events-auto flex-1 min-h-0 rounded-[20px] hig-material p-3 flex flex-col gap-2 overflow-y-auto studio-scroll'
-            : 'relative pointer-events-auto w-full h-11 rounded-[16px] hig-material overflow-hidden shrink-0'
+            ? 'relative pointer-events-auto flex-1 min-h-0 rounded-none hig-material p-3 flex flex-col gap-2 overflow-y-auto studio-scroll'
+            : 'relative pointer-events-auto w-full h-11 rounded-none hig-material overflow-hidden shrink-0'
         }
       >
         {trackingOpen ? (
@@ -494,7 +494,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
           aria-hidden={!showCameraViewport}
           className={
             showCameraViewport
-              ? 'relative w-full aspect-[16/10] rounded-[13px] overflow-hidden shrink-0'
+              ? 'relative w-full aspect-[16/10] rounded-none overflow-hidden shrink-0'
               : 'pointer-events-none absolute top-2 left-4 w-px h-px overflow-hidden opacity-[0.001]'
           }
           style={
@@ -565,7 +565,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
         {/* iPhone VTube Studio Direct UDP ARKit 52 Panel */}
         {trackingSource === 'iphone' && (
           <div
-            className="rounded-[13px] p-2.5 flex flex-col gap-2 shrink-0"
+            className="rounded-none border border-[var(--divider-hairline)] p-2.5 flex flex-col gap-2 shrink-0"
             style={{
               background: 'var(--md-sys-color-surface-container-low)',
               border: '1px solid var(--md-sys-color-outline-variant)',
@@ -584,7 +584,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
 
             {iphoneBridgeAvailable === false && (
               <div
-                className="flex items-start gap-1.5 p-2 rounded-[10px] text-[10.5px] leading-snug"
+                className="flex items-start gap-1.5 p-2 rounded-none text-[10.5px] leading-snug"
                 style={{
                   background: 'var(--md-sys-color-surface-container-high)',
                   color: 'var(--md-sys-color-on-surface-variant)',
@@ -601,7 +601,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                 value={iphoneIpInput}
                 onChange={(e) => onChangeIphoneIpInput(e.target.value)}
                 placeholder={t.iphoneIpPlaceholder}
-                className="flex-1 min-w-0 h-8 px-2.5 rounded-[10px] text-[12px] font-mono-num outline-none"
+                className="flex-1 min-w-0 h-8 px-2.5 rounded-none text-[12px] font-mono-num outline-none"
                 style={{
                   background: 'var(--md-sys-color-surface-container-lowest)',
                   color: 'var(--md-sys-color-on-surface)',
@@ -614,7 +614,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                 onChange={(e) => onChangeIphonePortInput(e.target.value)}
                 placeholder="21412"
                 aria-label="iPhone UDP Port"
-                className="w-[58px] h-8 px-2 rounded-[10px] text-[11.5px] font-mono-num text-center outline-none shrink-0"
+                className="w-[58px] h-8 px-2 rounded-none text-[11.5px] font-mono-num text-center outline-none shrink-0"
                 style={{
                   background: 'var(--md-sys-color-surface-container-lowest)',
                   color: 'var(--md-sys-color-on-surface)',
@@ -658,7 +658,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
 
         {telemetry.error && (
           <div
-            className="flex items-start gap-1.5 p-2 rounded-[11px] text-[11px] leading-snug"
+            className="flex items-start gap-1.5 p-2 rounded-none text-[11px] leading-snug"
             style={{
               background: 'var(--md-sys-color-error-container)',
               color: 'var(--md-sys-color-on-error-container)',
@@ -707,7 +707,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             onClick={() =>
               onChangeTrackingConfig({ privacyMode: !trackingConfig.privacyMode })
             }
-            className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[11px] text-[10px] font-medium cursor-pointer"
+            className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-none text-[10px] font-medium cursor-pointer"
             style={{
               background: trackingConfig.privacyMode
                 ? 'var(--md-sys-color-primary-container)'
@@ -727,7 +727,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             type="button"
             onClick={onCalibrate}
             disabled={!trackingOn}
-            className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[11px] text-[10px] font-medium cursor-pointer disabled:opacity-40"
+            className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-none text-[10px] font-medium cursor-pointer disabled:opacity-40"
             style={{
               background: 'var(--md-sys-color-surface-container)',
               color: 'var(--md-sys-color-on-surface)',
@@ -742,7 +742,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             type="button"
             aria-pressed={trackingConfig.mirror}
             onClick={() => onChangeTrackingConfig({ mirror: !trackingConfig.mirror })}
-            className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[11px] text-[10px] font-medium cursor-pointer"
+            className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-none text-[10px] font-medium cursor-pointer"
             style={{
               background: trackingConfig.mirror
                 ? 'var(--md-sys-color-secondary-container)'
@@ -762,7 +762,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             aria-pressed={audioActive}
             aria-busy={audioStarting}
             onClick={onToggleAudioLipSync}
-            className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[11px] text-[10px] font-medium cursor-pointer"
+            className="md3-interactive flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-none text-[10px] font-medium cursor-pointer"
             style={{
               background: audioActive
                 ? 'var(--md-sys-color-tertiary-container)'
@@ -780,7 +780,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
 
         {/* Shared OBS Live Transparent Mirror Controls (PC Webcam + iPhone VTS) */}
         <div
-          className="rounded-[12px] p-2 flex flex-col gap-1.5 shrink-0"
+          className="rounded-none border border-[var(--divider-hairline)] p-2 flex flex-col gap-1.5 shrink-0"
           style={{
             background: 'var(--md-sys-color-surface-container-low)',
             border: '1px solid var(--md-sys-color-outline-variant)',
@@ -867,7 +867,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
 
         {activeTelemetry && (
           <div
-            className="grid grid-cols-3 gap-1 p-1.5 rounded-[11px] text-center"
+            className="grid grid-cols-3 gap-1 p-1.5 rounded-none text-center"
             style={{ background: 'var(--md-sys-color-surface-container)' }}
           >
             <div>

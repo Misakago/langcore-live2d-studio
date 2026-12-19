@@ -1,5 +1,6 @@
 import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@mizauka/valance-ui-vue/tokens.css';
 import './index.css';
 import App from './App';
 import { I18nProvider } from './i18n/translations';

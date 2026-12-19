@@ -293,7 +293,7 @@ export const EarTailControls: React.FC<EarTailControlsProps> = React.memo(
 
     return (
       <div
-        className="my-1.5 p-2.5 rounded-[12px] flex flex-col gap-2"
+        className="my-1.5 p-2.5 rounded-none border border-[var(--divider-hairline)] flex flex-col gap-2"
         style={{
           background: 'var(--md-sys-color-surface-container)',
           border: '1px solid var(--md-sys-color-outline-variant)',

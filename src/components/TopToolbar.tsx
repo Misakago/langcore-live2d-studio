@@ -266,7 +266,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     return (
       <header
         data-tour="header"
-        className="studio-desktop-header fixed top-3 left-3 right-3 z-30 h-13 px-3 rounded-[18px] hig-material flex items-center justify-between gap-2"
+        className="studio-desktop-header fixed top-3 left-3 right-3 z-30 h-13 px-3 rounded-none hig-material flex items-center justify-between gap-2"
       >
         {/* Left: Brand Link + Character Switcher Capsule */}
         <div className="flex items-center gap-2 shrink-0 pl-1">

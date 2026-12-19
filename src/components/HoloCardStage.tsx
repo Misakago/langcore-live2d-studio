@@ -997,8 +997,8 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           </div>
         )}
         {dragOverStage && (
-          <div className="pointer-events-none fixed inset-4 z-[60] rounded-[28px] border-2 border-dashed border-sky-400/80 bg-sky-950/35 backdrop-blur-xs flex items-center justify-center">
-            <div className="px-5 py-2.5 rounded-full bg-slate-900/90 border border-sky-400/50 text-sky-200 text-sm font-medium">
+          <div className="pointer-events-none fixed inset-4 z-[60] rounded-none border-2 border-dashed border-[var(--accent-primary)] bg-[var(--bg-base)]/80 flex items-center justify-center">
+            <div className="px-5 py-2.5 rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] text-sm font-semibold">
               {t.holoImportLayers}
             </div>
           </div>

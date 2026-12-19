@@ -964,7 +964,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
         }}
       >
         <div
-          className="w-full max-w-[540px] rounded-[22px] hig-material-elevated overflow-hidden flex flex-col palette-enter"
+          className="w-full max-w-[540px] rounded-none hig-material-elevated overflow-hidden flex flex-col palette-enter"
           style={{ maxHeight: 'min(78dvh, 740px)' }}
           onKeyDown={handleKeyDown}
         >
@@ -1074,7 +1074,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
                       aria-selected={selected}
                       onMouseMove={() => setSelectedIndex(idx)}
                       onClick={() => executeItem(item)}
-                      className="w-full px-3 py-2 rounded-[12px] flex items-center justify-between gap-2.5 text-left cursor-pointer transition-colors"
+                      className="w-full px-3 py-2 rounded-none flex items-center justify-between gap-2.5 text-left cursor-pointer transition-colors"
                       style={{
                         background: selected
                           ? 'var(--md-sys-color-primary-container)'

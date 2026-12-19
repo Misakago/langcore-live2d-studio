@@ -52,7 +52,7 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
           )}
         </div>
         <span
-          className="font-mono-num text-[11px] font-medium px-1.5 py-0.5 rounded-md shrink-0"
+          className="font-mono-num text-[11px] font-medium px-1.5 py-0.5 rounded-none shrink-0"
           style={{
             background: 'var(--md-sys-color-surface-container-high)',
             color: readOnly
