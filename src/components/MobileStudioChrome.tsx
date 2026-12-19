@@ -58,6 +58,7 @@ import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
 import { StudioSlider } from './StudioSlider';
 import { HeadDirectionPad } from './HeadDirectionPad';
 import type { HeadAngles } from './headDirections';
+import { EarTailControls, type EarTwitchSide } from './EarTailControls';
 import { SpeechPanel, useSpeechDict } from './SpeechPanel';
 import { useI18n } from '../i18n/translations';
 import { Head9AxisToggle, LayerEditor, PhysicsEditor } from './StudioEditors';
@@ -127,6 +128,9 @@ interface MobileStudioChromeProps {
   params: ParamValues;
   onChangeHead?: (angles: HeadAngles) => void;
   onChangeParam: (id: ParamId, value: number) => void;
+  onTriggerEarTwitch: (side: EarTwitchSide) => void;
+  onTriggerTailWag: () => void;
+  onApplyEarTailPreset: (patch: Partial<ParamValues>, label: string) => void;
   onResetParams: () => void;
   onResetParts: () => void;
   onTogglePartGroup: (label: string, partIds: string[], visible: boolean) => void;
@@ -222,6 +226,9 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   params,
   onChangeHead,
   onChangeParam,
+  onTriggerEarTwitch,
+  onTriggerTailWag,
+  onApplyEarTailPreset,
   onResetParams,
   onResetParts,
   onTogglePartGroup,
@@ -981,7 +988,18 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                       onToggle={onToggleHead9Axis}
                     />
                   )}
-                  {activeParams.map((def) => (
+                  {paramGroup === 'body' && (
+                    <EarTailControls
+                      capabilities={capabilities}
+                      params={params}
+                      onTriggerEarTwitch={onTriggerEarTwitch}
+                      onTriggerTailWag={onTriggerTailWag}
+                      onApplyPreset={onApplyEarTailPreset}
+                    />
+                  )}
+                  {activeParams
+                    .filter((def) => def.id !== 'ParamTailSide')
+                    .map((def) => (
                     <StudioSlider
                       key={def.id}
                       parameterId={def.id}

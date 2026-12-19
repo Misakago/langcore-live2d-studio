@@ -153,3 +153,41 @@ test('rapid clockwise roll still creates an initial negative inertial lag before
   assert.ok(settled.ParamSkirtSway > 0.25, `expected settled skirt > 0.25, got ${settled.ParamSkirtSway}`);
   assert.ok(settled.ParamBustX > 0.1, `expected settled bust > 0.1, got ${settled.ParamBustX}`);
 });
+
+test('vigorous head shake produces silky hair sway without hard flat-top wall clipping or sudden bounce snaps', () => {
+  const engine = new Live2DPhysicsEngine();
+  const base = createDefaultParams();
+  let prev1 = 0;
+  let prev2 = 0;
+  let maxAbs1 = 0;
+  let maxAbs2 = 0;
+  let maxStep2 = 0;
+  let flatTopFrames = 0;
+
+  for (let i = 0; i < 300; i++) {
+    const t = i / 60;
+    const input = {
+      ...base,
+      ParamAngleZ: Math.sin(t * 2 * Math.PI * 1.4) * 30,
+      ParamAngleX: Math.sin(t * 2 * Math.PI * 1.4 + 0.3) * 20,
+      ParamBodyAngleZ: Math.sin(t * 2 * Math.PI * 1.4) * 10,
+    };
+    const out = engine.update(1 / 60, input, TEST_PHYSICS_CONFIG, false);
+    const a1 = Math.abs(out.ParamHairSide1);
+    const a2 = Math.abs(out.ParamHairSide2);
+    if (a1 > maxAbs1) maxAbs1 = a1;
+    if (a2 > maxAbs2) maxAbs2 = a2;
+    if (a2 >= 1.249) flatTopFrames++;
+    if (i > 0) {
+      const step = Math.abs(out.ParamHairSide2 - prev2);
+      if (step > maxStep2) maxStep2 = step;
+    }
+    prev1 = out.ParamHairSide1;
+    prev2 = out.ParamHairSide2;
+  }
+
+  assert.ok(maxAbs1 > 0.45 && maxAbs1 < 1.24, `expected lively smooth mid hair sway, got max=${maxAbs1}`);
+  assert.ok(maxAbs2 > 0.55 && maxAbs2 < 1.245, `expected lively smooth tip hair sway below hard cap, got max=${maxAbs2}`);
+  assert.equal(flatTopFrames, 0, 'hair must never flat-top freeze against a hard 1.25 wall');
+  assert.ok(maxStep2 < 0.18, `expected smooth frame-to-frame tip motion without wall bounce snap, got maxStep=${maxStep2}`);
+});

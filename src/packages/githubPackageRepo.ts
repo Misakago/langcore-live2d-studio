@@ -308,6 +308,7 @@ export function parseRemoteCharacterPack(
       : undefined;
   const lashBend = rawRender.lashBend === true;
   const mouthLine = rawRender.mouthLine === true;
+  const mouthBend = rawRender.mouthBend === true;
 
   const rawI18n = isRecord(raw.i18n) ? raw.i18n : {};
   const enCopy = parseRemoteCopy(rawI18n.en ?? rawI18n['zh-CN'], rawCharId);
@@ -376,6 +377,7 @@ export function parseRemoteCharacterPack(
       ...(collarTop !== undefined ? { collarTop } : {}),
       ...(lashBend ? { lashBend } : {}),
       ...(mouthLine ? { mouthLine } : {}),
+      ...(mouthBend ? { mouthBend } : {}),
     },
     props,
     ...(transform ? { transform } : {}),

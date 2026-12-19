@@ -684,23 +684,24 @@ export class WebcamFaceTracker {
       const val = target[key]!;
       let f = this.filters.get(key);
       const isPos = key.startsWith('ParamBodyPos');
-      // 2D depth-ambiguous lip press/roll/shrug/jawForward need heavier smoothing to avoid jitter.
+      // 2D depth-ambiguous lip press/roll/shrug need heaviest smoothing; primary mouth channels use
+      // smooth anti-twitch One-Euro filtering so 15-30fps webcam landmark noise never strobes open/closed,
+      // while eye blinks keep snappy response.
       const isHeavySmooth = key === 'ParamMouthPress' || key === 'ParamMouthShrug';
-      const isModerateMouth = key === 'ParamMouthUpperUp' || key === 'ParamMouthLowerDown';
-      const isSnappy =
-        !isHeavySmooth && !isModerateMouth && (key.includes('Eye') || key.includes('Mouth'));
+      const isMouth = !isHeavySmooth && key.includes('Mouth');
+      const isSnappyEye = key.includes('Eye');
       const minC = isHeavySmooth
-        ? baseMinCutoff * 0.78
-        : isModerateMouth
-          ? baseMinCutoff * 1.35
-          : isSnappy
+        ? baseMinCutoff * 0.50
+        : isMouth
+          ? baseMinCutoff * 0.78
+          : isSnappyEye
             ? baseMinCutoff * 1.65
             : isPos ? baseMinCutoff * 0.65 : baseMinCutoff;
       const beta = isHeavySmooth
-        ? baseBeta * 0.72
-        : isModerateMouth
-          ? baseBeta * 1.4
-          : isSnappy
+        ? baseBeta * 0.45
+        : isMouth
+          ? baseBeta * 0.72
+          : isSnappyEye
             ? baseBeta * 1.8
             : isPos ? baseBeta * 0.6 : baseBeta;
       if (!f) {
@@ -1017,8 +1018,10 @@ export class AudioLipSyncAnalyzer {
       sum += n * n;
     }
     const rms = Math.sqrt(sum / this.data.length);
-    const raw = clamp((rms - 0.018) * 6.5, 0, 1);
-    this.smoothVol += (raw - this.smoothVol) * 0.38;
+    const raw = clamp((rms - 0.020) * 5.2, 0, 1);
+    // Asymmetric smoothing: responsive attack when opening, gentle release when closing (no syllable chatter)
+    const alpha = raw >= this.smoothVol ? 0.32 : 0.14;
+    this.smoothVol += (raw - this.smoothVol) * alpha;
     return this.smoothVol;
   }
 }

@@ -56,10 +56,29 @@ export function filterParamDefinitionsForCapabilities(
   groupId: ParamGroupId | null,
   capabilities: RigCapabilities
 ): ParamDefinition[] {
+  const hasAnimalEars = capabilities.catEars || capabilities.headFins;
   return PARAM_DEFINITIONS.filter((def) => {
     if (groupId !== null && def.group !== groupId) return false;
     if (!capabilities.ledGlow && def.id === 'ParamCatEarGlow') return false;
-    if (!capabilities.tail && def.id === 'ParamTailSway') return false;
+    if (
+      !hasAnimalEars &&
+      (def.id === 'ParamEarL' ||
+        def.id === 'ParamEarR' ||
+        def.id === 'ParamEarTwitchL' ||
+        def.id === 'ParamEarTwitchR')
+    ) {
+      return false;
+    }
+    if (
+      !capabilities.tail &&
+      (def.id === 'ParamTailSway' ||
+        def.id === 'ParamTailSide' ||
+        def.id === 'ParamTailPos' ||
+        def.id === 'ParamTailHeight' ||
+        def.id === 'ParamTailWag')
+    ) {
+      return false;
+    }
     if (!capabilities.bust && (def.id === 'ParamBustX' || def.id === 'ParamBustY')) return false;
     if (!capabilities.starryEyes && def.id === 'ParamEyeStarry') return false;
     return true;

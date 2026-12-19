@@ -21,6 +21,7 @@ import {
 import { StudioSlider } from './StudioSlider';
 import { HeadDirectionPad } from './HeadDirectionPad';
 import type { HeadAngles } from './headDirections';
+import { EAR_TAIL_COPY, EarTailControls, type EarTwitchSide } from './EarTailControls';
 import { useI18n } from '../i18n/translations';
 import { Head9AxisToggle, LayerEditor, PhysicsEditor } from './StudioEditors';
 import { SpeechPanel, useSpeechDict } from './SpeechPanel';
@@ -40,6 +41,9 @@ interface InspectorPanelProps {
   params: ParamValues;
   onChangeHead?: (angles: HeadAngles) => void;
   onChangeParam: (id: ParamId, value: number) => void;
+  onTriggerEarTwitch: (side: EarTwitchSide) => void;
+  onTriggerTailWag: () => void;
+  onApplyEarTailPreset: (patch: Partial<ParamValues>, label: string) => void;
   onResetParamGroup: (groupId: ParamGroupId) => void;
   manifest: RigManifest | null;
   partStates: Record<string, { visible: boolean; opacity: number }>;
@@ -55,6 +59,14 @@ interface InspectorPanelProps {
 }
 
 const PARAM_GROUP_ORDER: ParamGroupId[] = ['head', 'eyes', 'mouth', 'brows', 'body', 'physics'];
+const EAR_TAIL_PARAM_IDS = new Set<ParamId>([
+  'ParamEarL',
+  'ParamEarR',
+  'ParamTailSide',
+  'ParamTailPos',
+  'ParamTailHeight',
+  'ParamTailWag',
+]);
 const ParamSliderRow: React.FC<{
   def: ParamDefinition;
   label: string;
@@ -95,6 +107,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
     params,
     onChangeHead,
     onChangeParam,
+    onTriggerEarTwitch,
+    onTriggerTailWag,
+    onApplyEarTailPreset,
     onResetParamGroup,
     manifest,
     partStates,
@@ -116,8 +131,47 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
       physics: true,
     });
     useLayoutEffect(() => {
-      if (revealGroup) setCollapsedParamGroups((prev) => ({ ...prev, [revealGroup]: false }));
+      if (revealGroup) {
+        setCollapsedParamGroups((prev) => ({
+          ...prev,
+          [revealGroup]: false,
+          ...(revealGroup === 'body' ? { earTail: false } : {}),
+        }));
+      }
     }, [revealGroup]);
+    const hasEars = capabilities.catEars || capabilities.headFins;
+    const hasTail = capabilities.tail;
+    const hasEarTail = hasEars || hasTail;
+    const earTailCopy = EAR_TAIL_COPY[locale];
+    const earTailTitle =
+      hasEars && hasTail
+        ? earTailCopy.panelBoth
+        : hasEars
+          ? earTailCopy.earsSection
+          : earTailCopy.tailSection;
+    const earTailDefs = useMemo(
+      () =>
+        hasEarTail
+          ? filterParamDefinitionsForCapabilities('body', capabilities).filter(
+              (d) => EAR_TAIL_PARAM_IDS.has(d.id) && d.id !== 'ParamTailSide'
+            )
+          : [],
+      [capabilities, hasEarTail]
+    );
+    const handleResetEarTail = useCallback(() => {
+      const patch: Partial<ParamValues> = {};
+      if (hasEars) {
+        patch.ParamEarL = 0;
+        patch.ParamEarR = 0;
+      }
+      if (hasTail) {
+        patch.ParamTailSide = 0;
+        patch.ParamTailPos = 0;
+        patch.ParamTailHeight = 0;
+        patch.ParamTailWag = 0;
+      }
+      onApplyEarTailPreset(patch, earTailTitle);
+    }, [earTailTitle, hasEars, hasTail, onApplyEarTailPreset]);
     const toggleParamGroup = useCallback(
       (id: string) => setCollapsedParamGroups((prev) => ({ ...prev, [id]: !prev[id] })),
       []
@@ -213,8 +267,83 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
           <div className="flex-1 overflow-y-auto studio-scroll p-3">
             {tab === 'params' && (
               <div className="flex flex-col gap-2">
+                {hasEarTail && (
+                  <div
+                    className="rounded-[14px] overflow-hidden"
+                    style={{
+                      background: 'var(--md-sys-color-surface-container-low)',
+                      border: '1px solid var(--md-sys-color-outline-variant)',
+                    }}
+                  >
+                    <div
+                      className="w-full px-2.5 py-1.5 flex items-center gap-1.5"
+                      style={{ background: 'var(--md-sys-color-surface-container)' }}
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={!collapsedParamGroups.earTail}
+                        onClick={() => toggleParamGroup('earTail')}
+                        className="flex-1 min-w-0 py-0.5 text-left cursor-pointer"
+                      >
+                        <span className="text-[12px] font-semibold">{earTailTitle}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResetEarTail}
+                        data-tooltip={t.reset}
+                        aria-label={`${t.reset} ${earTailTitle}`}
+                        className="md3-interactive flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-medium cursor-pointer shrink-0"
+                        style={{
+                          background: 'var(--md-sys-color-surface-container-high)',
+                          color: 'var(--md-sys-color-on-surface)',
+                        }}
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>{t.reset}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-expanded={!collapsedParamGroups.earTail}
+                        onClick={() => toggleParamGroup('earTail')}
+                        aria-label={earTailTitle}
+                        className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        {collapsedParamGroups.earTail ? (
+                          <ChevronRight className="w-3.5 h-3.5 text-[var(--md-sys-color-on-surface-variant)]" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 text-[var(--md-sys-color-on-surface-variant)]" />
+                        )}
+                      </button>
+                    </div>
+                    {!collapsedParamGroups.earTail && (
+                      <div className="px-3 py-1.5 flex flex-col gap-0.5">
+                        <EarTailControls
+                          capabilities={capabilities}
+                          params={params}
+                          onTriggerEarTwitch={onTriggerEarTwitch}
+                          onTriggerTailWag={onTriggerTailWag}
+                          onApplyPreset={onApplyEarTailPreset}
+                        />
+                        {earTailDefs.map((def) => (
+                          <ParamSliderRow
+                            key={def.id}
+                            def={def}
+                            label={t.paramLabels[def.id] ?? def.labelZh}
+                            value={params[def.id]}
+                            onChangeParam={onChangeParam}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {PARAM_GROUP_ORDER.map((groupId) => {
-                  const items = filterParamDefinitionsForCapabilities(groupId, capabilities);
+                  const rawItems = filterParamDefinitionsForCapabilities(groupId, capabilities);
+                  const items =
+                    groupId === 'body' && hasEarTail
+                      ? rawItems.filter((def) => !EAR_TAIL_PARAM_IDS.has(def.id))
+                      : rawItems;
                   const isCollapsed = !!collapsedParamGroups[groupId];
                   return (
                     <div
@@ -231,6 +360,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                       >
                         <button
                           type="button"
+                          aria-expanded={!isCollapsed}
                           onClick={() => toggleParamGroup(groupId)}
                           className="flex-1 min-w-0 py-0.5 text-left cursor-pointer"
                         >
@@ -252,6 +382,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                         </button>
                         <button
                           type="button"
+                          aria-expanded={!isCollapsed}
                           onClick={() => toggleParamGroup(groupId)}
                           aria-label={isCollapsed ? t.paramGroups[groupId] : t.paramGroups[groupId]}
                           className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer shrink-0"

@@ -117,6 +117,7 @@ import {
 import { MusicPlayerBar } from './components/MusicPlayerBar';
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
+import type { EarTwitchSide } from './components/EarTailControls';
 import type { HeadAngles } from './components/headDirections';
 import { MiniStagePipView } from './components/MiniStagePipView';
 import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
@@ -864,6 +865,14 @@ export function App() {
   const lastAppliedCalibrateSeqRef = useRef<number>(0);
   const cameraStartRef = useRef<Promise<void> | null>(null);
   const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
+  const liveMouthSmoothRef = useRef<{
+    active: boolean;
+    open: number;
+    form: number;
+    funnel: number;
+    pucker: number;
+    x: number;
+  }>({ active: false, open: 0, form: 0.25, funnel: 0, pucker: 0, x: 0 });
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
   const obsSocketRef = useRef<ObsBridgeSocket | null>(null);
   const obsCountRef = useRef<number>(0);
@@ -2026,6 +2035,18 @@ export function App() {
         pointerClientRef.current.active = false;
         cursorTargetRef.current = { x, y };
       },
+      triggerEarTwitch: (side: EarTwitchSide, strength?: number) => {
+        physicsRef.current.triggerEarTwitch(side, strength);
+      },
+      triggerTailWag: (strength?: number) => {
+        physicsRef.current.triggerTailWag(strength);
+      },
+      setManualParams: (patch: Partial<ParamValues>) => {
+        targetExprRef.current = null;
+        Object.assign(manualParamsRef.current, patch);
+        setUiParams((prev) => ({ ...prev, ...patch }));
+      },
+      getLiveParams: () => ({ ...liveParamsRef.current }),
       getMusicStats: () => ({
         ...beatGrooveRef.current.getAnalysisStats(),
         detectedBpm: beatGrooveRef.current.getDetectedBpm(),
@@ -2319,6 +2340,42 @@ export function App() {
         if (lip > 0.03) {
           working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip);
         }
+      }
+
+      // 60fps continuous asymmetric mouth glide during live webcam / iPhone / mic tracking
+      // Bridges 15-30fps webcam step-and-hold updates into silky fluid motion without affecting sliders, expressions, or mock QA.
+      const liveMouthTracked =
+        (!mockTrackingRef.current?.enabled &&
+          ((mode === 'webcam' && trackerRef.current.isRunning()) || useIphoneNow)) ||
+        audioActiveRef.current;
+      const ms = liveMouthSmoothRef.current;
+      if (liveMouthTracked) {
+        if (!ms.active) {
+          ms.open = working.ParamMouthOpenY;
+          ms.form = working.ParamMouthForm;
+          ms.funnel = working.ParamMouthFunnel;
+          ms.pucker = working.ParamMouthPucker;
+          ms.x = working.ParamMouthX;
+          ms.active = true;
+        } else {
+          const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+          const openRate = working.ParamMouthOpenY >= ms.open ? 14 : 9.5;
+          const shapeRate = 10.5;
+          const aOpen = 1 - Math.exp(-openRate * safeDt);
+          const aShape = 1 - Math.exp(-shapeRate * safeDt);
+          ms.open += (working.ParamMouthOpenY - ms.open) * aOpen;
+          ms.form += (working.ParamMouthForm - ms.form) * aShape;
+          ms.funnel += (working.ParamMouthFunnel - ms.funnel) * aShape;
+          ms.pucker += (working.ParamMouthPucker - ms.pucker) * aShape;
+          ms.x += (working.ParamMouthX - ms.x) * aShape;
+          working.ParamMouthOpenY = ms.open < 0.004 ? 0 : ms.open;
+          working.ParamMouthForm = ms.form;
+          working.ParamMouthFunnel = ms.funnel;
+          working.ParamMouthPucker = ms.pucker;
+          working.ParamMouthX = ms.x;
+        }
+      } else if (ms.active) {
+        ms.active = false;
       }
 
       const isPetOpen = petOpenRef.current;
@@ -3374,6 +3431,34 @@ export function App() {
       handleChangeMode('manual');
     }
   }, [applyManualParams, handleChangeMode, pushHistory, t.paramLabels]);
+
+  const handleTriggerEarTwitch = useCallback((side: EarTwitchSide) => {
+    physicsRef.current.triggerEarTwitch(side);
+  }, [physicsRef]);
+
+  const handleTriggerTailWag = useCallback(() => {
+    physicsRef.current.triggerTailWag();
+  }, [physicsRef]);
+
+  const handleApplyEarTailPreset = useCallback((patch: Partial<ParamValues>, label: string) => {
+    pushHistory(label);
+    targetExprRef.current = { ...targetExprRef.current, ...patch };
+    setUiParams((prev) => ({ ...prev, ...patch }));
+    if (petOpenRef.current) {
+      for (const [k, v] of Object.entries(patch)) {
+        if (typeof v === 'number') manualParamsRef.current[k as ParamId] = v;
+      }
+      petSocketRef.current?.send({
+        type: 'frame:params',
+        frame: {
+          source: 'manual',
+          mouthOnly: false,
+          params: patch,
+          ts: Date.now(),
+        },
+      });
+    }
+  }, [manualParamsRef, pushHistory]);
 
   const handleResetParamGroup = useCallback((groupId: ParamGroupId) => {
     pushHistory(t.reset);
@@ -5418,6 +5503,9 @@ export function App() {
                 params={uiParams}
                 onChangeParam={handleChangeParam}
                 onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
+                onTriggerEarTwitch={handleTriggerEarTwitch}
+                onTriggerTailWag={handleTriggerTailWag}
+                onApplyEarTailPreset={handleApplyEarTailPreset}
                 onResetParamGroup={handleResetParamGroup}
                 manifest={manifest}
                 partStates={effectivePartStates}
@@ -5496,6 +5584,9 @@ export function App() {
           params={uiParams}
           onChangeParam={handleChangeParam}
           onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
+          onTriggerEarTwitch={handleTriggerEarTwitch}
+          onTriggerTailWag={handleTriggerTailWag}
+          onApplyEarTailPreset={handleApplyEarTailPreset}
           onResetParams={handleResetParams}
           onResetParts={handleResetParts}
           onTogglePartGroup={handleTogglePartGroup}
@@ -6315,6 +6406,10 @@ export function App() {
           onResetView={handleResetView}
           onResetParts={handleResetParts}
           onResetPhysics={handleResetPhysics}
+          tailAutoWagActive={uiParams.ParamTailWag > 0.05}
+          onTriggerEarTwitch={handleTriggerEarTwitch}
+          onTriggerTailWag={handleTriggerTailWag}
+          onApplyEarTailPreset={handleApplyEarTailPreset}
           onToggleInspector={isMobile ? () => setMobileSheet((sheet) => sheet === 'params' ? null : 'params') : handleToggleInspector}
           inspectorOpen={isMobile ? mobileSheet === 'params' : inspectorOpen}
           onExportRigJson={handleExportRigJson}

@@ -121,9 +121,17 @@ export interface PendulumNodeConfig {
 }
 
 interface PendulumNodeState {
-  angle: number;        // current normalized deflection (-1..1)
+  angle: number;        // current normalized deflection
   vel: number;          // angular velocity
   prevAngle: number;
+  prevVel: number;
+}
+
+const PENDULUM_OUTPUT_LIMIT = 1.25;
+
+/** Smooth C-infinity soft saturation into (-limit, +limit) with zero brick-wall flat-top. */
+function softLimitOutput(raw: number, limit = PENDULUM_OUTPUT_LIMIT): number {
+  return limit * Math.tanh(raw / limit);
 }
 
 export class MultiPendulumChain {
@@ -132,7 +140,7 @@ export class MultiPendulumChain {
 
   constructor(configs: PendulumNodeConfig[]) {
     this.configs = configs;
-    this.nodes = configs.map(() => ({ angle: 0, vel: 0, prevAngle: 0 }));
+    this.nodes = configs.map(() => ({ angle: 0, vel: 0, prevAngle: 0, prevVel: 0 }));
   }
 
   public reset(): void {
@@ -140,6 +148,7 @@ export class MultiPendulumChain {
       n.angle = 0;
       n.vel = 0;
       n.prevAngle = 0;
+      n.prevVel = 0;
     }
   }
 
@@ -150,7 +159,7 @@ export class MultiPendulumChain {
    * @param rootImpulse dynamic inertial acceleration impulse from head/body velocity
    * @param stiffnessMult global stiffness multiplier from Studio Physics panel
    * @param dampingMult global damping multiplier from Studio Physics panel
-   * @returns array of normalized deflections [-1..1] for each stage (root -> tip)
+   * @returns array of normalized deflections [-1.25..1.25] for each stage (root -> tip)
    */
   public step(
     dt: number,
@@ -166,6 +175,8 @@ export class MultiPendulumChain {
 
   /**
    * Zero-GC variant of step() writing stage outputs into a preallocated array or Float32Array.
+   * Uses progressive elastic soft-stop resistance and smooth tanh output saturation so hair
+   * and cloth glide to a weightless apex instead of slamming/bouncing off a hard clamp wall.
    */
   public stepInto(
     dt: number,
@@ -177,6 +188,7 @@ export class MultiPendulumChain {
   ): void {
     let parentAccel = rootImpulse;
     let parentAngle = targetAngle;
+    const safeDt = Math.max(0.001, dt);
 
     for (let i = 0; i < this.nodes.length; i++) {
       const cfg = this.configs[i];
@@ -186,32 +198,47 @@ export class MultiPendulumChain {
       // Coupled restoring force toward parent + inertial lag from parent acceleration
       const k = (cfg.stiffness * stiffnessMult) / Math.max(0.35, cfg.length);
       const c = cfg.damping * dampingMult;
-      const force = (parentAngle - st.angle) * k + parentAccel * cfg.reaction;
 
-      st.vel += force * dt;
-      st.vel *= Math.exp(-c * dt);
-      st.angle += st.vel * dt;
-
-      // Soft physical saturation clamp
-      if (st.angle > 1.35) {
-        st.angle = 1.35;
-        st.vel *= -0.2;
-      } else if (st.angle < -1.35) {
-        st.angle = -1.35;
-        st.vel *= -0.2;
+      // Progressive elastic soft-stop & air-drag cushion past |angle| > 0.72 (no brick-wall bounce!)
+      const absA = Math.abs(st.angle);
+      let softBrake = 0;
+      let extraDrag = 0;
+      if (absA > 0.72) {
+        const over = absA - 0.72;
+        softBrake = -Math.sign(st.angle) * over * over * k * 1.85;
+        extraDrag = over * 3.4;
       }
 
-      // Pass cascading parent motion + lag down to child segment (i + 1)
-      const segVel = (st.angle - st.prevAngle) / Math.max(0.001, dt);
-      parentAccel = parentAccel * 0.45 + segVel * 0.95;
-      parentAngle = st.angle * 0.85 + targetAngle * 0.15;
+      const force = (parentAngle - st.angle) * k + parentAccel * cfg.reaction + softBrake;
 
-      out[i] = Math.max(-1.25, Math.min(1.25, st.angle * cfg.scale));
+      st.vel += force * dt;
+      st.vel *= Math.exp(-(c + extraDrag) * dt);
+      st.angle += st.vel * dt;
+
+      // Far safety guard only for extreme numerical spikes (unreachable in normal motion)
+      if (st.angle > 3.0) {
+        st.angle = 3.0;
+        if (st.vel > 0) st.vel = 0;
+      } else if (st.angle < -3.0) {
+        st.angle = -3.0;
+        if (st.vel < 0) st.vel = 0;
+      }
+
+      // Pass authentic S-wave cascading lag down to child segment (i + 1):
+      // Child follows parent's delayed angle and receives smooth inertial whip opposing parent accel.
+      const segVel = (st.angle - st.prevAngle) / safeDt;
+      const segAccel = (segVel - st.prevVel) / safeDt;
+      st.prevVel = segVel;
+      const whip = 12 * Math.tanh((-segAccel * 0.11) / 12);
+      parentAccel = parentAccel * 0.42 + whip;
+      parentAngle = st.angle * 0.90 + targetAngle * 0.10;
+
+      out[i] = softLimitOutput(st.angle * cfg.scale);
     }
   }
 
   public getOutputs(): number[] {
-    return this.nodes.map((n, i) => Math.max(-1.25, Math.min(1.25, n.angle * this.configs[i].scale)));
+    return this.nodes.map((n, i) => softLimitOutput(n.angle * this.configs[i].scale));
   }
 }
 

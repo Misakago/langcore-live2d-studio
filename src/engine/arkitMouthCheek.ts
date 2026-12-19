@@ -162,7 +162,24 @@ export function computeArkitMouthCheekParams(input: ArkitMouthCheekInput): Arkit
   const smileAvg = (smileL + smileR) * 0.5;
   const frownAvg = (readShape(bs, 'mouthFrownLeft') + readShape(bs, 'mouthFrownRight')) * 0.5;
   const pucker = clamp(readShape(bs, 'mouthPucker') * cfg.puckerGain * mouthSens, 0, 1);
-  const funnel = clamp(readShape(bs, 'mouthFunnel') * cfg.funnelGain * mouthSens, 0, 1);
+  const rawFunnel = clamp(readShape(bs, 'mouthFunnel') * cfg.funnelGain * mouthSens, 0, 1);
+
+  // Surprise / shock cues (wide eyes + raised brows + dropped jaw):
+  // Apple TrueDepth & MediaPipe commonly leak mild mouthSmile/mouthStretch/eyeSquint crosstalk
+  // when a user drops their jaw in shock, which otherwise turns a shocked expression into a smile.
+  const eyeWideAvg = (readShape(bs, 'eyeWideLeft') + readShape(bs, 'eyeWideRight')) * 0.5;
+  const browUpAvg =
+    (readShape(bs, 'browInnerUp') +
+      0.5 * (readShape(bs, 'browOuterUpLeft') + readShape(bs, 'browOuterUpRight'))) *
+    0.5;
+  const shockEye = applyDeadzone(eyeWideAvg, 0.12);
+  const shockBrow = applyDeadzone(browUpAvg, 0.22);
+  const shockJaw = applyDeadzone(rawJaw, 0.14);
+  // Preserve genuine big grins (smileAvg >= 0.45) while gating crosstalk on shocked jaw-drops
+  const deliberateGrin = clamp((smileAvg - 0.30) / 0.24, 0, 1);
+  const shockFace = clamp(shockEye * 1.35 + shockBrow * 0.65, 0, 1);
+  const shockMouth = clamp(shockFace * shockJaw * 2.4, 0, 1) * (1 - deliberateGrin);
+  const funnel = clamp(rawFunnel + shockMouth * 0.42, 0, 1);
 
   const stretchAvg =
     (applyDeadzone(readShape(bs, 'mouthStretchLeft'), cfg.stretchDeadzone) +
@@ -172,16 +189,21 @@ export function computeArkitMouthCheekParams(input: ArkitMouthCheekInput): Arkit
     (applyDeadzone(readShape(bs, 'mouthDimpleLeft'), cfg.dimpleDeadzone) +
       applyDeadzone(readShape(bs, 'mouthDimpleRight'), cfg.dimpleDeadzone)) *
     0.5;
-  // Prevent co-activated mouthStretch/mouthDimple from weakening a frown or tight pout.
-  const formPositiveGate = 1 - clamp(frownAvg * 1.4 + pucker * 0.6, 0, 1);
+  // Prevent co-activated mouthStretch/mouthDimple/mouthSmile crosstalk from weakening frowns, pouts, or shock.
+  const formPositiveGate =
+    1 - clamp(frownAvg * 1.4 + pucker * 0.6 + rawFunnel * 0.65 + shockMouth * 1.1, 0, 1);
+  const shockOrFunnelMask = clamp(shockMouth + rawFunnel * 0.65, 0, 1) * (1 - deliberateGrin);
+  const effectiveBias = cfg.mouthFormBias * (1 - shockOrFunnelMask);
+  const effectiveSmileAvg = smileAvg * (1 - shockMouth * 0.80);
 
   const mouthForm = normalizeZero(
     clamp(
-      cfg.mouthFormBias +
-        smileAvg * cfg.mouthFormSmileGain +
+      effectiveBias +
+        effectiveSmileAvg * cfg.mouthFormSmileGain +
         (stretchAvg * cfg.stretchGain + dimpleAvg * cfg.dimpleGain) * formPositiveGate -
         frownAvg * cfg.mouthFormFrownGain -
-        pucker * cfg.mouthFormPuckerPenalty,
+        pucker * cfg.mouthFormPuckerPenalty -
+        (rawFunnel * 0.38 + shockMouth * 0.52) * (1 - deliberateGrin),
       -1,
       1
     )
@@ -205,7 +227,7 @@ export function computeArkitMouthCheekParams(input: ArkitMouthCheekInput): Arkit
   const cheekPuff = clamp(readShape(bs, 'cheekPuff') * cfg.cheekPuffGain, 0, 1);
   const cheek = clamp(
     0.2 +
-      smileAvg * cfg.cheekSmileGain +
+      effectiveSmileAvg * cfg.cheekSmileGain +
       cheekPuff * cfg.cheekPuffBlushGain +
       cheekSquintAvg * cfg.cheekSquintBlushGain,
     0,
@@ -214,22 +236,29 @@ export function computeArkitMouthCheekParams(input: ArkitMouthCheekInput): Arkit
 
   const eyeSquintL = readShape(bs, 'eyeSquintLeft');
   const eyeSquintR = readShape(bs, 'eyeSquintRight');
-  const smileScoreL = clamp(
-    (smileL * cfg.eyeSmileMouthGain +
-      eyeSquintL * cfg.eyeSmileEyeSquintGain +
-      cheekSquintL * cfg.eyeSmileCheekSquintGain) *
-      cfg.eyeSmileScale,
-    0,
-    cfg.eyeSmileMax
-  );
-  const smileScoreR = clamp(
-    (smileR * cfg.eyeSmileMouthGain +
-      eyeSquintR * cfg.eyeSmileEyeSquintGain +
-      cheekSquintR * cfg.eyeSmileCheekSquintGain) *
-      cfg.eyeSmileScale,
-    0,
-    cfg.eyeSmileMax
-  );
+  const eyeWideL = applyDeadzone(readShape(bs, 'eyeWideLeft'), 0.12);
+  const eyeWideR = applyDeadzone(readShape(bs, 'eyeWideRight'), 0.12);
+  // Widened shocked eyes suppress eye-smile squint crosstalk
+  const wideSuppressL = 1 - clamp(eyeWideL * 2.0, 0, 1) * (1 - deliberateGrin);
+  const wideSuppressR = 1 - clamp(eyeWideR * 2.0, 0, 1) * (1 - deliberateGrin);
+  const smileScoreL =
+    clamp(
+      (smileL * cfg.eyeSmileMouthGain +
+        eyeSquintL * cfg.eyeSmileEyeSquintGain +
+        cheekSquintL * cfg.eyeSmileCheekSquintGain) *
+        cfg.eyeSmileScale,
+      0,
+      cfg.eyeSmileMax
+    ) * wideSuppressL;
+  const smileScoreR =
+    clamp(
+      (smileR * cfg.eyeSmileMouthGain +
+        eyeSquintR * cfg.eyeSmileEyeSquintGain +
+        cheekSquintR * cfg.eyeSmileCheekSquintGain) *
+        cfg.eyeSmileScale,
+      0,
+      cfg.eyeSmileMax
+    ) * wideSuppressR;
 
   // Studio rigs place _L on screen-right and _R on screen-left:
   // - Anatomical sources (MediaPipe): mirror=true swaps R -> EyeL and L -> EyeR.

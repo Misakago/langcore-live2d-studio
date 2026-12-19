@@ -45,6 +45,7 @@ import {
 import {
   type RigCapabilities,
   type ParamDefinition,
+  type ParamValues,
   type RenderOptions,
   type TrackingMode,
 } from '../types/live2d';
@@ -62,6 +63,7 @@ import { useStudioExtras } from './studioI18nExtras';
 import type { MusicChoice } from './OptionMenu';
 import { STAGE_COPY } from '../stage/stageI18n';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
+import { EAR_TAIL_COPY, type EarTwitchSide } from './EarTailControls';
 
 export interface CommandItem extends SearchableCommand {
   id: string;
@@ -120,6 +122,10 @@ interface CommandPaletteProps {
   onResetView: () => void;
   onResetParts: () => void;
   onResetPhysics: () => void;
+  tailAutoWagActive?: boolean;
+  onTriggerEarTwitch?: (side: EarTwitchSide) => void;
+  onTriggerTailWag?: () => void;
+  onApplyEarTailPreset?: (patch: Partial<ParamValues>, label: string) => void;
   onToggleInspector: () => void;
   inspectorOpen: boolean;
   onExportRigJson: () => void;
@@ -191,6 +197,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     onResetView,
     onResetParts,
     onResetPhysics,
+    tailAutoWagActive = false,
+    onTriggerEarTwitch,
+    onTriggerTailWag,
+    onApplyEarTailPreset,
     onToggleInspector,
     inspectorOpen,
     onExportRigJson,
@@ -278,6 +288,146 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           run: () => onSelectExpression(expr.id),
         });
       });
+
+      // Independent Ear & Tail Controls (capability-gated, zero character hardcoding)
+      const earTailCopy = EAR_TAIL_COPY[locale];
+      if ((capabilities.catEars || capabilities.headFins) && onTriggerEarTwitch && onApplyEarTailPreset) {
+        items.push(
+          {
+            id: 'ear-twitch-L',
+            group: 'expressions',
+            title: earTailCopy.cmdTwitchL,
+            keywords: 'ear twitch left flick 左耳 晃 抖 动 耳朵',
+            icon: <Sparkles className="w-4 h-4" />,
+            run: () => onTriggerEarTwitch('L'),
+          },
+          {
+            id: 'ear-twitch-R',
+            group: 'expressions',
+            title: earTailCopy.cmdTwitchR,
+            keywords: 'ear twitch right flick 右耳 晃 抖 动 耳朵',
+            icon: <Sparkles className="w-4 h-4" />,
+            run: () => onTriggerEarTwitch('R'),
+          },
+          {
+            id: 'ear-twitch-both',
+            group: 'expressions',
+            title: earTailCopy.cmdTwitchBoth,
+            keywords: 'ear twitch both flick 双耳 晃 抖 动 耳朵',
+            icon: <Sparkles className="w-4 h-4" />,
+            run: () => onTriggerEarTwitch('both'),
+          },
+          {
+            id: 'ear-droop',
+            group: 'expressions',
+            title: earTailCopy.cmdEarDroop,
+            keywords: 'ear droop sad flatten 耷拉 垂耳 下垂 耳朵',
+            icon: <Smile className="w-4 h-4" />,
+            run: () => onApplyEarTailPreset({ ParamEarL: -0.88, ParamEarR: -0.88 }, earTailCopy.cmdEarDroop),
+          },
+          {
+            id: 'ear-asym',
+            group: 'expressions',
+            title: earTailCopy.cmdEarAsym,
+            keywords: 'ear tilt droop one 单耳 耷拉 卖萌 耳朵',
+            icon: <Smile className="w-4 h-4" />,
+            run: () => onApplyEarTailPreset({ ParamEarL: -0.78, ParamEarR: 0.2 }, earTailCopy.cmdEarAsym),
+          },
+          {
+            id: 'ear-perk',
+            group: 'expressions',
+            title: earTailCopy.cmdEarPerk,
+            keywords: 'ear perk alert up 竖耳 警觉 竖起 耳朵',
+            icon: <Smile className="w-4 h-4" />,
+            run: () => onApplyEarTailPreset({ ParamEarL: 0.85, ParamEarR: 0.85 }, earTailCopy.cmdEarPerk),
+          },
+          {
+            id: 'ear-reset',
+            group: 'expressions',
+            title: earTailCopy.cmdEarReset,
+            keywords: 'ear reset default 回正 重置 耳朵',
+            icon: <RotateCcw className="w-4 h-4" />,
+            run: () => onApplyEarTailPreset({ ParamEarL: 0, ParamEarR: 0 }, earTailCopy.cmdEarReset),
+          }
+        );
+      }
+      if (capabilities.tail && onTriggerTailWag && onApplyEarTailPreset) {
+        items.push(
+          {
+            id: 'tail-wag-once',
+            group: 'expressions',
+            title: earTailCopy.cmdTailWagOnce,
+            keywords: 'tail wag swish flick 尾巴 摇 摆 甩一下',
+            icon: <Wind className="w-4 h-4" />,
+            run: onTriggerTailWag,
+          },
+          {
+            id: 'tail-auto-wag',
+            group: 'expressions',
+            title: `${earTailCopy.cmdTailAutoWag}${tailAutoWagActive ? ' (ON)' : ''}`,
+            keywords: 'tail auto wag loop 尾巴 持续 自主 摇摆 摆动',
+            active: tailAutoWagActive,
+            icon: <Wind className="w-4 h-4" />,
+            run: () =>
+              onApplyEarTailPreset(
+                { ParamTailWag: tailAutoWagActive ? 0 : 0.65 },
+                earTailCopy.cmdTailAutoWag
+              ),
+          },
+          {
+            id: 'tail-side-left',
+            group: 'expressions',
+            title: earTailCopy.cmdTailLeft,
+            keywords: 'tail side left direction flip 尾巴 左边 左侧 方向 翻转',
+            icon: <Wind className="w-4 h-4" />,
+            run: () =>
+              onApplyEarTailPreset(
+                { ParamTailSide: (capabilities.tailNativeSide ?? 1) === -1 ? 0 : -1 },
+                earTailCopy.cmdTailLeft
+              ),
+          },
+          {
+            id: 'tail-side-right',
+            group: 'expressions',
+            title: earTailCopy.cmdTailRight,
+            keywords: 'tail side right direction flip 尾巴 右边 右侧 方向 翻转',
+            icon: <Wind className="w-4 h-4" />,
+            run: () =>
+              onApplyEarTailPreset(
+                { ParamTailSide: (capabilities.tailNativeSide ?? 1) === 1 ? 0 : 1 },
+                earTailCopy.cmdTailRight
+              ),
+          },
+          {
+            id: 'tail-high',
+            group: 'expressions',
+            title: earTailCopy.cmdTailHigh,
+            keywords: 'tail high up raise 尾巴 翘起 抬高 位置',
+            icon: <Wind className="w-4 h-4" />,
+            run: () => onApplyEarTailPreset({ ParamTailHeight: 0.85 }, earTailCopy.cmdTailHigh),
+          },
+          {
+            id: 'tail-low',
+            group: 'expressions',
+            title: earTailCopy.cmdTailLow,
+            keywords: 'tail low down droop 尾巴 垂下 放低 位置',
+            icon: <Wind className="w-4 h-4" />,
+            run: () => onApplyEarTailPreset({ ParamTailHeight: -0.8 }, earTailCopy.cmdTailLow),
+          },
+          {
+            id: 'tail-reset',
+            group: 'expressions',
+            title: earTailCopy.cmdTailReset,
+            keywords: 'tail reset default 尾巴 回正 重置',
+            icon: <RotateCcw className="w-4 h-4" />,
+            run: () =>
+              onApplyEarTailPreset(
+                { ParamTailSide: 0, ParamTailPos: 0, ParamTailHeight: 0, ParamTailWag: 0 },
+                earTailCopy.cmdTailReset
+              ),
+          }
+        );
+      }
 
       // Character Props / Meme Gadgets
       if (characterProps.length > 0) {
@@ -707,6 +857,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onResetParams,
       onResetParts,
       onResetPhysics,
+      capabilities.catEars,
+      capabilities.headFins,
+      capabilities.tail,
+      tailAutoWagActive,
+      onTriggerEarTwitch,
+      onTriggerTailWag,
+      onApplyEarTailPreset,
       onResetView,
       onSelectExpression,
       onSnapshot,

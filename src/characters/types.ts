@@ -54,6 +54,13 @@ export interface CharacterRenderConfig {
    * distance to it, so A, I, E, O and U all show the same line.
    */
   mouthLine?: boolean;
+  /**
+   * Continuous single-mouth rigging: `mouth_closed` stays opaque and bends along the cavity's
+   * upper lip edge, `mouth_cavity` (and clipped tongue) opens continuously from zero height
+   * directly into A/I/E/O/U without opacity crossfades, and `mouth_lip_open` rides the lower
+   * lip edge without vertical stroke squashing.
+   */
+  mouthBend?: boolean;
 }
 
 export interface CharacterAvatarConfig {
@@ -139,6 +146,8 @@ export interface CharacterPack {
 export interface RigCapabilities {
   readonly ledGlow: boolean;
   readonly tail: boolean;
+  /** Which screen side the rig's tail naturally rests on (-1 = screen-left, +1 = screen-right). */
+  readonly tailNativeSide?: -1 | 1;
   readonly headFins: boolean;
   readonly catEars: boolean;
   readonly starryEyes: boolean;

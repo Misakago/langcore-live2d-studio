@@ -25,21 +25,21 @@ import { MultiPendulumChain } from './bezierWarp.ts';
  */
 export class Live2DPhysicsEngine {
   private hairFrontChain = new MultiPendulumChain([
-    { length: 0.8, reaction: 0.95, damping: 6.4, stiffness: 52, scale: 1.0 },
+    { length: 0.95, reaction: 0.72, damping: 4.5, stiffness: 36, scale: 0.92 },
   ]);
 
   private hairSideChain = new MultiPendulumChain([
-    { length: 0.95, reaction: 1.0, damping: 5.5, stiffness: 46, scale: 0.85 },
-    { length: 1.25, reaction: 1.15, damping: 4.4, stiffness: 36, scale: 1.15 },
+    { length: 1.15, reaction: 0.76, damping: 3.6, stiffness: 30, scale: 0.85 },
+    { length: 1.55, reaction: 0.92, damping: 2.5, stiffness: 20, scale: 1.08 },
   ]);
 
   private hairBackChain = new MultiPendulumChain([
-    { length: 1.15, reaction: 0.92, damping: 5.0, stiffness: 38, scale: 0.85 },
-    { length: 1.45, reaction: 1.1, damping: 4.0, stiffness: 30, scale: 1.15 },
+    { length: 1.35, reaction: 0.72, damping: 3.4, stiffness: 24, scale: 0.85 },
+    { length: 1.8, reaction: 0.88, damping: 2.3, stiffness: 16, scale: 1.08 },
   ]);
 
   private ahogeChain = new MultiPendulumChain([
-    { length: 0.65, reaction: 1.45, damping: 3.6, stiffness: 68, scale: 1.15 },
+    { length: 0.75, reaction: 1.05, damping: 3.0, stiffness: 48, scale: 1.05 },
   ]);
 
   private catEarChain = new MultiPendulumChain([
@@ -81,6 +81,20 @@ export class Live2DPhysicsEngine {
   private prevBodyY = 0;
   private prevBreath = 0.5;
 
+  // Independent manual ear-twitch oscillators & tail auto-wag/burst oscillators
+  private earTwitchL = 0;
+  private earTwitchVL = 0;
+  private earTwitchTimerL = 0;
+  private earTwitchAmpL = 0;
+  private earTwitchR = 0;
+  private earTwitchVR = 0;
+  private earTwitchTimerR = 0;
+  private earTwitchAmpR = 0;
+  private tailWagPhase = 0;
+  private tailWagBurstRemaining = 0;
+  private tailWagBurstPhase = 0;
+  private tailWagBurstAmp = 0;
+
   private prevAngleX = 0;
   private prevAngleY = 0;
   private prevAngleZ = 0;
@@ -93,6 +107,12 @@ export class Live2DPhysicsEngine {
   private prevGazeY = 0;
   private prevEyeOpen = 1;
   private prevInitialized = false;
+  // Smoothed angular velocities filter out asynchronous VTS/webcam packet spikes without adding static lag
+  private smoothVx = 0;
+  private smoothVy = 0;
+  private smoothVz = 0;
+  private smoothVbx = 0;
+  private smoothVbz = 0;
 
   private elapsed = 0;
   private blinkTimer = 2.4;
@@ -116,9 +136,83 @@ export class Live2DPhysicsEngine {
     this.bustVX = 0;
     this.bustY = 0;
     this.bustVY = 0;
+    this.earTwitchL = 0;
+    this.earTwitchVL = 0;
+    this.earTwitchTimerL = 0;
+    this.earTwitchAmpL = 0;
+    this.earTwitchR = 0;
+    this.earTwitchVR = 0;
+    this.earTwitchTimerR = 0;
+    this.earTwitchAmpR = 0;
+    this.tailWagPhase = 0;
+    this.tailWagBurstRemaining = 0;
+    this.tailWagBurstPhase = 0;
+    this.tailWagBurstAmp = 0;
+    this.smoothVx = 0;
+    this.smoothVy = 0;
+    this.smoothVz = 0;
+    this.smoothVbx = 0;
+    this.smoothVbz = 0;
     this.prevInitialized = false;
     this.blinkPhase = -1;
     this.blinkTimer = 2.2;
+  }
+
+  /** Fires an independent snappy double-flick ear twitch on the left, right, or both ears. */
+  public triggerEarTwitch(side: 'L' | 'R' | 'both', strength = 1): void {
+    const amp = Number.isFinite(strength) ? Math.max(0.25, Math.min(1.5, strength)) : 1;
+    if (side === 'L' || side === 'both') {
+      this.earTwitchTimerL = 0.0001;
+      this.earTwitchAmpL = amp;
+    }
+    if (side === 'R' || side === 'both') {
+      this.earTwitchTimerR = 0.0001;
+      this.earTwitchAmpR = amp;
+    }
+  }
+
+  /** Fires a playful one-shot multi-swish tail wag burst directly into the 3-stage tail chain. */
+  public triggerTailWag(strength = 1): void {
+    const amp = Number.isFinite(strength) ? Math.max(0.3, Math.min(1.5, strength)) : 1;
+    this.tailWagBurstRemaining = 0.95;
+    this.tailWagBurstPhase = 0;
+    this.tailWagBurstAmp = amp;
+  }
+
+  private stepEarTwitch(
+    dt: number,
+    angle: number,
+    vel: number,
+    timer: number,
+    amp: number
+  ): [number, number, number] {
+    let drive = 0;
+    let nextTimer = timer;
+    if (timer > 0) {
+      if (timer < 0.065) {
+        drive = 220 * amp;
+      } else if (timer < 0.135) {
+        drive = -175 * amp;
+      } else if (timer < 0.195) {
+        drive = 115 * amp;
+      }
+      nextTimer = timer + dt;
+      if (nextTimer >= 0.22) nextTimer = 0;
+    }
+    if (nextTimer === 0 && Math.abs(angle) < 1e-4 && Math.abs(vel) < 1e-4) {
+      return [0, 0, 0];
+    }
+    const accel = -165 * angle + drive;
+    let nextVel = (vel + accel * dt) * Math.exp(-8.8 * dt);
+    let nextAngle = angle + nextVel * dt;
+    if (nextAngle > 2.2) {
+      nextAngle = 2.2;
+      if (nextVel > 0) nextVel = 0;
+    } else if (nextAngle < -2.2) {
+      nextAngle = -2.2;
+      if (nextVel < 0) nextVel = 0;
+    }
+    return [nextAngle, nextVel, nextTimer];
   }
 
   public update(
@@ -196,11 +290,24 @@ export class Live2DPhysicsEngine {
         this.prevEyeOpen = avgEyeOpen;
         this.prevInitialized = true;
       }
-      const vx = (out.ParamAngleX - this.prevAngleX) / dt;
-      const vy = (out.ParamAngleY - this.prevAngleY) / dt;
-      const vz = (out.ParamAngleZ - this.prevAngleZ) / dt;
-      const vbx = (out.ParamBodyAngleX - this.prevBodyX) / dt;
-      const vbz = (out.ParamBodyAngleZ - this.prevBodyZ) / dt;
+      const rawVx = (out.ParamAngleX - this.prevAngleX) / dt;
+      const rawVy = (out.ParamAngleY - this.prevAngleY) / dt;
+      const rawVz = (out.ParamAngleZ - this.prevAngleZ) / dt;
+      const rawVbx = (out.ParamBodyAngleX - this.prevBodyX) / dt;
+      const rawVbz = (out.ParamBodyAngleZ - this.prevBodyZ) / dt;
+      // Exponential velocity smoothing (tau ~ 28ms) removes harsh VTS UDP packet-step spikes
+      // while preserving immediate first-frame inertial kick on rapid head rolls.
+      const velAlpha = 1 - Math.exp(-dt / 0.028);
+      this.smoothVx += (rawVx - this.smoothVx) * velAlpha;
+      this.smoothVy += (rawVy - this.smoothVy) * velAlpha;
+      this.smoothVz += (rawVz - this.smoothVz) * velAlpha;
+      this.smoothVbx += (rawVbx - this.smoothVbx) * velAlpha;
+      this.smoothVbz += (rawVbz - this.smoothVbz) * velAlpha;
+      const vx = this.smoothVx;
+      const vy = this.smoothVy;
+      const vz = this.smoothVz;
+      const vbx = this.smoothVbx;
+      const vbz = this.smoothVbz;
       const vpx = Math.max(-8, Math.min(8, (curPosX - this.prevPosX) / dt));
       const vpy = Math.max(-8, Math.min(8, (curPosY - this.prevPosY) / dt));
       const vpz = Math.max(-8, Math.min(8, (curPosZ - this.prevPosZ) / dt));
@@ -239,7 +346,10 @@ export class Live2DPhysicsEngine {
       // in +Y-down canvas space, so world gravity (0, +1) projects onto +X — matching stepBust).
       const headGravityTilt =
         (out.ParamAngleZ / 30) * 0.72 + (out.ParamBodyAngleZ / 15) * 0.35 + extGravX * 0.72;
-      const hairImpulse = (-vx * 0.017 - vz * 0.025 - vbz * 0.032) * 16 - vpx * 7.5 - extImpX * 14;
+      const rawHairImpulse = (-vx * 0.015 - vz * 0.022 - vbz * 0.028) * 14 - vpx * 7.5 - extImpX * 13;
+      // Smooth tanh compression prevents sudden head-snap spikes from slamming hair into extreme arcs
+      // while preserving crisp inertial lag on rapid head rolls.
+      const hairImpulse = 34 * Math.tanh(rawHairImpulse / 34);
 
       // Front Bangs
       this.hairFrontChain.stepInto(
@@ -278,13 +388,14 @@ export class Live2DPhysicsEngine {
 
       // Bouncy Ahoge reacts delightfully to nods, head rolls, breathing & happy/starry emotions!
       const happyPerk = ((out.ParamEyeLSmile + out.ParamEyeRSmile) * 0.5) * 0.2 + out.ParamEyeStarry * 0.28;
-      const ahogeImpulse =
-        (-vx * 0.024 - vz * 0.038 + vy * 0.022) * 18 -
-        vpx * 9.0 +
-        vpy * 6.5 +
-        vpz * 3.2 -
-        extImpX * 16 +
-        extImpY * 14;
+      const rawAhogeImpulse =
+        (-vx * 0.021 - vz * 0.032 + vy * 0.02) * 16 -
+        vpx * 8.5 +
+        vpy * 6.0 +
+        vpz * 3.0 -
+        extImpX * 14 +
+        extImpY * 12;
+      const ahogeImpulse = 36 * Math.tanh(rawAhogeImpulse / 36);
       this.ahogeChain.stepInto(
         dt,
         headGravityTilt * 0.85 + breeze1 * 1.6 + happyPerk,
@@ -341,21 +452,75 @@ export class Live2DPhysicsEngine {
       );
       out.ParamRibbonSway = this.stageScratch[1];
 
-      // 3-Stage Articulated Tail S-Wave Pendulum (BodyAngleX/Z + gentle breath sway)
+      // Independent manual ear-twitch springs (L & R can twitch separately even while head is still!)
+      const [nextEarL, nextEarVL, nextTimerL] = this.stepEarTwitch(
+        dt,
+        this.earTwitchL,
+        this.earTwitchVL,
+        this.earTwitchTimerL,
+        this.earTwitchAmpL
+      );
+      this.earTwitchL = nextEarL;
+      this.earTwitchVL = nextEarVL;
+      this.earTwitchTimerL = nextTimerL;
+      out.ParamEarTwitchL = nextEarL === 0 ? 0 : 1.2 * Math.tanh(nextEarL / 1.2);
+
+      const [nextEarR, nextEarVR, nextTimerR] = this.stepEarTwitch(
+        dt,
+        this.earTwitchR,
+        this.earTwitchVR,
+        this.earTwitchTimerR,
+        this.earTwitchAmpR
+      );
+      this.earTwitchR = nextEarR;
+      this.earTwitchVR = nextEarVR;
+      this.earTwitchTimerR = nextTimerR;
+      out.ParamEarTwitchR = nextEarR === 0 ? 0 : 1.2 * Math.tanh(nextEarR / 1.2);
+
+      // 3-Stage Articulated Tail S-Wave Pendulum (BodyAngleX/Z + breath + manual wag / one-shot wag burst)
       const tailWave =
         Math.sin(this.elapsed * 1.35) * 0.14 +
         Math.sin(this.elapsed * 0.68 + 1.1) * 0.06 +
         (out.ParamBreath - 0.5) * 0.12;
+      const manualWag = Number.isFinite(out.ParamTailWag)
+        ? Math.max(0, Math.min(1, out.ParamTailWag))
+        : 0;
+      let manualWagTarget = 0;
+      let manualWagImpulse = 0;
+      if (manualWag > 0.002) {
+        this.tailWagPhase += dt * (2.4 + manualWag * 2.4);
+        manualWagTarget =
+          (Math.sin(this.tailWagPhase) + 0.14 * Math.sin(2 * this.tailWagPhase + 0.45)) *
+          manualWag *
+          0.95;
+        manualWagImpulse = Math.cos(this.tailWagPhase) * manualWag * 12.0;
+      }
+      let burstEnv = 0;
+      let burstTarget = 0;
+      let burstImpulse = 0;
+      if (this.tailWagBurstRemaining > 0) {
+        burstEnv = Math.sin((this.tailWagBurstRemaining / 0.95) * Math.PI);
+        this.tailWagBurstPhase += dt * 7.4;
+        burstTarget = Math.sin(this.tailWagBurstPhase) * burstEnv * this.tailWagBurstAmp * 1.05;
+        burstImpulse = Math.cos(this.tailWagBurstPhase) * burstEnv * this.tailWagBurstAmp * 16.0;
+        this.tailWagBurstRemaining = Math.max(0, this.tailWagBurstRemaining - dt);
+      }
+      const activeWag = Math.min(1, Math.max(manualWag, burstEnv * this.tailWagBurstAmp));
       const tailGravityTarget =
         ((out.ParamBodyAngleZ / 12) * 0.48 + (-out.ParamBodyAngleX / 15) * 0.25 + extGravX * 0.65) * clothMult +
-        tailWave * (0.65 + 0.35 * clothMult);
-      const tailImpulse = ((-vbx * 0.048 - vbz * 0.052) * 16 - vpx * 8.5 - extImpX * 14) * clothMult;
+        tailWave * (0.65 + 0.35 * clothMult) +
+        manualWagTarget +
+        burstTarget;
+      const tailImpulse =
+        ((-vbx * 0.048 - vbz * 0.052) * 16 - vpx * 8.5 - extImpX * 14) * clothMult +
+        manualWagImpulse +
+        burstImpulse;
       this.tailChain.stepInto(
         dt,
         tailGravityTarget,
         tailImpulse,
-        kMult * 0.78,
-        dMult * 0.82,
+        kMult * (0.78 + activeWag * 0.72),
+        dMult * (0.82 - activeWag * 0.14),
         this.stageScratch
       );
       out.ParamTailSway = Math.max(-1.2, Math.min(1.2, this.stageScratch[2]));
@@ -364,6 +529,11 @@ export class Live2DPhysicsEngine {
     } else {
       // Drop the spring state too, so re-enabling starts from rest instead of a frozen jolt.
       this.bustX = this.bustVX = this.bustY = this.bustVY = 0;
+      this.earTwitchL = this.earTwitchVL = this.earTwitchTimerL = 0;
+      this.earTwitchR = this.earTwitchVR = this.earTwitchTimerR = 0;
+      this.tailWagBurstRemaining = 0;
+      out.ParamEarTwitchL = 0;
+      out.ParamEarTwitchR = 0;
       out.ParamBustX = 0;
       out.ParamBustY = 0;
     }

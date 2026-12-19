@@ -26,6 +26,17 @@ import {
   isExpressionMouthRole,
 } from './expressionFrame';
 import {
+  computeMouthBendKinematicsInto,
+  computeMouthBendSeamDy,
+  computeMouthEdgesFromAlpha,
+  createMouthBendKinematics,
+  deformMouthBendFallbackTongueInto,
+  deformMouthBendTongueOutInto,
+  insertAxisBreak,
+  sampleMouthEdgeY,
+  type MouthBendEdges,
+} from './mouthBend';
+import {
   computeClosedEyeOpacity,
   computeStarryEyeOpacity,
 } from './eyeLayerOpacity';
@@ -657,6 +668,7 @@ const DEFAULT_RENDER_CONFIG: CharacterRenderConfig = {
 interface TailSpineMetrics {
   rootX: number;
   rootY: number;
+  centerX: number;
   dirX: number;
   dirY: number;
   perpX: number;
@@ -1215,9 +1227,17 @@ function computeUnifiedAnchors(
 
   // Unified articulated tail spine across all tail* / legacy whale_tail* segments
   const tailParts = parts.filter((p) => p.role === PartRole.TAIL);
+  const pelvisPart =
+    partMap.get('skirt_pleated') ??
+    parts.find((p) => p.role === PartRole.SKIRT_PLEATED || p.role === PartRole.LOWER_BODY);
+  const rawTailCenterX = pelvisPart
+    ? pelvisPart.meta.bounds.x + pelvisPart.meta.bounds.w * 0.5
+    : neckBase0X || W * 0.5;
+  const tailCenterX = Math.max(W * 0.35, Math.min(W * 0.65, rawTailCenterX));
   let tailSpine: TailSpineMetrics = {
     rootX: W * 0.5,
     rootY: H * 0.7,
+    centerX: tailCenterX,
     dirX: 0,
     dirY: 1,
     perpX: 1,
@@ -1262,7 +1282,7 @@ function computeUnifiedAnchors(
     if (cX1 > maxProj) maxProj = cX1;
     if (cX2 > maxProj) maxProj = cX2;
     if (cX3 > maxProj) maxProj = cX3;
-    tailSpine = { rootX: rX, rootY: rY, dirX, dirY, perpX, perpY, maxProj };
+    tailSpine = { rootX: rX, rootY: rY, centerX: tailCenterX, dirX, dirY, perpX, perpY, maxProj };
   }
 
   const skirtPart = partMap.get('skirt_pleated');
@@ -1513,6 +1533,8 @@ export class Live2DWebGLRenderer {
   private fSmileClosedR = 0;
   private fLashBend = false;
   private fMouthLine = false;
+  private fMouthBend = false;
+  private readonly fMouthBendKin = createMouthBendKinematics();
   private fPoutBlend = 0;
   private fOpenAlpha = 0;
   private fClosedMouthAlpha = 1;
@@ -1854,8 +1876,16 @@ export class Live2DWebGLRenderer {
         // A mouth outline that keeps its width needs a vertex every pixel across the line.
         const lineMesh = renderConfig.mouthLine === true &&
           (classified.role === PartRole.MOUTH_CAVITY || classified.role === PartRole.MOUTH_POUT);
-        const baseCols = Math.max(2, meta.meshCols, faceMesh, lineMesh ? Math.round(meta.bounds.w) : 0);
-        const baseRows = Math.max(2, meta.meshRows, faceMesh, lineMesh ? Math.round(meta.bounds.h) : 0);
+        const bendMouthPart = renderConfig.mouthBend === true &&
+          (classified.role === PartRole.MOUTH_CLOSED ||
+            classified.role === PartRole.MOUTH_CAVITY ||
+            classified.role === PartRole.MOUTH_TONGUE);
+        const bendCols = bendMouthPart ? Math.min(32, Math.max(16, Math.round(meta.bounds.w))) : 0;
+        const bendRows = bendMouthPart && classified.role === PartRole.MOUTH_CAVITY
+          ? Math.min(18, Math.max(12, Math.round(meta.bounds.h * 0.75)))
+          : 0;
+        const baseCols = Math.max(2, meta.meshCols, faceMesh, lineMesh ? Math.round(meta.bounds.w) : 0, bendCols);
+        const baseRows = Math.max(2, meta.meshRows, faceMesh, lineMesh ? Math.round(meta.bounds.h) : 0, bendRows);
         if ((baseCols + 1) * (baseRows + 1) > 65535) {
           throw new Error(`Mesh exceeds the WebGL index limit for "${meta.id}"`);
         }
@@ -1898,6 +1928,15 @@ export class Live2DWebGLRenderer {
           vBreaks = refineAxisBreaks(
             vBreaks ?? Array.from({ length: baseRows + 1 }, (_, i) => i / baseRows),
             meta.bounds.y, meta.bounds.h, cy - 48, cy + 8, 3);
+        }
+        let preReadAlpha: AlphaMap | null = null;
+        if (renderConfig.mouthBend === true && meta.id === 'mouth_cavity') {
+          preReadAlpha = readAlpha(img);
+          const edges = preReadAlpha ? computeMouthEdgesFromAlpha(preReadAlpha, meta.bounds) : null;
+          if (edges && meta.bounds.h > 0) {
+            const seamV = (edges.seamY - meta.bounds.y) / meta.bounds.h;
+            vBreaks = insertAxisBreak(vBreaks, baseRows, seamV);
+          }
         }
         if (meta.grip) {
           const { x, y, w, h } = meta.bounds;
@@ -2057,10 +2096,13 @@ export class Live2DWebGLRenderer {
           uvs,
           grid: { positions: deformedPositions, cols, rows, uBreaks, vBreaks, ...meta.bounds },
           alpha:
-            faceMesh || (renderConfig.lashBend === true && classified.role === PartRole.EYE_SCLERA) ||
+            preReadAlpha ??
+            (faceMesh ||
+            (renderConfig.lashBend === true && classified.role === PartRole.EYE_SCLERA) ||
+            (renderConfig.mouthBend === true && (meta.id === 'mouth_cavity' || meta.id === 'mouth_closed')) ||
             (lineMesh && (meta.id === 'mouth_cavity' || classified.role === PartRole.MOUTH_POUT))
               ? readAlpha(img)
-              : null,
+              : null),
           lineDist: null,
           liveOpacity: meta.opacity,
           liveLedGlow: 0,
@@ -2228,6 +2270,12 @@ export class Live2DWebGLRenderer {
       measureMouthLines(this.parts, this.partMap);
       for (const p of this.parts) if (p.lineDist) p.needsDeform = true;
     }
+    if (this.fMouthBend && (part.meta.id === 'mouth_cavity' || part.meta.id === 'mouth_closed')) {
+      this.mouthEdgeCache = null;
+      for (const p of this.parts) {
+        if (p.role >= PartRole.MOUTH_CLOSED && p.role <= PartRole.MOUTH_GENERIC) p.needsDeform = true;
+      }
+    }
     this.lastParamsValid = false;
     return true;
   }
@@ -2291,6 +2339,7 @@ export class Live2DWebGLRenderer {
       changed ||
       p.ParamEyeStarry > 0.001 ||
       Math.abs(p.ParamTailSway) > 0.002 ||
+      p.ParamTailWag > 0.002 ||
       this.hasVisibleAnimatedProp
     );
   }
@@ -2462,6 +2511,29 @@ export class Live2DWebGLRenderer {
     i0: number;
     i1: number;
   }[] = [];
+
+  private mouthEdgeCache: {
+    part: LoadedPart;
+    closedPart: LoadedPart | null;
+    edges: MouthBendEdges;
+  } | null = null;
+
+  private mouthEdges(): MouthBendEdges | null {
+    const part = this.partMap.get('mouth_cavity');
+    if (!part?.alpha) return null;
+    const closedPart = this.partMap.get('mouth_closed') ?? null;
+    const c = this.mouthEdgeCache;
+    if (c && c.part === part && c.closedPart === closedPart) return c.edges;
+    const edges = computeMouthEdgesFromAlpha(
+      part.alpha,
+      part.meta.bounds,
+      closedPart?.alpha ?? null,
+      closedPart?.meta.bounds ?? null
+    );
+    if (!edges) return null;
+    this.mouthEdgeCache = { part, closedPart, edges };
+    return edges;
+  }
 
   /**
    * The open (MOUTH_CAVITY) or rounded (MOUTH_POUT) mouth's own shape change for a rest point,
@@ -2806,6 +2878,7 @@ export class Live2DWebGLRenderer {
     this.fCollarPinned = collarTop !== undefined;
     this.fLashBend = this.renderConfig.lashBend === true;
     this.fMouthLine = this.renderConfig.mouthLine === true;
+    this.fMouthBend = this.renderConfig.mouthBend === true;
     this.fChestTopY = anchors.neckBase0Y + 8;
     this.fNeckCollarY = collarTop !== undefined ? collarTop * H : this.fChestTopY;
     this.fHeadBase0X = anchors.headBase0X;
@@ -2920,36 +2993,58 @@ export class Live2DWebGLRenderer {
     this.fClosedFactorL = Math.max(this.fOpenL < 0.32 ? (0.32 - this.fOpenL) / 0.32 : 0, this.fSmileClosedL);
     this.fClosedFactorR = Math.max(this.fOpenR < 0.32 ? (0.32 - this.fOpenR) / 0.32 : 0, this.fSmileClosedR);
 
-    const openT = smoothstep01(0.10, 0.16, this.fMouthOpen);
-    this.fOpenAlpha = openT;
-    this.fClosedMouthAlpha = 1 - openT;
-    const poutDriver = Math.max(this.fMouthPucker, this.fMouthFunnel);
-    this.fPoutBlend =
-      smoothstep01(0.36, 0.50, poutDriver) * computeTonguePoutDamping(this.fMouthTongueOut);
+    const mouthBendEdges = this.fMouthBend ? this.mouthEdges() : null;
+    if (mouthBendEdges) {
+      const k = computeMouthBendKinematicsInto(
+        this.fMouthOpen,
+        this.fMouthForm,
+        this.fMouthFunnel,
+        this.fMouthPucker,
+        this.fMouthX,
+        this.fMouthPress,
+        this.fMouthShrug,
+        this.fMouthUpperUp,
+        this.fMouthLowerDown,
+        this.fMouthBendKin
+      );
+      this.fOpenAlpha = k.openAlpha;
+      this.fClosedMouthAlpha = 1;
+      this.fPoutBlend = 0;
+      this.fMouthScaleX = k.scaleX;
+      this.fMouthScaleY = k.sBot;
+      this.fMouthShiftX = k.shiftX;
+    } else {
+      const openT = smoothstep01(0.08, 0.28, this.fMouthOpen);
+      this.fOpenAlpha = openT;
+      this.fClosedMouthAlpha = 1 - openT;
+      const poutDriver = Math.max(this.fMouthPucker, this.fMouthFunnel);
+      this.fPoutBlend =
+        smoothstep01(0.28, 0.55, poutDriver) * computeTonguePoutDamping(this.fMouthTongueOut);
+      this.fMouthScaleX =
+        0.86 +
+        this.fMouthForm * 0.28 -
+        this.fMouthFunnel * 0.32 -
+        this.fMouthPucker * 0.38 -
+        this.fMouthPress * 0.14 -
+        this.fMouthShrug * 0.10 +
+        this.fMouthUpperUp * 0.08 +
+        this.fMouthLowerDown * 0.06;
+      this.fMouthScaleY = computeFineMouthScaleY(
+        this.fMouthOpen,
+        this.fMouthFunnel,
+        this.fMouthPucker,
+        this.fMouthPress,
+        this.fMouthUpperUp,
+        this.fMouthLowerDown
+      );
+      this.fMouthShiftX = this.fMouthX * 7.5;
+    }
     this.fHasDrawnMouthCavity = hasDrawnMouthCavityPart(
       this.mouthCavityParts,
       this.fOpenAlpha,
       this.fPoutBlend
     );
-    this.fMouthScaleX =
-      0.86 +
-      this.fMouthForm * 0.28 -
-      this.fMouthFunnel * 0.32 -
-      this.fMouthPucker * 0.38 -
-      this.fMouthPress * 0.14 -
-      this.fMouthShrug * 0.10 +
-      this.fMouthUpperUp * 0.08 +
-      this.fMouthLowerDown * 0.06;
-    this.fMouthScaleY = computeFineMouthScaleY(
-      this.fMouthOpen,
-      this.fMouthFunnel,
-      this.fMouthPucker,
-      this.fMouthPress,
-      this.fMouthUpperUp,
-      this.fMouthLowerDown
-    );
-    this.fMouthShiftX = this.fMouthX * 7.5;
-    this.fTailTravelActive = Math.abs(p.ParamTailSway) > 0.002;
+    this.fTailTravelActive = Math.abs(p.ParamTailSway) > 0.002 || p.ParamTailWag > 0.002;
 
     // Bust field (amplitudes in px, scaled by the rig's own amount)
     const bust = manifest.bust;
@@ -3107,7 +3202,8 @@ export class Live2DWebGLRenderer {
       ? (isLeftPart ? this.fSmileClosedL : this.fSmileClosedR)
       : (isLeftPart ? this.fClosedFactorL : this.fClosedFactorR);
     const frame = this.expression;
-    const mouthLayer = isExpressionMouthRole(role);
+    const mEdges = this.fMouthBend ? this.mouthEdges() : null;
+    const mouthLayer = isExpressionMouthRole(role) && !mEdges;
     const lidLayer = isExpressionLidRole(role, lashBends);
     const isFallbackTongue =
       !this.fHasVisibleDedicatedTongueOut &&
@@ -3158,8 +3254,13 @@ export class Live2DWebGLRenderer {
           this.fHasDrawnMouthCavity
         );
       } else {
-        const pressAlpha = part.meta.id.startsWith('mouth_lip_open') ? 1 : computeMouthPressOpacityScale(mouthPress);
-        opacity *= this.fOpenAlpha * (1 - this.fPoutBlend) * pressAlpha;
+        const isLowerLip = part.meta.id.startsWith('mouth_lip_open');
+        if (mEdges && isLowerLip) {
+          opacity *= this.fMouthBendKin.lowerLipAlpha;
+        } else {
+          const pressAlpha = isLowerLip ? 1 : computeMouthPressOpacityScale(mouthPress);
+          opacity *= this.fOpenAlpha * (1 - this.fPoutBlend) * pressAlpha;
+        }
       }
     } else if (role === PartRole.MOUTH_TONGUE) {
       opacity = computeInnerTongueOpacity(
@@ -3525,24 +3626,47 @@ export class Live2DWebGLRenderer {
         case PartRole.TAIL: {
           // Continuous 3-stage S-wave along the shared tail spine across base/mid_1/mid_2/fin_L/fin_R/glow
           // (exact continuity at every overlapping pixel — zero seam, zero glow drift!)
+          const tailPos = Number.isFinite(p.ParamTailPos) ? Math.max(-1, Math.min(1, p.ParamTailPos)) : 0;
+          const tailHeight = Number.isFinite(p.ParamTailHeight) ? Math.max(-1, Math.min(1, p.ParamTailHeight)) : 0;
+          const tailWag = Number.isFinite(p.ParamTailWag) ? Math.max(0, Math.min(1, p.ParamTailWag)) : 0;
+          const tailSide = Number.isFinite(p.ParamTailSide) ? Math.max(-1, Math.min(1, p.ParamTailSide)) : 0;
+          const tailSideSign = tailSpine.dirX >= 0 ? 1 : -1;
+          // Smoothly swings the tail behind the hips from its native side (0) to the opposite side (1)
+          const flipProgress = Math.max(0, Math.min(1, -tailSide * tailSideSign));
+          const flipScaleX =
+            flipProgress <= 0 ? 1 : flipProgress >= 1 ? -1 : Math.cos(flipProgress * Math.PI);
+          // Preserve world-space +X gravity & body inertia direction when mirrored across the pelvis
+          const worldXParity = flipScaleX >= 0 ? 1 : -1;
+          const effTailSway = p.ParamTailSway * worldXParity;
+          const effBx = bx * worldXParity;
+          // tailPos < 0 tucks inward toward the body; tailPos > 0 spreads outward away from the body
+          const localPos = tailPos * tailSideSign;
           const proj =
             (x - tailSpine.rootX) * tailSpine.dirX + (y - tailSpine.rootY) * tailSpine.dirY;
           const s = Math.max(0, Math.min(1, proj / tailSpine.maxProj));
           const wave1 = Math.sin(s * Math.PI * 1.15);
           const sTip = Math.pow(s, 1.55);
+          const wagSpeed = 2.1 + tailWag * 4.2;
           const travelingWave = this.fTailTravelActive
-            ? Math.sin(s * Math.PI * 1.75 - timeSec * 2.1) *
-              (2.6 + Math.abs(p.ParamTailSway) * 5.5) *
+            ? Math.sin(s * Math.PI * 1.75 - timeSec * wagSpeed) *
+              (2.6 + Math.abs(p.ParamTailSway) * 5.5 + tailWag * 7.5) *
               s
             : 0;
-          const amp1 = (p.ParamTailSway * 22 + bx * 8.0) * wave1;
-          const amp2 = (p.ParamTailSway * 40 - bx * 10.0) * sTip;
+          const amp1 = (effTailSway * 22 + localPos * 18 + effBx * 8.0) * wave1;
+          const amp2 = (effTailSway * 40 + localPos * 46 - effBx * 10.0) * sTip;
           const dispPerp = amp1 + amp2 + travelingWave;
-          const dispSpine = -Math.abs(p.ParamTailSway) * 6.5 * sTip + (breath - 0.5) * 3.5 * s;
+          const dispSpine =
+            -Math.abs(p.ParamTailSway) * 6.5 * sTip -
+            Math.abs(tailPos) * 4.0 * sTip +
+            (breath - 0.5) * 3.5 * s;
 
-          x += tailSpine.perpX * dispPerp + tailSpine.dirX * dispSpine;
-          y += tailSpine.perpY * dispPerp + tailSpine.dirY * dispSpine;
-          const rotBase = -p.ParamTailSway * 0.14 + bx * 0.06;
+          x += tailSpine.perpX * dispPerp + tailSpine.dirX * dispSpine + localPos * 20;
+          y += tailSpine.perpY * dispPerp + tailSpine.dirY * dispSpine - tailHeight * (12 + 24 * sTip);
+          const rotBase =
+            -effTailSway * 0.14 -
+            localPos * 0.24 -
+            tailHeight * 0.42 * tailSideSign +
+            effBx * 0.06;
           this.rotate2DInPlace(
             x,
             y,
@@ -3550,7 +3674,15 @@ export class Live2DWebGLRenderer {
             tailSpine.rootY,
             rotBase * Math.min(1, s * 1.35)
           );
-          this.evalBodyPointInPlace(this.tmpX, this.tmpY, 0.92, true);
+          let bodyInX = this.tmpX;
+          let bodyInY = this.tmpY;
+          if (flipProgress > 0) {
+            bodyInX = tailSpine.centerX + (bodyInX - tailSpine.centerX) * flipScaleX;
+            if (flipProgress < 1) {
+              bodyInY += Math.sin(flipProgress * Math.PI) * 14 * Math.min(1, s * 1.25);
+            }
+          }
+          this.evalBodyPointInPlace(bodyInX, bodyInY, 0.92, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -3716,9 +3848,24 @@ export class Live2DWebGLRenderer {
         case PartRole.CAT_EAR:
         case PartRole.HEAD_FIN: {
           const sideSign = isLeftPart ? 1 : -1;
+          const earPoseRaw = isLeftPart ? p.ParamEarL : p.ParamEarR;
+          const earPose = Number.isFinite(earPoseRaw) ? Math.max(-1, Math.min(1, earPoseRaw)) : 0;
+          const earTwitchRaw = isLeftPart ? p.ParamEarTwitchL : p.ParamEarTwitchR;
+          const earTwitch = Number.isFinite(earTwitchRaw) ? Math.max(-1.2, Math.min(1.2, earTwitchRaw)) : 0;
+          // Unified radial tip coordinate relative to root pivot keeps multi-layer ears (_back/_fluff/_front) 100% seam-free!
+          const earSpan = Math.max(48, this.poseSpan > 0 ? this.poseSpan * 1.45 : 92);
+          const tipT = Math.min(1.25, Math.hypot(x - finRootX, y - finRootY) / earSpan);
+          const droopAmt = earPose < 0 ? -earPose : 0;
+          const perkAmt = earPose > 0 ? earPose : 0;
           const perk =
             ((smileL + smileR) * 0.5 * 0.12 + p.ParamCatEarBounce * 0.17) * sideSign;
-          const squash = 1 + p.ParamCatEarBounce * 0.055;
+          const manualEarRot =
+            (droopAmt * (0.46 + 0.34 * tipT * tipT) -
+              perkAmt * 0.24 +
+              earTwitch * 0.36 * (0.52 + 0.58 * tipT)) *
+            sideSign;
+          const squash =
+            1 + p.ParamCatEarBounce * 0.055 + perkAmt * 0.065 * tipT - earTwitch * 0.045;
           y = finRootY + (y - finRootY) * squash;
           const flex = this.skull.active && role === PartRole.CAT_EAR
             ? Math.max(0, Math.min(1, (finRootY - by0) / this.poseSpan)) : 1;
@@ -3729,9 +3876,9 @@ export class Live2DWebGLRenderer {
             x += (x-finRootX)*near*0.14;
             y += (y-finRootY)*near*0.085;
           }
-          this.rotate2DInPlace(x, y, finRootX, finRootY, perk * flex);
+          this.rotate2DInPlace(x, y, finRootX, finRootY, (perk + manualEarRot) * flex);
           x = finRootX + (this.tmpX - finRootX) * (1 + axParallax * sideSign * 0.09);
-          y = this.tmpY;
+          y = this.tmpY + droopAmt * 7.5 * tipT * tipT * flex;
           // A headband ear is stiff: it moves as one piece with the hair it stands on, at
           // the crown just above its root, instead of shearing across the turning fringe.
           if (this.skull.active && role === PartRole.CAT_EAR) this.skull.anchorAt(finRootX, finRootY, CAT_EAR_SEAT);
@@ -3834,7 +3981,7 @@ export class Live2DWebGLRenderer {
           const gazeY =
             -eyeBallY * irisScaleY * anchors.eyeGazeScaleY +
             p.ParamEyeJellyY * jellyY * Math.max(0.55, anchors.eyeGazeScaleY);
-          const pupilScale = open > 1.02 ? 1 - (open - 1.02) * 0.20 : 1.0;
+          const pupilScale = open > 1.02 ? 1 - (open - 1.02) * 0.44 : 1.0;
           const jellySquashX = hasIndependentPupil
             ? 1 + p.ParamEyeJellyX * 0.032 - p.ParamEyeJellyY * 0.024
             : 1 + p.ParamEyeJellyX * 0.038 - p.ParamEyeJellyY * 0.028;
@@ -3860,7 +4007,7 @@ export class Live2DWebGLRenderer {
           const gazeY =
             -eyeBallY * pupilScaleY * anchors.eyeGazeScaleY +
             p.ParamEyeJellyY * 1.25 * Math.max(0.55, anchors.eyeGazeScaleY);
-          const blinkScale = open > 1.02 ? 1 - (open - 1.02) * 0.24 : 1.0;
+          const blinkScale = open > 1.02 ? 1 - (open - 1.02) * 0.52 : 1.0;
           const gazeForeshortenX = 1 - Math.abs(eyeBallX) * 0.08;
           const gazeForeshortenY = 1 - Math.abs(eyeBallY) * 0.06;
           const jellySquashX = 1 + p.ParamEyeJellyX * 0.042 - p.ParamEyeJellyY * 0.030;
@@ -4058,28 +4205,38 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.MOUTH_CLOSED: {
-          const cornerCurve = evalBezierPath1D(u, 1.0, -0.15, -0.15, 1.0);
-          const widthFactor = Math.max(
-            0.45,
-            0.92 +
-              mouthForm * 0.22 -
-              mouthPucker * 0.36 -
-              mouthPress * 0.14 -
-              mouthShrug * 0.10 +
-              mouthUpperUp * 0.06
-          );
-          x = boxCx + (x - boxCx) * widthFactor + this.fMouthShiftX;
-          if (mouthPress > 0) {
-            y = boxCy + (y - boxCy) * (1 - mouthPress * 0.42);
-          }
-          y -= mouthForm * 5.0 * cornerCurve * (1 - mouthPress * 0.35);
-          y -= mouthX * (u - 0.5) * 6.0;
-          if (mouthShrug > 0) {
-            const centerArch = evalBezierPath1D(u, -0.35, 1.0, 1.0, -0.35);
-            y -= mouthShrug * 4.4 * centerArch;
-          }
-          if (mouthUpperUp > 0 || mouthLowerDown > 0) {
-            y += -mouthUpperUp * 1.8 * (1 - v) + mouthLowerDown * 1.8 * v;
+          if (mEdges) {
+            const k = this.fMouthBendKin;
+            const uM = Math.max(0, Math.min(1, 0.5 + ((x - mEdges.cx) / mEdges.hw) * 0.5));
+            const top0 = sampleMouthEdgeY(mEdges, x, false);
+            const seamDy = computeMouthBendSeamDy(uM, k);
+            const upperY = mEdges.seamY + (top0 - mEdges.seamY) * k.sTop + seamDy;
+            x = mEdges.cx + (x - mEdges.cx) * k.scaleX + k.shiftX;
+            y = upperY + (y - mEdges.closedCenterY) * k.pressScale;
+          } else {
+            const cornerCurve = evalBezierPath1D(u, 1.0, -0.15, -0.15, 1.0);
+            const widthFactor = Math.max(
+              0.45,
+              0.92 +
+                mouthForm * 0.22 -
+                mouthPucker * 0.36 -
+                mouthPress * 0.14 -
+                mouthShrug * 0.10 +
+                mouthUpperUp * 0.06
+            );
+            x = boxCx + (x - boxCx) * widthFactor + this.fMouthShiftX;
+            if (mouthPress > 0) {
+              y = boxCy + (y - boxCy) * (1 - mouthPress * 0.42);
+            }
+            y -= mouthForm * 5.0 * cornerCurve * (1 - mouthPress * 0.35);
+            y -= mouthX * (u - 0.5) * 6.0;
+            if (mouthShrug > 0) {
+              const centerArch = evalBezierPath1D(u, -0.35, 1.0, 1.0, -0.35);
+              y -= mouthShrug * 4.4 * centerArch;
+            }
+            if (mouthUpperUp > 0 || mouthLowerDown > 0) {
+              y += -mouthUpperUp * 1.8 * (1 - v) + mouthLowerDown * 1.8 * v;
+            }
           }
           this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
@@ -4097,10 +4254,26 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.MOUTH_CAVITY: {
-          this.mouthShapeInPlace(role, b, x, y, u, v);
-          if (part.lineDist && this.fMouthLine) this.keepMouthLineInPlace(part, i, role, b, x, y);
-          x = this.tmpX;
-          y = this.tmpY;
+          if (mEdges) {
+            const k = this.fMouthBendKin;
+            const uM = Math.max(0, Math.min(1, 0.5 + ((x - mEdges.cx) / mEdges.hw) * 0.5));
+            const seamDy = computeMouthBendSeamDy(uM, k);
+            if (part.meta.id.startsWith('mouth_lip_open')) {
+              const bot0 = sampleMouthEdgeY(mEdges, x, true);
+              const lowerY = mEdges.seamY + (bot0 - mEdges.seamY) * k.sBot + seamDy;
+              x = mEdges.cx + (x - mEdges.cx) * k.scaleX + k.shiftX;
+              y = lowerY + (y - bot0);
+            } else {
+              const dyFromSeam = y - mEdges.seamY;
+              x = mEdges.cx + (x - mEdges.cx) * k.scaleX + k.shiftX;
+              y = mEdges.seamY + dyFromSeam * (dyFromSeam < 0 ? k.sTop : k.sBot) + seamDy;
+            }
+          } else {
+            this.mouthShapeInPlace(role, b, x, y, u, v);
+            if (part.lineDist && this.fMouthLine) this.keepMouthLineInPlace(part, i, role, b, x, y);
+            x = this.tmpX;
+            y = this.tmpY;
+          }
           if (
             isCavityTonguePartId(part.meta.id) &&
             !this.fHasVisibleDedicatedTongueOut &&
@@ -4141,42 +4314,71 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.MOUTH_TONGUE: {
-          deformTongueVertexInto(
-            x,
-            y,
-            u,
-            v,
-            b,
-            this.fMouthScaleX,
-            this.fMouthShiftX,
-            mouthOpen,
-            mouthPucker,
-            mouthX,
-            this.fHasVisibleDedicatedTongueOut ? 0 : this.fMouthTongueOut,
-            false,
-            this.tongueScratch
-          );
-          this.applyHeadTransformInPlace(this.tongueScratch[0], this.tongueScratch[1], 0.76, 0.70, 0.05, true);
+          if (mEdges) {
+            const k = this.fMouthBendKin;
+            const fallbackT = this.fHasVisibleDedicatedTongueOut ? 0 : this.fMouthTongueOut;
+            deformMouthBendFallbackTongueInto(
+              x,
+              y,
+              v,
+              b,
+              mEdges,
+              k,
+              fallbackT,
+              this.tongueScratch
+            );
+            this.applyHeadTransformInPlace(this.tongueScratch[0], this.tongueScratch[1], 0.76, 0.70, 0.05, true);
+          } else {
+            deformTongueVertexInto(
+              x,
+              y,
+              u,
+              v,
+              b,
+              this.fMouthScaleX,
+              this.fMouthShiftX,
+              mouthOpen,
+              mouthPucker,
+              mouthX,
+              this.fHasVisibleDedicatedTongueOut ? 0 : this.fMouthTongueOut,
+              false,
+              this.tongueScratch
+            );
+            this.applyHeadTransformInPlace(this.tongueScratch[0], this.tongueScratch[1], 0.76, 0.70, 0.05, true);
+          }
           x = this.tmpX;
           y = this.tmpY;
           break;
         }
         case PartRole.MOUTH_TONGUE_OUT: {
-          deformTongueVertexInto(
-            x,
-            y,
-            u,
-            v,
-            b,
-            this.fMouthScaleX,
-            this.fMouthShiftX,
-            mouthOpen,
-            mouthPucker,
-            mouthX,
-            this.fMouthTongueOut,
-            true,
-            this.tongueScratch
-          );
+          if (mEdges) {
+            deformMouthBendTongueOutInto(
+              x,
+              y,
+              v,
+              mEdges,
+              this.fMouthBendKin,
+              this.fMouthTongueOut,
+              this.tongueScratch,
+              b
+            );
+          } else {
+            deformTongueVertexInto(
+              x,
+              y,
+              u,
+              v,
+              b,
+              this.fMouthScaleX,
+              this.fMouthShiftX,
+              mouthOpen,
+              mouthPucker,
+              mouthX,
+              this.fMouthTongueOut,
+              true,
+              this.tongueScratch
+            );
+          }
           this.applyHeadTransformInPlace(this.tongueScratch[0], this.tongueScratch[1], 0.77, 0.71, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;

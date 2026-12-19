@@ -463,6 +463,8 @@ const NEGATE_ON_MIRROR: readonly ParamId[] = [
   // whereas vertical L/R offset (`ParamEyeBallDiffY`) swaps eyes and therefore negates.
   'ParamEyeBallDiffY',
   'ParamMouthX',
+  'ParamTailSide',
+  'ParamTailPos',
 ];
 
 const SWAP_ON_MIRROR: ReadonlyArray<readonly [ParamId, ParamId]> = [
@@ -472,6 +474,8 @@ const SWAP_ON_MIRROR: ReadonlyArray<readonly [ParamId, ParamId]> = [
   ['ParamBrowLAngle', 'ParamBrowRAngle'],
   ['ParamBrowLForm', 'ParamBrowRForm'],
   ['ParamArmL', 'ParamArmR'],
+  ['ParamEarL', 'ParamEarR'],
+  ['ParamEarTwitchL', 'ParamEarTwitchR'],
 ];
 
 /** Copy `src` into `out` with left/right motion mirrored. `out` must not alias `src`. */

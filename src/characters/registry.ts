@@ -106,6 +106,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
       : asNumber(raw.render.collarTop, `${sourcePath}.render.collarTop`);
   const lashBend = raw.render.lashBend === true;
   const mouthLine = raw.render.mouthLine === true;
+  const mouthBend = raw.render.mouthBend === true;
   if (collarTop !== undefined && !(collarTop > 0 && collarTop < 1)) {
     throw new Error(`Invalid render.collarTop in ${sourcePath}: expected a canvas fraction between 0 and 1`);
   }
@@ -168,6 +169,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
       ...(collarTop !== undefined ? { collarTop } : {}),
       ...(lashBend ? { lashBend } : {}),
       ...(mouthLine ? { mouthLine } : {}),
+      ...(mouthBend ? { mouthBend } : {}),
     },
     props,
     ...(transform ? { transform } : {}),

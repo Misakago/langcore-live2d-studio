@@ -40,6 +40,12 @@ export type ParamId =
   | 'ParamBodyPosZ'
   | 'ParamArmL'
   | 'ParamArmR'
+  | 'ParamEarL'
+  | 'ParamEarR'
+  | 'ParamTailSide'
+  | 'ParamTailPos'
+  | 'ParamTailHeight'
+  | 'ParamTailWag'
   | 'ParamBreath'
   | 'ParamCatEarGlow'
   // Coupled Multi-Stage Pendulum Outputs
@@ -50,6 +56,8 @@ export type ParamId =
   | 'ParamHairBack2'
   | 'ParamAhoge'
   | 'ParamCatEarBounce'
+  | 'ParamEarTwitchL'
+  | 'ParamEarTwitchR'
   | 'ParamEyeJellyX'
   | 'ParamEyeJellyY'
   | 'ParamLashWiggle'
@@ -389,6 +397,12 @@ export const PARAM_DEFINITIONS: ParamDefinition[] = [
   { id: 'ParamBodyPosZ', label: 'Body Lean Z', labelZh: '身体前后探', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
   { id: 'ParamArmL', label: 'Left Arm', labelZh: '左臂摆动', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
   { id: 'ParamArmR', label: 'Right Arm', labelZh: '右臂摆动', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
+  { id: 'ParamEarL', label: 'Left Ear', labelZh: '左耳姿态', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
+  { id: 'ParamEarR', label: 'Right Ear', labelZh: '右耳姿态', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
+  { id: 'ParamTailSide', label: 'Tail Side', labelZh: '尾巴方向', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
+  { id: 'ParamTailPos', label: 'Tail Position', labelZh: '尾巴位置', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
+  { id: 'ParamTailHeight', label: 'Tail Height', labelZh: '尾巴高低', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
+  { id: 'ParamTailWag', label: 'Tail Auto-Wag', labelZh: '尾巴自主摆动', group: 'body', min: 0, max: 1, defaultValue: 0, step: 0.02 },
   { id: 'ParamBreath', label: 'Breath', labelZh: '呼吸', group: 'body', min: 0, max: 1, defaultValue: 0.5, step: 0.01 },
   { id: 'ParamCatEarGlow', label: 'Ear / Accent Glow', labelZh: '耳饰灯效', group: 'body', min: 0, max: 1.5, defaultValue: 0.9, step: 0.01 },
 
@@ -400,6 +414,8 @@ export const PARAM_DEFINITIONS: ParamDefinition[] = [
   { id: 'ParamHairBack2', label: 'Back Hair Tip', labelZh: '后发发尾', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamAhoge', label: 'Ahoge', labelZh: '呆毛', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamCatEarBounce', label: 'Ear / Fin Bounce', labelZh: '耳饰弹性', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
+  { id: 'ParamEarTwitchL', label: 'Left Ear Twitch', labelZh: '左耳晃动', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
+  { id: 'ParamEarTwitchR', label: 'Right Ear Twitch', labelZh: '右耳晃动', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamEyeJellyX', label: 'Eye Jelly X', labelZh: '眼部高光 X', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamEyeJellyY', label: 'Eye Jelly Y', labelZh: '眼部高光 Y', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamLashWiggle', label: 'Lash Wiggle', labelZh: '睫毛微颤', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },

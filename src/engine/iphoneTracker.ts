@@ -808,27 +808,28 @@ export class IPhoneVtsTracker {
     // maps L -> L and R -> R directly while mirror=false swaps L <-> R.
     const vtsBlinkL = bs.eyeBlinkLeft ?? 0;
     const vtsBlinkR = bs.eyeBlinkRight ?? 0;
-    const wideL = bs.eyeWideLeft ?? 0;
-    const wideR = bs.eyeWideRight ?? 0;
+    const wideL = Math.max(0, (bs.eyeWideLeft ?? 0) - 0.04);
+    const wideR = Math.max(0, (bs.eyeWideRight ?? 0) - 0.04);
 
-    const rawEyeOpenL = clamp(1 - vtsBlinkL * 1.28 * eyeSens + wideL * 0.24, 0, 1.15);
-    const rawEyeOpenR = clamp(1 - vtsBlinkR * 1.28 * eyeSens + wideR * 0.24, 0, 1.15);
+    // Responsive eye-wide range up to full renderer ceiling (1.25) so surprised/shocked eyes read crisply
+    const rawEyeOpenL = clamp(1 - vtsBlinkL * 1.28 * eyeSens + wideL * 0.56 * eyeSens, 0, 1.25);
+    const rawEyeOpenR = clamp(1 - vtsBlinkR * 1.28 * eyeSens + wideR * 0.56 * eyeSens, 0, 1.25);
     const mappedEyeLOpen = config.mirror ? rawEyeOpenL : rawEyeOpenR;
     const mappedEyeROpen = config.mirror ? rawEyeOpenR : rawEyeOpenL;
 
 
-    // Eyebrows
+    // Eyebrows (expressive inner+outer brow raise for crisp surprised/shocked expressions)
     const browUpInner = bs.browInnerUp ?? 0;
     const browUpL = bs.browOuterUpLeft ?? 0;
     const browUpR = bs.browOuterUpRight ?? 0;
     const browDownL = bs.browDownLeft ?? 0;
     const browDownR = bs.browDownRight ?? 0;
-    const rawBrowLY = clamp((browUpL * 0.65 + browUpInner * 0.45 - browDownL * 1.05) * 1.15, -1, 1);
-    const rawBrowRY = clamp((browUpR * 0.65 + browUpInner * 0.45 - browDownR * 1.05) * 1.15, -1, 1);
-    const rawBrowLAngle = clamp((browUpInner - browDownL) * 0.8, -1, 1);
-    const rawBrowRAngle = clamp((browUpInner - browDownR) * 0.8, -1, 1);
-    const rawBrowLForm = clamp((browUpL + browUpInner * 0.45 - browDownL) * 0.75, -1, 1);
-    const rawBrowRForm = clamp((browUpR + browUpInner * 0.45 - browDownR) * 0.75, -1, 1);
+    const rawBrowLY = clamp((browUpL * 0.72 + browUpInner * 0.62 - browDownL * 1.05) * 1.28, -1, 1);
+    const rawBrowRY = clamp((browUpR * 0.72 + browUpInner * 0.62 - browDownR * 1.05) * 1.28, -1, 1);
+    const rawBrowLAngle = clamp((browUpInner * 0.95 - browDownL) * 0.85, -1, 1);
+    const rawBrowRAngle = clamp((browUpInner * 0.95 - browDownR) * 0.85, -1, 1);
+    const rawBrowLForm = clamp((browUpL + browUpInner * 0.58 - browDownL) * 0.85, -1, 1);
+    const rawBrowRForm = clamp((browUpR + browUpInner * 0.58 - browDownR) * 0.85, -1, 1);
 
     // Mouth, Jaw, Cheek & Eye-Smile ARKit Channels (VTS iOS swapped L/R naming)
     const mouthCheek = computeArkitMouthCheekParams({
@@ -892,10 +893,19 @@ export class IPhoneVtsTracker {
       const val = target[key]!;
       let f = this.filters.get(key);
       const isEyeDiff = key === 'ParamEyeBallDiffX' || key === 'ParamEyeBallDiffY';
-      const isSnappy = !isEyeDiff && (key.includes('Eye') || key.includes('Mouth'));
+      const isSnappyEye = !isEyeDiff && key.includes('Eye');
+      const isMouth = key.includes('Mouth');
       const isPos = key.startsWith('ParamBodyPos');
-      const minC = isSnappy ? baseMinCutoff * 1.75 : isPos ? baseMinCutoff * 0.78 : baseMinCutoff;
-      const beta = isSnappy ? baseBeta * 1.9 : isPos ? baseBeta * 0.72 : baseBeta;
+      const minC = isSnappyEye
+        ? baseMinCutoff * 1.75
+        : isMouth
+          ? baseMinCutoff * 0.78
+          : isPos ? baseMinCutoff * 0.78 : baseMinCutoff;
+      const beta = isSnappyEye
+        ? baseBeta * 1.9
+        : isMouth
+          ? baseBeta * 0.75
+          : isPos ? baseBeta * 0.72 : baseBeta;
       if (!f) {
         f = new OneEuroFilter(minC, beta);
         this.filters.set(key, f);

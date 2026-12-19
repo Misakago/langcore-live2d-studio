@@ -504,6 +504,10 @@ export function deriveRigCapabilities(
 ): RigCapabilities {
   let catEars = false;
   let tail = false;
+  let tailMinX = Infinity;
+  let tailMaxX = -Infinity;
+  let tailRootX = 0;
+  let hasTailRoot = false;
   let headFins = false;
   let starryEyes = false;
   let hasPartHead9Axis = false;
@@ -512,16 +516,38 @@ export function deriveRigCapabilities(
   for (const p of parts) {
     const id = p.id;
     if (id.startsWith('cat_ear')) catEars = true;
-    if (isTailPartId(id)) tail = true;
+    if (isTailPartId(id)) {
+      tail = true;
+      const b = p.bounds;
+      if (b.x < tailMinX) tailMinX = b.x;
+      if (b.x + b.w > tailMaxX) tailMaxX = b.x + b.w;
+      if (
+        !hasTailRoot ||
+        id === 'tail' ||
+        id === 'tail_base' ||
+        id === 'whale_tail' ||
+        id === 'whale_tail_base'
+      ) {
+        tailRootX = p.pivot[0];
+        hasTailRoot = true;
+      }
+    }
     if (id.startsWith('head_fin')) headFins = true;
     if (id.endsWith('_starry')) starryEyes = true;
     if (p.angleOpacity || p.zShiftByAngleX) hasPartHead9Axis = true;
     if (p.glowOverlay) hasGlowOverlay = true;
   }
 
+  const tailNativeSide: -1 | 1 | undefined = tail
+    ? (tailMinX + tailMaxX) * 0.5 - tailRootX >= 0
+      ? 1
+      : -1
+    : undefined;
+
   return {
     ledGlow: catEars || hasGlowOverlay,
     tail,
+    ...(tailNativeSide !== undefined ? { tailNativeSide } : {}),
     headFins,
     catEars,
     starryEyes,
