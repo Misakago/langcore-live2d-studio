@@ -1,0 +1,1030 @@
+{
+  "schema": 2,
+  "modelName": "Kino v12 (Studio transfer)",
+  "version": "12.0.0",
+  "headPivot": [
+    432,
+    213.2
+  ],
+  "neckPivot": [
+    432,
+    251.5
+  ],
+  "eyeLCenter": [
+    455.3,
+    156.6
+  ],
+  "eyeRCenter": [
+    407.7,
+    156.9
+  ],
+  "mouthCenter": [
+    431.2,
+    193
+  ],
+  "bust": false,
+  "canvasWidth": 864,
+  "canvasHeight": 1152,
+  "parts": [
+    {
+      "id": "back_hair",
+      "name": "Back Hair",
+      "nameZh": "back_hair",
+      "group": "hair",
+      "zIndex": 0.0,
+      "pivot": [
+        431.9,
+        153.8
+      ],
+      "meshCols": 17,
+      "meshRows": 15,
+      "src": "./characters/kino-v12/parts/back_hair.png",
+      "bounds": {
+        "x": 340,
+        "y": 63,
+        "w": 185,
+        "h": 194
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_R",
+      "name": "Hand R",
+      "nameZh": "hand_R",
+      "group": "body",
+      "zIndex": 1.0,
+      "pivot": [
+        286,
+        562
+      ],
+      "meshCols": 5,
+      "meshRows": 5,
+      "src": "./characters/kino-v12/parts/hand_R.png",
+      "bounds": {
+        "x": 252,
+        "y": 551,
+        "w": 60,
+        "h": 110
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_R_wave",
+      "name": "Hand R Wave",
+      "nameZh": "hand_R_wave",
+      "group": "body",
+      "zIndex": 1.25,
+      "pivot": [
+        286,
+        562
+      ],
+      "meshCols": 5,
+      "meshRows": 5,
+      "src": "./characters/kino-v12/parts/hand_R_wave.png",
+      "bounds": {
+        "x": 237,
+        "y": 553,
+        "w": 86,
+        "h": 112
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "hand_L",
+      "name": "Hand L",
+      "nameZh": "hand_L",
+      "group": "body",
+      "zIndex": 2.0,
+      "pivot": [
+        579,
+        562
+      ],
+      "meshCols": 5,
+      "meshRows": 5,
+      "src": "./characters/kino-v12/parts/hand_L.png",
+      "bounds": {
+        "x": 550,
+        "y": 551,
+        "w": 60,
+        "h": 110
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_L_open",
+      "name": "Hand L Open",
+      "nameZh": "hand_L_open",
+      "group": "body",
+      "zIndex": 2.25,
+      "pivot": [
+        579,
+        562
+      ],
+      "meshCols": 5,
+      "meshRows": 5,
+      "src": "./characters/kino-v12/parts/hand_L_open.png",
+      "bounds": {
+        "x": 550,
+        "y": 580,
+        "w": 60,
+        "h": 81
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "arm_R",
+      "name": "Arm R",
+      "nameZh": "arm_R",
+      "group": "body",
+      "zIndex": 3.0,
+      "pivot": [
+        321,
+        286
+      ],
+      "meshCols": 7,
+      "meshRows": 15,
+      "src": "./characters/kino-v12/parts/arm_R.png",
+      "bounds": {
+        "x": 251,
+        "y": 238,
+        "w": 124,
+        "h": 340
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "prop_arm_0",
+      "name": "Prop Arm 0",
+      "nameZh": "prop_arm_0",
+      "group": "body",
+      "zIndex": 3.5,
+      "pivot": [
+        321,
+        286
+      ],
+      "meshCols": 13,
+      "meshRows": 13,
+      "src": "./characters/kino-v12/parts/prop_arm_0.png",
+      "bounds": {
+        "x": 97,
+        "y": 200,
+        "w": 264,
+        "h": 238
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "arm_L",
+      "name": "Arm L",
+      "nameZh": "arm_L",
+      "group": "body",
+      "zIndex": 4.0,
+      "pivot": [
+        541,
+        286
+      ],
+      "meshCols": 7,
+      "meshRows": 15,
+      "src": "./characters/kino-v12/parts/arm_L.png",
+      "bounds": {
+        "x": 489,
+        "y": 238,
+        "w": 124,
+        "h": 340
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "back_collar",
+      "name": "Back Collar",
+      "nameZh": "back_collar",
+      "group": "body",
+      "zIndex": 4.5,
+      "pivot": [
+        432,
+        228.5
+      ],
+      "meshCols": 9,
+      "meshRows": 6,
+      "src": "./characters/kino-v12/parts/back_collar.png",
+      "bounds": {
+        "x": 343,
+        "y": 172,
+        "w": 178,
+        "h": 113
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_torso",
+      "name": "Body Torso",
+      "nameZh": "body_torso",
+      "group": "body",
+      "zIndex": 5.0,
+      "pivot": [
+        432,
+        654.5
+      ],
+      "meshCols": 19,
+      "meshRows": 49,
+      "src": "./characters/kino-v12/parts/body_torso.png",
+      "bounds": {
+        "x": 280,
+        "y": 174,
+        "w": 304,
+        "h": 961
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "jacket",
+      "name": "Jacket",
+      "nameZh": "jacket",
+      "group": "body",
+      "zIndex": 7.0,
+      "pivot": [
+        432,
+        311
+      ],
+      "meshCols": 13,
+      "meshRows": 17,
+      "src": "./characters/kino-v12/parts/jacket.png",
+      "bounds": {
+        "x": 313,
+        "y": 182,
+        "w": 238,
+        "h": 258
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "badge",
+      "name": "Badge",
+      "nameZh": "badge",
+      "group": "body",
+      "zIndex": 9.0,
+      "pivot": [
+        492.5,
+        301
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kino-v12/parts/badge.png",
+      "bounds": {
+        "x": 467,
+        "y": 272,
+        "w": 51,
+        "h": 58
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "buckles",
+      "name": "Buckles",
+      "nameZh": "buckles",
+      "group": "body",
+      "zIndex": 10.0,
+      "pivot": [
+        364,
+        293.5
+      ],
+      "meshCols": 5,
+      "meshRows": 9,
+      "src": "./characters/kino-v12/parts/buckles.png",
+      "bounds": {
+        "x": 336,
+        "y": 233,
+        "w": 56,
+        "h": 121
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "face_base",
+      "name": "Face Base",
+      "nameZh": "face_base",
+      "group": "head",
+      "zIndex": 11.0,
+      "pivot": [
+        431.6,
+        147.6
+      ],
+      "meshCols": 15,
+      "meshRows": 15,
+      "src": "./characters/kino-v12/parts/face_base.png",
+      "bounds": {
+        "x": 373,
+        "y": 78,
+        "w": 118,
+        "h": 147
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "nose",
+      "name": "Nose",
+      "nameZh": "nose",
+      "group": "face",
+      "zIndex": 12.0,
+      "pivot": [
+        431.6,
+        176.8
+      ],
+      "meshCols": 3,
+      "meshRows": 3,
+      "src": "./characters/kino-v12/parts/nose.png",
+      "bounds": {
+        "x": 418,
+        "y": 162,
+        "w": 28,
+        "h": 31
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_sclera",
+      "name": "Eye R Sclera",
+      "nameZh": "eye_R_sclera",
+      "group": "face",
+      "zIndex": 13.0,
+      "pivot": [
+        407.7,
+        156.9
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/eye_R_sclera.png",
+      "bounds": {
+        "x": 389,
+        "y": 144,
+        "w": 38,
+        "h": 27
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_sclera",
+      "name": "Eye L Sclera",
+      "nameZh": "eye_L_sclera",
+      "group": "face",
+      "zIndex": 14.0,
+      "pivot": [
+        455.3,
+        156.6
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/eye_L_sclera.png",
+      "bounds": {
+        "x": 437,
+        "y": 143,
+        "w": 38,
+        "h": 28
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_iris",
+      "name": "Eye R Iris",
+      "nameZh": "eye_R_iris",
+      "group": "face",
+      "zIndex": 15.0,
+      "pivot": [
+        408.5,
+        155.5
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/eye_R_iris.png",
+      "bounds": {
+        "x": 394,
+        "y": 141,
+        "w": 30,
+        "h": 30
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_iris",
+      "name": "Eye L Iris",
+      "nameZh": "eye_L_iris",
+      "group": "face",
+      "zIndex": 16.0,
+      "pivot": [
+        454.5,
+        155.5
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/eye_L_iris.png",
+      "bounds": {
+        "x": 440,
+        "y": 141,
+        "w": 30,
+        "h": 30
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_starry",
+      "name": "Eye R Starry",
+      "nameZh": "eye_R_starry",
+      "group": "face",
+      "zIndex": 16.02,
+      "pivot": [
+        408.5,
+        155.5
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/eye_R_starry.png",
+      "bounds": {
+        "x": 394,
+        "y": 141,
+        "w": 30,
+        "h": 30
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "overlay_dizzy_eye_R_iris",
+      "name": "Overlay Dizzy Eye R Iris",
+      "nameZh": "overlay_dizzy_eye_R_iris",
+      "group": "face",
+      "zIndex": 16.1,
+      "pivot": [
+        408.5,
+        155.5
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/overlay_dizzy_eye_R_iris.png",
+      "bounds": {
+        "x": 394,
+        "y": 141,
+        "w": 30,
+        "h": 30
+      },
+      "visible": false,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "overlay_love_eye_R_iris",
+      "name": "Overlay Love Eye R Iris",
+      "nameZh": "overlay_love_eye_R_iris",
+      "group": "face",
+      "zIndex": 16.1,
+      "pivot": [
+        408.5,
+        155.5
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/overlay_love_eye_R_iris.png",
+      "bounds": {
+        "x": 394,
+        "y": 141,
+        "w": 30,
+        "h": 30
+      },
+      "visible": false,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "overlay_surprise_eye_R_iris",
+      "name": "Overlay Surprise Eye R Iris",
+      "nameZh": "overlay_surprise_eye_R_iris",
+      "group": "face",
+      "zIndex": 16.1,
+      "pivot": [
+        408.5,
+        155.5
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/overlay_surprise_eye_R_iris.png",
+      "bounds": {
+        "x": 394,
+        "y": 141,
+        "w": 30,
+        "h": 30
+      },
+      "visible": false,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_starry",
+      "name": "Eye L Starry",
+      "nameZh": "eye_L_starry",
+      "group": "face",
+      "zIndex": 16.52,
+      "pivot": [
+        454.5,
+        155.5
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/eye_L_starry.png",
+      "bounds": {
+        "x": 440,
+        "y": 141,
+        "w": 30,
+        "h": 30
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "overlay_dizzy_eye_L_iris",
+      "name": "Overlay Dizzy Eye L Iris",
+      "nameZh": "overlay_dizzy_eye_L_iris",
+      "group": "face",
+      "zIndex": 16.6,
+      "pivot": [
+        454.5,
+        155.5
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/overlay_dizzy_eye_L_iris.png",
+      "bounds": {
+        "x": 440,
+        "y": 141,
+        "w": 30,
+        "h": 30
+      },
+      "visible": false,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "overlay_love_eye_L_iris",
+      "name": "Overlay Love Eye L Iris",
+      "nameZh": "overlay_love_eye_L_iris",
+      "group": "face",
+      "zIndex": 16.6,
+      "pivot": [
+        454.5,
+        155.5
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/overlay_love_eye_L_iris.png",
+      "bounds": {
+        "x": 440,
+        "y": 141,
+        "w": 30,
+        "h": 30
+      },
+      "visible": false,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "overlay_surprise_eye_L_iris",
+      "name": "Overlay Surprise Eye L Iris",
+      "nameZh": "overlay_surprise_eye_L_iris",
+      "group": "face",
+      "zIndex": 16.6,
+      "pivot": [
+        454.5,
+        155.5
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/overlay_surprise_eye_L_iris.png",
+      "bounds": {
+        "x": 440,
+        "y": 141,
+        "w": 30,
+        "h": 30
+      },
+      "visible": false,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_lashes",
+      "name": "Eye R Lashes",
+      "nameZh": "eye_R_lashes",
+      "group": "face",
+      "zIndex": 17.0,
+      "pivot": [
+        406.5,
+        153
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/eye_R_lashes.png",
+      "bounds": {
+        "x": 382,
+        "y": 139,
+        "w": 48,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_closed",
+      "name": "Eye R Closed",
+      "nameZh": "eye_R_closed",
+      "group": "face",
+      "zIndex": 17.05,
+      "pivot": [
+        406.5,
+        153
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/eye_R_closed.png",
+      "bounds": {
+        "x": 382,
+        "y": 139,
+        "w": 48,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes",
+      "name": "Eye L Lashes",
+      "nameZh": "eye_L_lashes",
+      "group": "face",
+      "zIndex": 18.0,
+      "pivot": [
+        456.3,
+        153.1
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/eye_L_lashes.png",
+      "bounds": {
+        "x": 435,
+        "y": 138,
+        "w": 47,
+        "h": 33
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_closed",
+      "name": "Eye L Closed",
+      "nameZh": "eye_L_closed",
+      "group": "face",
+      "zIndex": 18.05,
+      "pivot": [
+        456.3,
+        153.1
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/eye_L_closed.png",
+      "bounds": {
+        "x": 435,
+        "y": 138,
+        "w": 47,
+        "h": 33
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_R",
+      "name": "Brow R",
+      "nameZh": "brow_R",
+      "group": "face",
+      "zIndex": 19.0,
+      "pivot": [
+        407.2,
+        141.7
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/brow_R.png",
+      "bounds": {
+        "x": 383,
+        "y": 131,
+        "w": 47,
+        "h": 24
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_L",
+      "name": "Brow L",
+      "nameZh": "brow_L",
+      "group": "face",
+      "zIndex": 20.0,
+      "pivot": [
+        453.6,
+        141.9
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/brow_L.png",
+      "bounds": {
+        "x": 432,
+        "y": 132,
+        "w": 48,
+        "h": 23
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_closed",
+      "name": "Mouth Closed",
+      "nameZh": "mouth_closed",
+      "group": "face",
+      "zIndex": 21.0,
+      "pivot": [
+        431.2,
+        193
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/mouth_closed.png",
+      "bounds": {
+        "x": 409,
+        "y": 181,
+        "w": 46,
+        "h": 31
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_lip_open",
+      "name": "Mouth Lip Open",
+      "nameZh": "mouth_lip_open",
+      "group": "face",
+      "zIndex": 21.05,
+      "pivot": [
+        431.2,
+        193
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/mouth_lip_open.png",
+      "bounds": {
+        "x": 409,
+        "y": 181,
+        "w": 46,
+        "h": 31
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "overlay_dizzy_mouth",
+      "name": "Overlay Dizzy Mouth",
+      "nameZh": "overlay_dizzy_mouth",
+      "group": "face",
+      "zIndex": 21.6,
+      "pivot": [
+        431.2,
+        193
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/overlay_dizzy_mouth.png",
+      "bounds": {
+        "x": 409,
+        "y": 181,
+        "w": 46,
+        "h": 31
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "overlay_love_mouth",
+      "name": "Overlay Love Mouth",
+      "nameZh": "overlay_love_mouth",
+      "group": "face",
+      "zIndex": 21.6,
+      "pivot": [
+        431.2,
+        193
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/overlay_love_mouth.png",
+      "bounds": {
+        "x": 409,
+        "y": 181,
+        "w": 46,
+        "h": 31
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "overlay_star_mouth",
+      "name": "Overlay Star Mouth",
+      "nameZh": "overlay_star_mouth",
+      "group": "face",
+      "zIndex": 21.6,
+      "pivot": [
+        431.2,
+        193
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/overlay_star_mouth.png",
+      "bounds": {
+        "x": 409,
+        "y": 181,
+        "w": 46,
+        "h": 31
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "overlay_surprise_mouth",
+      "name": "Overlay Surprise Mouth",
+      "nameZh": "overlay_surprise_mouth",
+      "group": "face",
+      "zIndex": 21.6,
+      "pivot": [
+        431.2,
+        193
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/kino-v12/parts/overlay_surprise_mouth.png",
+      "bounds": {
+        "x": 409,
+        "y": 181,
+        "w": 46,
+        "h": 31
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_R",
+      "name": "Hair Side R",
+      "nameZh": "hair_side_R",
+      "group": "hair",
+      "zIndex": 22.0,
+      "pivot": [
+        387.8,
+        165.3
+      ],
+      "meshCols": 11,
+      "meshRows": 15,
+      "src": "./characters/kino-v12/parts/hair_side_R.png",
+      "bounds": {
+        "x": 340,
+        "y": 61,
+        "w": 98,
+        "h": 241
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_L",
+      "name": "Hair Side L",
+      "nameZh": "hair_side_L",
+      "group": "hair",
+      "zIndex": 23.0,
+      "pivot": [
+        470.6,
+        131.9
+      ],
+      "meshCols": 11,
+      "meshRows": 15,
+      "src": "./characters/kino-v12/parts/hair_side_L.png",
+      "bounds": {
+        "x": 422,
+        "y": 60,
+        "w": 99,
+        "h": 179
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs",
+      "name": "Hair Bangs",
+      "nameZh": "hair_bangs",
+      "group": "hair",
+      "zIndex": 24.0,
+      "pivot": [
+        430.4,
+        117.8
+      ],
+      "meshCols": 15,
+      "meshRows": 13,
+      "src": "./characters/kino-v12/parts/hair_bangs.png",
+      "bounds": {
+        "x": 356,
+        "y": 60,
+        "w": 149,
+        "h": 131
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ahoge",
+      "name": "Ahoge",
+      "nameZh": "ahoge",
+      "group": "accessory",
+      "zIndex": 25.0,
+      "pivot": [
+        414.6,
+        63.5
+      ],
+      "meshCols": 7,
+      "meshRows": 7,
+      "src": "./characters/kino-v12/parts/ahoge.png",
+      "bounds": {
+        "x": 385,
+        "y": 52,
+        "w": 53,
+        "h": 25
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "prop_arm_1",
+      "name": "Prop Arm 1",
+      "nameZh": "prop_arm_1",
+      "group": "body",
+      "zIndex": 25.25,
+      "pivot": [
+        541,
+        286
+      ],
+      "meshCols": 13,
+      "meshRows": 13,
+      "src": "./characters/kino-v12/parts/prop_arm_1.png",
+      "bounds": {
+        "x": 341,
+        "y": 219,
+        "w": 235,
+        "h": 232
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "prop_arm_2",
+      "name": "Prop Arm 2",
+      "nameZh": "prop_arm_2",
+      "group": "body",
+      "zIndex": 25.5,
+      "pivot": [
+        541,
+        286
+      ],
+      "meshCols": 13,
+      "meshRows": 13,
+      "src": "./characters/kino-v12/parts/prop_arm_2.png",
+      "bounds": {
+        "x": 301,
+        "y": 240,
+        "w": 273,
+        "h": 212
+      },
+      "visible": false,
+      "opacity": 1
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "id": "kino-v12",
+  "order": 12.5,
+  "accent": "#8B5A2B",
+  "assetBase": "./characters/kino-v12",
+  "rig": "rig.json",
+  "avatar": {
+    "candidates": [
+      "avatar.png",
+      "parts/face_base.png"
+    ],
+    "badgeStyle": "portrait"
+  },
+  "render": {
+    "bangsShadow": {
+      "alpha": 0.08,
+      "offsetY": 5
+    }
+  },
+  "license": "User-provided artwork — all rights reserved",
+  "i18n": {
+    "zh-CN": {
+      "name": "Kino v12",
+      "studioTitle": "Kino Studio",
+      "tagline": "Kino v12 定稿 · Studio 轉移版",
+      "featureHint": "由 L2D-Open-Workflow v12 定稿轉移，保留 45 個部件與表情變體",
+      "keywords": "kino Kino 栗色 红棕 长发 战术 夹克 腰包 换角色 switch character"
+    },
+    "zh-TW": {
+      "name": "Kino v12",
+      "studioTitle": "Kino Studio",
+      "tagline": "Kino v12 定稿 · Studio 轉移版",
+      "featureHint": "由 L2D-Open-Workflow v12 定稿轉移，保留 45 個部件與表情變體",
+      "keywords": "kino Kino 栗色 紅棕 長髮 戰術 夾克 腰包 換角色 switch character"
+    },
+    "en": {
+      "name": "Kino v12",
+      "studioTitle": "Kino Studio",
+      "tagline": "Kino v12 finalized · Studio transfer",
+      "featureHint": "Transferred from the finalized L2D-Open-Workflow v12 rig",
+      "keywords": "kino chestnut hair tactical jacket pouches amber eyes switch character"
+    },
+    "ja": {
+      "name": "Kino v12",
+      "studioTitle": "Kino Studio",
+      "tagline": "栗色ロングヘア · タクティカルジャケット · 44パーツ",
+      "featureHint": "ネイビー×カーキのタクティカルジャケットと金色の瞳。まばたき・視線・髪の揺れに対応",
+      "keywords": "kino 栗色 ロングヘア タクティカル ジャケット キャラ切替"
+    },
+    "ko": {
+      "name": "Kino v12",
+      "studioTitle": "Kino Studio",
+      "tagline": "밤적색 장발 · 전술 재킷 · 44개 네이티브 파츠",
+      "featureHint": "네이비·카키 전술 재킷과 금색 눈동자 — 눈 깜빡임, 시선, 머리카락 흔들림 지원",
+      "keywords": "kino 밤적색 장발 전술 재킷 캐릭터 전환"
+    }
+  }
+}
