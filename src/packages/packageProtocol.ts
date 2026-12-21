@@ -167,9 +167,15 @@ export function isSafeRepoRelativePath(
   return allowedExts.some((ext) => lower.endsWith(ext));
 }
 
+const ALLOWED_GITHUB_CDN_ORIGINS = new Set([
+  'https://raw.githubusercontent.com',
+  'https://cdn.jsdelivr.net',
+]);
+
 /** Validates an HTTPS URL strictly hosted on GitHub raw or jsDelivr GitHub CDN. */
 export function isAllowedGitHubCdnUrl(rawUrl: string, allowedExts?: readonly string[]): boolean {
   if (rawUrl.includes('..') || rawUrl.includes('\\')) return false;
+  if (/%2e|%2f|%5c/i.test(rawUrl)) return false;
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -177,15 +183,24 @@ export function isAllowedGitHubCdnUrl(rawUrl: string, allowedExts?: readonly str
     return false;
   }
   if (parsed.protocol !== 'https:') return false;
-  if (parsed.hostname !== 'raw.githubusercontent.com' && parsed.hostname !== 'cdn.jsdelivr.net') {
-    return false;
-  }
+  if (parsed.username !== '' || parsed.password !== '' || parsed.port !== '') return false;
+  if (!ALLOWED_GITHUB_CDN_ORIGINS.has(parsed.origin)) return false;
   if (parsed.hostname === 'cdn.jsdelivr.net' && !parsed.pathname.startsWith('/gh/')) {
     return false;
   }
   if (parsed.pathname.includes('..') || parsed.pathname.includes('\\')) return false;
+  let decodedPathname: string;
+  try {
+    decodedPathname = decodeURIComponent(parsed.pathname);
+  } catch {
+    return false;
+  }
+  if (decodedPathname.includes('\\')) return false;
+  if (decodedPathname.split('/').some((seg) => seg === '.' || seg === '..')) return false;
+  const rawAfterOrigin = rawUrl.slice(parsed.origin.length).split(/[?#]/, 1)[0];
+  if (rawAfterOrigin.includes('/./')) return false;
   if (allowedExts && allowedExts.length > 0) {
-    const lower = parsed.pathname.toLowerCase();
+    const lower = decodedPathname.toLowerCase();
     if (!allowedExts.some((ext) => lower.endsWith(ext))) return false;
   }
   return true;
