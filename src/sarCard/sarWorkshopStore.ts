@@ -12,16 +12,24 @@ function db(): Promise<IDBDatabase> {
   if (!dbPromise) {
     const p = new Promise<IDBDatabase>((resolve, reject) => {
       if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
+      let settled = false;
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => {
         if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
       };
       req.onblocked = () => {
+        if (settled) return;
+        settled = true;
         if (dbPromise === p) dbPromise = null;
         reject(new Error('IndexedDB open blocked by another tab'));
       };
       req.onsuccess = () => {
         const d = req.result;
+        if (settled) {
+          d.close();
+          return;
+        }
+        settled = true;
         d.onclose = () => {
           if (dbPromise === p) dbPromise = null;
         };
@@ -31,7 +39,11 @@ function db(): Promise<IDBDatabase> {
         };
         resolve(d);
       };
-      req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
+      req.onerror = () => {
+        if (settled) return;
+        settled = true;
+        reject(req.error ?? new Error('IndexedDB open failed'));
+      };
     });
     dbPromise = p;
     p.catch(() => {
@@ -46,7 +58,8 @@ function isInvalidStateError(err: unknown): boolean {
 }
 
 async function run<T>(mode: IDBTransactionMode, body: (s: IDBObjectStore) => IDBRequest<T>, allowRetry = true): Promise<T> {
-  const d = await db();
+  const current = db();
+  const d = await current;
   try {
     return await new Promise<T>((resolve, reject) => {
       const tx = d.transaction(STORE, mode);
@@ -56,7 +69,7 @@ async function run<T>(mode: IDBTransactionMode, body: (s: IDBObjectStore) => IDB
     });
   } catch (err) {
     if (allowRetry && isInvalidStateError(err)) {
-      dbPromise = null;
+      if (dbPromise === current) dbPromise = null;
       return run(mode, body, false);
     }
     throw err;

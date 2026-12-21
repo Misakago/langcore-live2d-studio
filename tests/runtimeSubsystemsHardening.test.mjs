@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import path from 'node:path';
+import { createServer } from 'vite';
 
 import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
 import { createServerContentProcessor } from '../scripts/agent-gemini-live.mjs';
@@ -18,6 +20,22 @@ import {
   generateLocalAccessoryKey,
 } from '../src/accessories/userAccessories.ts';
 import { loadLocalAvatarPacks } from '../src/packages/localAvatarsFolder.ts';
+
+const WORKSPACE = path.resolve(import.meta.dirname, '..');
+
+async function withViteSsr(fn) {
+  const vite = await createServer({
+    root: WORKSPACE,
+    configFile: false,
+    server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    return await fn(vite);
+  } finally {
+    await vite.close();
+  }
+}
 import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
 
 class MockWebSocket extends EventEmitter {
@@ -306,7 +324,18 @@ test('restoreAccessoriesFromObsSync revokes blob URL when cache clears mid-await
   const origRevoke = URL.revokeObjectURL;
   const revoked = [];
   let releaseFetch;
+  const item = {
+    key: '0123456789abcdef',
+    libraryId: null,
+    name: 'hat',
+    anchor: 'head',
+    placement: { x: 0, y: 0, size: 1 },
+    src: 'data:image/png;base64,AAAA',
+    width: 32,
+    height: 32,
+  };
 
+  // Pre-createObjectURL clear returns empty without allocating or revoking a blob URL.
   globalThis.fetch = () =>
     new Promise((resolve) => {
       releaseFetch = () =>
@@ -314,33 +343,212 @@ test('restoreAccessoriesFromObsSync revokes blob URL when cache clears mid-await
           blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
         });
     });
-  URL.createObjectURL = () => 'blob:stale-obs-accessory';
+  URL.createObjectURL = () => 'blob:stale-obs-accessory-pre';
   URL.revokeObjectURL = (url) => revoked.push(url);
 
   try {
-    const pending = restoreAccessoriesFromObsSync([
-      {
-        key: '0123456789abcdef',
-        libraryId: null,
-        name: 'hat',
-        anchor: 'head',
-        placement: { x: 0, y: 0, size: 1 },
-        src: 'data:image/png;base64,AAAA',
-        width: 32,
-        height: 32,
-      },
-    ]);
+    const pendingPre = restoreAccessoriesFromObsSync([item]);
     clearObsReceivedAccessoryCache();
     releaseFetch();
-    const out = await pending;
-    assert.deepEqual(out, []);
+    assert.deepEqual(await pendingPre, []);
     assert.deepEqual(revoked, []);
+
+    // Post-createObjectURL clear immediately revokes the newly minted blob URL.
+    globalThis.fetch = async () => ({
+      blob: async () => new Blob([new Uint8Array([4, 5, 6])], { type: 'image/png' }),
+    });
+    URL.createObjectURL = () => {
+      clearObsReceivedAccessoryCache();
+      return 'blob:stale-obs-accessory-post';
+    };
+    assert.deepEqual(await restoreAccessoriesFromObsSync([item]), []);
+    assert.deepEqual(revoked, ['blob:stale-obs-accessory-post']);
   } finally {
     globalThis.fetch = origFetch;
     URL.createObjectURL = origCreate;
     URL.revokeObjectURL = origRevoke;
     clearObsReceivedAccessoryCache();
   }
+});
+
+test('AgentDriver emits interrupted for startingClipReq awaiting visemes', () => {
+  const sockets = [];
+  const { engine, restore } = createAgentDriver(sockets);
+  try {
+    engine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
+    const ws = sockets[0];
+    ws.readyState = MockWebSocket.OPEN;
+    ws.emit('open');
+
+    ws.emit('message', {
+      data: JSON.stringify({
+        type: 'perform',
+        requestId: 'starting-viseme-1',
+        mode: 'queue',
+        allowAudio: true,
+        allowRecord: false,
+        payload: { speech: { text: 'hello world' }, durationSec: 2 },
+      }),
+    });
+    engine.interrupt(undefined, false);
+
+    const interruptedIds = ws.sent
+      .filter((m) => m.type === 'event' && m.event === 'interrupted')
+      .map((m) => m.requestId);
+    assert.deepEqual(interruptedIds, ['starting-viseme-1']);
+  } finally {
+    restore();
+  }
+});
+
+test('HoloCardWebGLRenderer dispose releases handles without calling loseContext and allows same-canvas re-init', async () => {
+  await withViteSsr(async (vite) => {
+    const hadImageElement = 'HTMLImageElement' in globalThis;
+    if (!hadImageElement) globalThis.HTMLImageElement = class HTMLImageElement {};
+    try {
+      const { HoloCardWebGLRenderer } = await vite.ssrLoadModule('/src/engine/holoCardRenderer.ts');
+      let loseContextCalls = 0;
+      let deleteCalls = 0;
+      let nextHandle = 1;
+      const gl = {
+        LINEAR: 0x2601,
+        TEXTURE_2D: 0x0de1,
+        TEXTURE_MIN_FILTER: 0x2801,
+        TEXTURE_MAG_FILTER: 0x2800,
+        TEXTURE_WRAP_S: 0x2802,
+        TEXTURE_WRAP_T: 0x2803,
+        CLAMP_TO_EDGE: 0x812f,
+        RGBA: 0x1908,
+        UNSIGNED_BYTE: 0x1401,
+        FRAMEBUFFER: 0x8d40,
+        COLOR_ATTACHMENT0: 0x8ce0,
+        ARRAY_BUFFER: 0x8892,
+        STATIC_DRAW: 0x88e4,
+        FLOAT: 0x1406,
+        VERTEX_SHADER: 0x8b31,
+        FRAGMENT_SHADER: 0x8b30,
+        COMPILE_STATUS: 0x8b81,
+        LINK_STATUS: 0x8b82,
+        isContextLost: () => loseContextCalls > 0,
+        getExtension: (name) =>
+          name === 'WEBGL_lose_context'
+            ? {
+                loseContext: () => {
+                  loseContextCalls += 1;
+                },
+              }
+            : null,
+        createShader: () => ({ id: nextHandle++ }),
+        shaderSource: () => {},
+        compileShader: () => {},
+        getShaderParameter: () => true,
+        getShaderInfoLog: () => '',
+        deleteShader: () => {
+          deleteCalls += 1;
+        },
+        createProgram: () => ({ id: nextHandle++ }),
+        deleteProgram: () => {
+          deleteCalls += 1;
+        },
+        attachShader: () => {},
+        linkProgram: () => {},
+        getProgramParameter: () => true,
+        getProgramInfoLog: () => '',
+        useProgram: () => {},
+        getUniformLocation: () => ({ id: nextHandle++ }),
+        uniform1i: () => {},
+        createVertexArray: () => ({ id: nextHandle++ }),
+        bindVertexArray: () => {},
+        deleteVertexArray: () => {
+          deleteCalls += 1;
+        },
+        createBuffer: () => ({ id: nextHandle++ }),
+        bindBuffer: () => {},
+        bufferData: () => {},
+        deleteBuffer: () => {
+          deleteCalls += 1;
+        },
+        enableVertexAttribArray: () => {},
+        vertexAttribPointer: () => {},
+        createTexture: () => ({ id: nextHandle++ }),
+        bindTexture: () => {},
+        texParameteri: () => {},
+        texImage2D: () => {},
+        deleteTexture: () => {
+          deleteCalls += 1;
+        },
+        createFramebuffer: () => ({ id: nextHandle++ }),
+        bindFramebuffer: () => {},
+        framebufferTexture2D: () => {},
+        deleteFramebuffer: () => {
+          deleteCalls += 1;
+        },
+      };
+      const listeners = new Map();
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext: (kind) => (kind === 'webgl2' ? gl : null),
+        addEventListener: (type, fn) => listeners.set(type, fn),
+        removeEventListener: (type, fn) => {
+          if (listeners.get(type) === fn) listeners.delete(type);
+        },
+      };
+
+      const first = new HoloCardWebGLRenderer(canvas, 1.4);
+      first.dispose();
+      assert.equal(loseContextCalls, 0);
+      assert.ok(deleteCalls > 0);
+      assert.equal(listeners.size, 0);
+
+      // Calling dispose twice is a no-op and re-init on the same canvas succeeds.
+      const deletesAfterFirst = deleteCalls;
+      first.dispose();
+      assert.equal(deleteCalls, deletesAfterFirst);
+
+      const second = new HoloCardWebGLRenderer(canvas, 1.4);
+      second.dispose();
+      assert.equal(loseContextCalls, 0);
+    } finally {
+      if (!hadImageElement) delete globalThis.HTMLImageElement;
+    }
+  });
+});
+
+test('sarWorkshopStore closes late IDBDatabase arriving after onblocked rejection', async () => {
+  await withViteSsr(async (vite) => {
+    const { listItems } = await vite.ssrLoadModule('/src/sarCard/sarWorkshopStore.ts');
+    const origIdb = globalThis.indexedDB;
+    let closed = false;
+    let req;
+    globalThis.indexedDB = {
+      open: () => {
+        req = {
+          result: {
+            objectStoreNames: { contains: () => true },
+            close: () => {
+              closed = true;
+            },
+          },
+          onupgradeneeded: null,
+          onblocked: null,
+          onsuccess: null,
+          onerror: null,
+        };
+        queueMicrotask(() => {
+          req.onblocked?.();
+          req.onsuccess?.();
+        });
+        return req;
+      },
+    };
+    try {
+      await assert.rejects(() => listItems(), /blocked/i);
+      assert.equal(closed, true);
+    } finally {
+      globalThis.indexedDB = origIdb;
+    }
+  });
 });
 
 test('openMiniStageWindow closes pipWindow if setup throws after requestWindow resolves', async () => {

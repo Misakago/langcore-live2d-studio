@@ -197,6 +197,8 @@ export const SarCardStage = memo(function SarCardStage({
   const [libTab, setLibTab] = useState<LibraryTab>('library');
   const [favorites, setFavorites] = useState<Set<string>>(loadFavorites);
   const [repoSpecs, setRepoSpecs] = useState<string[]>(loadRepos);
+  const repoSpecsRef = useRef(repoSpecs);
+  repoSpecsRef.current = repoSpecs;
   const [repoCards, setRepoCards] = useState<Record<string, { status: LibraryRepo['status']; items: SarItem[] }>>({});
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [video, setVideo] = useState<{ url: string; name: string; ext: string } | null>(null);
@@ -568,6 +570,10 @@ export const SarCardStage = memo(function SarCardStage({
   }, []);
 
   useEffect(() => {
+    userChangedRef.current = false;
+  }, [openItemId]);
+
+  useEffect(() => {
     if (!shouldApplyInitialSarItem({ ready, openItemId, appliedItemId: appliedOpenItemIdRef.current })) return;
     const targetId = openItemId!;
     const remote = remoteItems.find((i) => i.id === targetId);
@@ -642,29 +648,24 @@ export const SarCardStage = memo(function SarCardStage({
   const addRepo = (input: string): string | null => {
     const spec = normalizeRepo(input);
     if (!spec) return ws.repoInvalid;
-    let limitError: string | null = null;
-    setRepoSpecs((prev) => {
-      if (prev.includes(spec)) return prev;
-      if (prev.length >= MAX_REPOS) {
-        limitError = ws.repoLimit(MAX_REPOS);
-        return prev;
-      }
-      const next = [...prev, spec];
+    const current = repoSpecsRef.current;
+    if (!current.includes(spec)) {
+      if (current.length >= MAX_REPOS) return ws.repoLimit(MAX_REPOS);
+      const next = [...current, spec];
+      repoSpecsRef.current = next;
       saveRepos(next);
-      return next;
-    });
-    if (limitError) return limitError;
+      setRepoSpecs(next);
+    }
     syncRepos([spec]);
     return null;
   };
   const removeRepo = (spec: string) => {
     repoRequests.current.get(spec)?.abort();
     repoRequests.current.delete(spec);
-    setRepoSpecs((prev) => {
-      const next = prev.filter((r) => r !== spec);
-      saveRepos(next);
-      return next;
-    });
+    const next = repoSpecsRef.current.filter((r) => r !== spec);
+    repoSpecsRef.current = next;
+    saveRepos(next);
+    setRepoSpecs(next);
     setRepoCards(({ [spec]: _gone, ...rest }) => rest);
   };
   const toggleFavorite = (id: string) =>

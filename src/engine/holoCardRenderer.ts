@@ -467,14 +467,7 @@ export class HoloCardWebGLRenderer {
     }
     this.gl = gl;
     this.resizeBackingBuffers(this.cardAspect);
-    try {
-      this.initGpu();
-    } catch (err) {
-      if (!gl.isContextLost()) {
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
-      }
-      throw err;
-    }
+    this.initGpu();
     canvas.addEventListener('webglcontextlost', this.handleContextLost);
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
   }
@@ -904,7 +897,6 @@ export class HoloCardWebGLRenderer {
       if (this.quadVao) gl.deleteVertexArray(this.quadVao);
       if (this.cardProgram) gl.deleteProgram(this.cardProgram);
       if (this.blurProgram) gl.deleteProgram(this.blurProgram);
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
     this.contextLost = true;
     this.parallaxScratchCanvas = null;

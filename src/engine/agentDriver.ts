@@ -486,11 +486,14 @@ export class AgentDriverEngine {
   public interrupt(requestId?: string, resetState = false): void {
     this.clipSeq += 1;
     this.startingClip = false;
+    const droppedStarting = this.startingClipReq;
     this.startingClipReq = null;
     const droppedQueue = this.queue.splice(0);
+    let interruptedActiveId: string | null = null;
 
     if (this.active) {
       const prevId = this.active.requestId;
+      interruptedActiveId = prevId;
       const shouldEmit = this.active.allowAudio;
       this.enterBlendOut();
       this.teardownClipResources(this.active, false);
@@ -502,9 +505,21 @@ export class AgentDriverEngine {
           state: resetState ? 'idle' : this.semanticState,
         });
       }
-    } else if (requestId) {
+    } else if (requestId && !droppedStarting) {
       this.emitEvent('interrupted', {
         requestId,
+        queueLength: 0,
+        state: resetState ? 'idle' : this.semanticState,
+      });
+    }
+
+    if (
+      droppedStarting &&
+      droppedStarting.requestId !== interruptedActiveId &&
+      droppedStarting.allowAudio
+    ) {
+      this.emitEvent('interrupted', {
+        requestId: droppedStarting.requestId,
         queueLength: 0,
         state: resetState ? 'idle' : this.semanticState,
       });
