@@ -803,7 +803,9 @@ def _square_box_for_part(logical_box, src_size, canvas_size, margin=1.4):
         and CW > 0
         and CH > 0
     ):
-        return None, None
+        raise ValueError(
+            f"Invalid dimensions for _square_box_for_part: src_size={src_size!r}, canvas_size={canvas_size!r}"
+        )
     bx, by, bw, bh = logical_box
     sx, sy, sw, sh = bx * (W / CW), by * (H / CH), bw * (W / CW), bh * (H / CH)
     side = min(max(1.0, max(sw, sh) * margin, min(W, H) * 0.15), max(max(sw, sh) * 1.05, max(W, H) * 1.1))

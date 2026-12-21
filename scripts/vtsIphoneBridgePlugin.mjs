@@ -340,12 +340,8 @@ function readJsonBody(req) {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buf.length;
       if (totalBytes > MAX_JSON_BODY_BYTES) {
+        req.pause?.();
         fail(createBridgeError('BODY_TOO_LARGE', 413));
-        try {
-          req.destroy?.();
-        } catch {
-          // ignore
-        }
         return;
       }
       chunks.push(buf);
@@ -753,6 +749,34 @@ export function createBridgeController(deps = {}) {
       return;
     }
 
+    function sendBodyError(req, res, err, includeStatus = false) {
+      const statusCode =
+        err && typeof err === 'object' && typeof err.statusCode === 'number'
+          ? err.statusCode
+          : 400;
+      res.statusCode = statusCode;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      if (statusCode === 413 && req.httpVersionMajor !== 2) {
+        res.setHeader('Connection', 'close');
+      }
+      const payload = {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        ...(includeStatus ? { status: getStatus() } : {}),
+      };
+      res.end(JSON.stringify(payload), () => {
+        if (statusCode === 413) {
+          setImmediate(() => {
+            try {
+              req.destroy?.();
+            } catch {
+              // ignore
+            }
+          });
+        }
+      });
+    }
+
     if (urlPath === '/api/iphone/connect' && req.method === 'POST') {
       if (rejectForbiddenOrigin(req, res)) return;
       readJsonBody(req)
@@ -761,21 +785,7 @@ export function createBridgeController(deps = {}) {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.end(JSON.stringify({ ok: true, status: st }));
         })
-        .catch((err) => {
-          const statusCode =
-            err && typeof err === 'object' && typeof err.statusCode === 'number'
-              ? err.statusCode
-              : 400;
-          res.statusCode = statusCode;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(
-            JSON.stringify({
-              ok: false,
-              error: err instanceof Error ? err.message : String(err),
-              status: getStatus(),
-            })
-          );
-        });
+        .catch((err) => sendBodyError(req, res, err, true));
       return;
     }
 
@@ -795,20 +805,7 @@ export function createBridgeController(deps = {}) {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.end(JSON.stringify({ ok: true, controlState: nextCtrl }));
         })
-        .catch((err) => {
-          const statusCode =
-            err && typeof err === 'object' && typeof err.statusCode === 'number'
-              ? err.statusCode
-              : 400;
-          res.statusCode = statusCode;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(
-            JSON.stringify({
-              ok: false,
-              error: err instanceof Error ? err.message : String(err),
-            })
-          );
-        });
+        .catch((err) => sendBodyError(req, res, err, false));
       return;
     }
 

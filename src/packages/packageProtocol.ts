@@ -172,6 +172,38 @@ const ALLOWED_GITHUB_CDN_ORIGINS = new Set([
   'https://cdn.jsdelivr.net',
 ]);
 
+function decodeSafeCdnPathname(pathname: string): string | null {
+  if (pathname.includes('..') || pathname.includes('\\') || pathname.includes('/./')) {
+    return null;
+  }
+  let current = pathname;
+  const maxPasses = 3;
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+    if (
+      next.includes('\\') ||
+      next.includes('/./') ||
+      next.includes('/../') ||
+      next.split('/').some((seg) => seg === '.' || seg === '..')
+    ) {
+      return null;
+    }
+    if (next === current) {
+      return current;
+    }
+    if (/%2e|%2f|%5c/i.test(next)) {
+      return null;
+    }
+    current = next;
+  }
+  return null;
+}
+
 /** Validates an HTTPS URL strictly hosted on GitHub raw or jsDelivr GitHub CDN. */
 export function isAllowedGitHubCdnUrl(rawUrl: string, allowedExts?: readonly string[]): boolean {
   if (rawUrl.includes('..') || rawUrl.includes('\\')) return false;
@@ -188,17 +220,10 @@ export function isAllowedGitHubCdnUrl(rawUrl: string, allowedExts?: readonly str
   if (parsed.hostname === 'cdn.jsdelivr.net' && !parsed.pathname.startsWith('/gh/')) {
     return false;
   }
-  if (parsed.pathname.includes('..') || parsed.pathname.includes('\\')) return false;
-  let decodedPathname: string;
-  try {
-    decodedPathname = decodeURIComponent(parsed.pathname);
-  } catch {
-    return false;
-  }
-  if (decodedPathname.includes('\\')) return false;
-  if (decodedPathname.split('/').some((seg) => seg === '.' || seg === '..')) return false;
   const rawAfterOrigin = rawUrl.slice(parsed.origin.length).split(/[?#]/, 1)[0];
   if (rawAfterOrigin.includes('/./')) return false;
+  const decodedPathname = decodeSafeCdnPathname(parsed.pathname);
+  if (!decodedPathname) return false;
   if (allowedExts && allowedExts.length > 0) {
     const lower = decodedPathname.toLowerCase();
     if (!allowedExts.some((ext) => lower.endsWith(ext))) return false;

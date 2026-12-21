@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -67,13 +68,27 @@ test('CDN URL validators reject percent-encoded traversal, userinfo, custom port
     assert.equal(isAllowedGitHubCdnUrl(url, ['.png']), false);
     assert.equal(isAllowedRemoteAccessoryUrl(url), false);
   }
+  const validUnicodeUrls = [
+    'https://cdn.jsdelivr.net/gh/owner/repo@main/assets/caf%C3%A9.png',
+    'https://raw.githubusercontent.com/owner/repo/main/assets/%E4%B8%AD%E6%96%87.png',
+  ];
+  for (const url of validUnicodeUrls) {
+    assert.equal(isAllowedGitHubCdnUrl(url, ['.png']), true, `expected Unicode allow (packageProtocol): ${url}`);
+    assert.equal(isAllowedRemoteAccessoryUrl(url), true, `expected Unicode allow (accessoryRepo): ${url}`);
+  }
   const badUrls = [
     'https://cdn.jsdelivr.net/gh/owner/repo@main/assets/%2e%2e/%2e%2e/npm/evil/x.png',
     'https://cdn.jsdelivr.net/gh/owner/repo@main/assets/%2E%2E/other.png',
+    'https://cdn.jsdelivr.net/gh/owner/repo@main/assets/%252e%252e/other.png',
+    'https://cdn.jsdelivr.net/gh/owner/repo@main/assets/%252f/other.png',
+    'https://cdn.jsdelivr.net/gh/owner/repo@main/assets/%255c/other.png',
     'https://cdn.jsdelivr.net/gh/owner/repo@main/assets/a%2fb.png',
     'https://cdn.jsdelivr.net/gh/owner/repo@main/assets/a%5cb.png',
     'https://cdn.jsdelivr.net/gh/owner/repo@main/assets/./x.png',
     'https://raw.githubusercontent.com/owner/repo/main/%2e%2e/%2e%2e/other/repo/main/x.png',
+    'https://raw.githubusercontent.com/owner/repo/main/%252e%252e/other/repo/main/x.png',
+    'https://raw.githubusercontent.com/owner/repo/main/assets/%252f.png',
+    'https://raw.githubusercontent.com/owner/repo/main/assets/%255c.png',
     'https://user:pass@raw.githubusercontent.com/owner/repo/main/assets/x.png',
     'https://user@cdn.jsdelivr.net/gh/owner/repo@main/assets/x.png',
   ];
@@ -296,25 +311,59 @@ test('vtsIphoneBridgePlugin enforces cross-site & loopback port matching, reject
   const s2 = bridge.disconnect();
   assert.ok(s2.statusSeq > s1.statusSeq);
 
-  // Oversized body must return 413
-  const bigReq = new EventEmitter();
-  bigReq.method = 'POST';
-  bigReq.url = '/api/iphone/control';
-  bigReq.headers = { host: '127.0.0.1:5179', origin: 'http://127.0.0.1:5179' };
-  bigReq.destroy = () => {};
-  const bigRes = await new Promise((resolve) => {
-    const res = {
-      statusCode: 200,
-      setHeader() {},
-      end(body = '') {
-        resolve({ statusCode: this.statusCode, body: JSON.parse(String(body)) });
-      },
-    };
-    bridge.middleware(bigReq, res, () => {});
-    bigReq.emit('data', Buffer.alloc(70_000, 65));
+  // Oversized body must return real HTTP 413 over a live http.createServer socket without ECONNRESET
+  const server = http.createServer((req, res) => {
+    bridge.middleware(req, res, () => {
+      res.statusCode = 404;
+      res.end();
+    });
   });
-  assert.equal(bigRes.statusCode, 413);
-  assert.equal(bigRes.body.error, 'BODY_TOO_LARGE');
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  const bigBody = JSON.stringify({ pad: 'a'.repeat(70_000) });
+
+  const httpRes = await new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port,
+        path: '/api/iphone/control',
+        method: 'POST',
+        headers: {
+          Host: `127.0.0.1:${port}`,
+          Origin: `http://127.0.0.1:${port}`,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(bigBody),
+        },
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => {
+          data += chunk;
+        });
+        res.on('end', () => {
+          resolve({ statusCode: res.statusCode, body: JSON.parse(data) });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end(bigBody);
+  });
+  assert.equal(httpRes.statusCode, 413);
+  assert.equal(httpRes.body.error, 'BODY_TOO_LARGE');
+
+  const fetchRes = await fetch(`http://127.0.0.1:${port}/api/iphone/control`, {
+    method: 'POST',
+    headers: {
+      Origin: `http://127.0.0.1:${port}`,
+      'Content-Type': 'application/json',
+    },
+    body: bigBody,
+  });
+  assert.equal(fetchRes.status, 413);
+  assert.equal((await fetchRes.json()).error, 'BODY_TOO_LARGE');
 });
 
 test('petBridgeCore rejects non-loopback, cross-origin, conflicting authority, and cross-site requests and clears handoff flags on exit', async () => {

@@ -175,11 +175,13 @@ export function petBridgePlugin(): Plugin {
             server.config.logger.warn(`[pet-electron] spawn error: ${err.message}`);
             if (child === proc) {
               child = null;
-            }
-            if (quittingProc === proc) {
+              if (quittingProc === proc) {
+                quittingProc = null;
+              }
+              coreRef?.notifyProcessExited();
+            } else if (quittingProc === proc) {
               quittingProc = null;
             }
-            coreRef?.notifyProcessExited();
           });
           proc.stderr?.on('data', (chunk: Buffer) => {
             const text = chunk.toString('utf8').trim();
@@ -190,11 +192,13 @@ export function petBridgePlugin(): Plugin {
           proc.once('exit', () => {
             if (child === proc) {
               child = null;
-            }
-            if (quittingProc === proc) {
+              if (quittingProc === proc) {
+                quittingProc = null;
+              }
+              coreRef?.notifyProcessExited();
+            } else if (quittingProc === proc) {
               quittingProc = null;
             }
-            coreRef?.notifyProcessExited();
           });
         },
         async close() {
