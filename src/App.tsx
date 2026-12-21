@@ -2219,9 +2219,11 @@ export function App() {
     const video = miniStageOpen ? (pipVideoRef.current ?? videoRef.current) : videoRef.current;
     const tracker = trackerRef.current;
     if (!video || (!tracker.isRunning() && !cameraStartRef.current)) return;
+    let cancelled = false;
     lastAttachTargetRef.current = video;
     void tracker.attachVideo(video).then(
       () => {
+        if (cancelled) return;
         const currentTarget = miniStageOpenRef.current
           ? (pipVideoRef.current ?? videoRef.current)
           : videoRef.current;
@@ -2234,6 +2236,7 @@ export function App() {
         }
       },
       (err: unknown) => {
+        if (cancelled) return;
         const currentTarget = miniStageOpenRef.current
           ? (pipVideoRef.current ?? videoRef.current)
           : videoRef.current;
@@ -2253,6 +2256,9 @@ export function App() {
         showCameraError(err);
       }
     );
+    return () => {
+      cancelled = true;
+    };
   }, [isMobile, miniStageOpen, holoCardOpen, showCameraError, trackerRef]);
 
   // Recover from streams killed or paused while the tab was backgrounded.
