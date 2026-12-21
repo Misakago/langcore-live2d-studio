@@ -39,7 +39,7 @@ test('writeZip falls back to DOS epoch 1980-01-01 00:00:00 for invalid Date inpu
   }
 });
 
-test('writeZip preserves valid Date timestamps and clamps out-of-range years', async () => {
+test('writeZip preserves valid Date timestamps unchanged', async () => {
   const entry = { path: 'hello.txt', data: new TextEncoder().encode('ok') };
   const valid = new Date(2025, 4, 15, 10, 20, 30);
   const expectedTime = (10 << 11) | (20 << 5) | (30 >> 1);
