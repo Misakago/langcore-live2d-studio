@@ -335,6 +335,36 @@ test('resolveStartupWebcamCommit preserves live stream across mid-startup PiP/la
     resolveStartupWebcamCommit({ startedVideo: deadMain, currentTarget: deadPip }),
     { ok: false, attachedTarget: null }
   );
+
+  // Rapid PiP open -> attach moved live stream to pip (clearing startedVideo.srcObject) -> PiP close
+  // (so currentTarget === startedVideo): keeps session alive with attachedTarget: null so attachVideo re-attaches.
+  const detachedMain = makeVideo({ srcObject: null });
+  assert.deepEqual(
+    resolveStartupWebcamCommit({
+      startedVideo: detachedMain,
+      currentTarget: detachedMain,
+      previouslyAttached: livePip,
+    }),
+    { ok: true, attachedTarget: null }
+  );
+
+  // If previouslyAttached also lacks a live track, fail cleanly.
+  assert.deepEqual(
+    resolveStartupWebcamCommit({
+      startedVideo: detachedMain,
+      currentTarget: detachedMain,
+      previouslyAttached: deadPip,
+    }),
+    { ok: false, attachedTarget: null }
+  );
+  assert.deepEqual(
+    resolveStartupWebcamCommit({
+      startedVideo: deadMain,
+      currentTarget: deadMain,
+      previouslyAttached: deadPip,
+    }),
+    { ok: false, attachedTarget: null }
+  );
 });
 
 // ---------------------------------------------------------------------------

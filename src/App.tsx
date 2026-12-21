@@ -2297,6 +2297,7 @@ export function App() {
       const commit = resolveStartupWebcamCommit({
         startedVideo: video,
         currentTarget,
+        previouslyAttached: attachedVideoRef.current,
       });
       if (!commit.ok) {
         showCameraError(new DOMException('Camera disconnected', 'NotReadableError'));

@@ -77,18 +77,22 @@ export function shouldEscalateAttachError(input: {
 /**
  * Evaluates liveness right before committing `webcamRunning = true`.
  * If a PiP/layout toggle swapped the target `<video>` mid-startup before `attachVideo` ran,
- * keeps the session alive when the originally started `<video>` still carries a live track.
+ * keeps the session alive when the originally started or previously attached `<video>` still carries a live track.
  */
 export function resolveStartupWebcamCommit<TVideo extends ForegroundVideoLike>(input: {
   startedVideo: TVideo;
   currentTarget: TVideo | null | undefined;
+  previouslyAttached?: TVideo | null;
 }): { ok: boolean; attachedTarget: TVideo | null } {
   if (input.currentTarget && hasLiveVideoTrack(input.currentTarget.srcObject)) {
     return { ok: true, attachedTarget: input.currentTarget };
   }
   if (
-    input.currentTarget !== input.startedVideo &&
-    hasLiveVideoTrack(input.startedVideo.srcObject)
+    (input.currentTarget !== input.startedVideo &&
+      hasLiveVideoTrack(input.startedVideo.srcObject)) ||
+    (input.previouslyAttached &&
+      input.previouslyAttached !== input.currentTarget &&
+      hasLiveVideoTrack(input.previouslyAttached.srcObject))
   ) {
     return { ok: true, attachedTarget: null };
   }
