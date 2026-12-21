@@ -1,0 +1,561 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+
+import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
+import { createServerContentProcessor } from '../scripts/agent-gemini-live.mjs';
+import { createObsBridgeCore } from '../server/obsBridgeCore.ts';
+import {
+  clearObsReceivedAccessoryCache,
+  restoreAccessoriesFromObsSync,
+} from '../src/bridge/obsBridgeClient.ts';
+import { openMiniStageWindow } from '../src/bridge/miniStagePip.ts';
+import { applyPetRemoteLiveFrame } from '../src/bridge/petPlayback.ts';
+import { createLiveParamStore } from '../src/engine/liveParamStore.ts';
+import { validateMedia } from '../src/hooks/validateMedia.ts';
+import {
+  accessoryPartId,
+  generateLocalAccessoryKey,
+} from '../src/accessories/userAccessories.ts';
+import { loadLocalAvatarPacks } from '../src/packages/localAvatarsFolder.ts';
+import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
+
+class MockWebSocket extends EventEmitter {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+
+  constructor(url) {
+    super();
+    this.url = url;
+    this.readyState = MockWebSocket.CONNECTING;
+    this.sent = [];
+  }
+  addEventListener(type, listener) {
+    this.on(type, listener);
+  }
+  removeEventListener(type, listener) {
+    this.off(type, listener);
+  }
+  send(raw) {
+    this.sent.push(JSON.parse(String(raw)));
+  }
+  close() {
+    if (this.readyState === MockWebSocket.CLOSED) return;
+    this.readyState = MockWebSocket.CLOSED;
+    this.emit('close');
+  }
+}
+
+class MockObsWs extends EventEmitter {
+  constructor() {
+    super();
+    this.readyState = 1;
+    this.sent = [];
+  }
+  send(data) {
+    this.sent.push(JSON.parse(String(data)));
+  }
+  close() {
+    this.readyState = 3;
+    this.emit('close');
+  }
+}
+
+function makeObsSnapshot(characterId) {
+  return {
+    characterId,
+    packageRepos: [],
+    activeExpressionId: 'default',
+    partStates: {},
+    physicsConfig: { enabled: true, hairElasticity: 1, bodySway: 1, eyeBlinkAuto: true },
+    view: { zoom: 1, panX: 0, panY: 0 },
+  };
+}
+
+function createAgentDriver(wsHolder) {
+  const prevWs = globalThis.WebSocket;
+  globalThis.WebSocket = class extends MockWebSocket {
+    constructor(url) {
+      super(url);
+      wsHolder.push(this);
+    }
+  };
+  const engine = new AgentDriverEngine({
+    role: 'studio',
+    getCanvas: () => null,
+    getCapabilities: () => ({
+      role: 'studio',
+      characterId: 'demo',
+      characters: ['demo'],
+      expressions: ['default'],
+      props: [],
+      paused: false,
+    }),
+  });
+  return {
+    engine,
+    restore: () => {
+      engine.dispose();
+      globalThis.WebSocket = prevWs;
+    },
+  };
+}
+
+test('AgentDriver emits active clip id on mode=interrupt and emits interrupted for dropped queue entries', async () => {
+  const sockets = [];
+  const { engine, restore } = createAgentDriver(sockets);
+  try {
+    engine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
+    const ws = sockets[0];
+    ws.readyState = MockWebSocket.OPEN;
+    ws.emit('open');
+
+    ws.emit('message', {
+      data: JSON.stringify({
+        type: 'perform',
+        requestId: 'clip-A',
+        mode: 'queue',
+        allowAudio: true,
+        allowRecord: false,
+        payload: { durationSec: 10 },
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    ws.emit('message', {
+      data: JSON.stringify({
+        type: 'perform',
+        requestId: 'clip-Q1',
+        mode: 'queue',
+        allowAudio: true,
+        allowRecord: false,
+        payload: { durationSec: 10 },
+      }),
+    });
+
+    ws.emit('message', {
+      data: JSON.stringify({
+        type: 'perform',
+        requestId: 'clip-B',
+        mode: 'interrupt',
+        allowAudio: true,
+        allowRecord: false,
+        payload: { durationSec: 10 },
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const interruptedIds = ws.sent
+      .filter((m) => m.type === 'event' && m.event === 'interrupted')
+      .map((m) => m.requestId);
+    assert.deepEqual(interruptedIds, ['clip-A', 'clip-Q1']);
+  } finally {
+    restore();
+  }
+});
+
+test('AgentDriver stale WebSocket close does not schedule reconnect', () => {
+  const sockets = [];
+  const { engine, restore } = createAgentDriver(sockets);
+  const origSetTimeout = globalThis.setTimeout;
+  const scheduled = [];
+  globalThis.setTimeout = (fn, ms) => {
+    scheduled.push(ms);
+    return origSetTimeout(() => {}, 100000);
+  };
+  try {
+    engine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
+    const ws1 = sockets[0];
+    ws1.readyState = MockWebSocket.CLOSING;
+
+    engine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
+    const ws2 = sockets[1];
+    assert.ok(ws2 && ws2 !== ws1);
+
+    ws1.emit('close');
+    assert.equal(scheduled.length, 0);
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    restore();
+  }
+});
+
+test('AgentDriver emits interrupted when playback queue overflows', async () => {
+  const sockets = [];
+  const { engine, restore } = createAgentDriver(sockets);
+  try {
+    engine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
+    const ws = sockets[0];
+    ws.readyState = MockWebSocket.OPEN;
+    ws.emit('open');
+
+    ws.emit('message', {
+      data: JSON.stringify({
+        type: 'perform',
+        requestId: 'active-0',
+        mode: 'queue',
+        allowAudio: true,
+        allowRecord: false,
+        payload: { durationSec: 10 },
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    for (let i = 1; i <= 65; i++) {
+      ws.emit('message', {
+        data: JSON.stringify({
+          type: 'perform',
+          requestId: `q-${i}`,
+          mode: 'queue',
+          allowAudio: true,
+          allowRecord: false,
+          payload: { durationSec: 10 },
+        }),
+      });
+    }
+
+    const overflowInterrupted = ws.sent
+      .filter((m) => m.type === 'event' && m.event === 'interrupted')
+      .map((m) => m.requestId);
+    assert.deepEqual(overflowInterrupted, ['q-1']);
+  } finally {
+    restore();
+  }
+});
+
+test('Gemini Live content processor bounds PCM and transcript buffers', async () => {
+  let performed = null;
+  let finished = 0;
+  const warnings = [];
+  const processor = createServerContentProcessor({
+    maxPcmBytes: 10,
+    maxTranscriptChars: 8,
+    log: (msg) => warnings.push(msg),
+    onFinishTurn: () => {
+      finished += 1;
+    },
+    sendBridge: async (_method, pathname, body) => {
+      if (pathname === '/api/agent/perform') performed = body;
+      return { ok: true, status: 200, data: {} };
+    },
+  });
+
+  await processor.handleServerContent({
+    modelTurn: {
+      parts: [{ inlineData: { data: Buffer.alloc(16, 1).toString('base64') } }],
+    },
+    outputTranscription: { text: '1234567890abcdef' },
+    turnComplete: true,
+  });
+
+  assert.equal(finished, 1);
+  assert.ok(performed);
+  assert.equal(performed.speech.text, '12345678');
+  const wavBuf = Buffer.from(performed.speech.audioBase64, 'base64');
+  assert.equal(wavBuf.length, 44 + 10);
+  assert.ok(warnings.some((w) => w.includes('PCM')));
+  assert.ok(warnings.some((w) => w.includes('Transcript')));
+});
+
+test('obsBridgeCore clears cachedFrame whenever primaryStudio changes', () => {
+  const core = createObsBridgeCore();
+  const s1 = new MockObsWs();
+  const s2 = new MockObsWs();
+  const obs = new MockObsWs();
+
+  core.handleWsConnection(s1, 'studio');
+  s1.emit('message', JSON.stringify({ type: 'state:sync', state: makeObsSnapshot('char-a') }));
+  s1.emit('message', JSON.stringify({ type: 'frame:params', frame: { ts: 100, params: [1, 2] } }));
+
+  // Studio 2 connecting takes primary and clears studio 1's cached frame.
+  core.handleWsConnection(s2, 'studio');
+  s2.emit('message', JSON.stringify({ type: 'state:sync', state: makeObsSnapshot('char-b') }));
+  core.handleWsConnection(obs, 'obs');
+  assert.equal(
+    obs.sent.some((m) => m.type === 'frame:params'),
+    false
+  );
+
+  // Studio 1 promotes itself via state:sync after studio 2 sent a frame.
+  s2.emit('message', JSON.stringify({ type: 'frame:params', frame: { ts: 200, params: [3, 4] } }));
+  s1.emit('message', JSON.stringify({ type: 'state:sync', state: makeObsSnapshot('char-a-2') }));
+  const obs2 = new MockObsWs();
+  core.handleWsConnection(obs2, 'obs');
+  assert.equal(
+    obs2.sent.some((m) => m.type === 'frame:params'),
+    false
+  );
+
+  // Primary disconnects with fallback studio still connected -> clears cachedFrame.
+  s1.emit('message', JSON.stringify({ type: 'frame:params', frame: { ts: 300, params: [5, 6] } }));
+  s1.close();
+  const obs3 = new MockObsWs();
+  core.handleWsConnection(obs3, 'obs');
+  assert.equal(
+    obs3.sent.some((m) => m.type === 'frame:params'),
+    false
+  );
+  core.dispose();
+});
+
+test('restoreAccessoriesFromObsSync revokes blob URL when cache clears mid-await', async () => {
+  const origFetch = globalThis.fetch;
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const revoked = [];
+  let releaseFetch;
+
+  globalThis.fetch = () =>
+    new Promise((resolve) => {
+      releaseFetch = () =>
+        resolve({
+          blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+        });
+    });
+  URL.createObjectURL = () => 'blob:stale-obs-accessory';
+  URL.revokeObjectURL = (url) => revoked.push(url);
+
+  try {
+    const pending = restoreAccessoriesFromObsSync([
+      {
+        key: '0123456789abcdef',
+        libraryId: null,
+        name: 'hat',
+        anchor: 'head',
+        placement: { x: 0, y: 0, size: 1 },
+        src: 'data:image/png;base64,AAAA',
+        width: 32,
+        height: 32,
+      },
+    ]);
+    clearObsReceivedAccessoryCache();
+    releaseFetch();
+    const out = await pending;
+    assert.deepEqual(out, []);
+    assert.deepEqual(revoked, []);
+  } finally {
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+    clearObsReceivedAccessoryCache();
+  }
+});
+
+test('openMiniStageWindow closes pipWindow if setup throws after requestWindow resolves', async () => {
+  const origWindow = globalThis.window;
+  const origDocument = globalThis.document;
+  let closed = false;
+
+  const fakePipWindow = {
+    closed: false,
+    close() {
+      closed = true;
+      this.closed = true;
+    },
+    document: {
+      head: { appendChild() {} },
+      documentElement: {
+        setAttribute() {
+          throw new Error('setup boom');
+        },
+        style: {},
+        lang: 'en',
+      },
+      body: { style: {} },
+      createElement: () => ({}),
+      title: '',
+    },
+  };
+
+  globalThis.window = {
+    documentPictureInPicture: {
+      requestWindow: async () => fakePipWindow,
+    },
+  };
+  globalThis.document = {
+    title: 'Studio',
+    head: { querySelectorAll: () => [] },
+    documentElement: { lang: 'en' },
+  };
+
+  try {
+    await assert.rejects(() => openMiniStageWindow({ theme: 'dark' }), /setup boom/);
+    assert.equal(closed, true);
+  } finally {
+    globalThis.window = origWindow;
+    globalThis.document = origDocument;
+  }
+});
+
+test('applyPetRemoteLiveFrame filters out non-finite values in mouthOnly and full modes', () => {
+  const working = {
+    ParamMouthOpenY: 0.25,
+    ParamAngleX: 5,
+    ParamEyeLOpen: 1,
+  };
+  applyPetRemoteLiveFrame(
+    working,
+    {
+      ts: 1000,
+      mouthOnly: true,
+      params: { ParamMouthOpenY: Number.NaN, ParamMouthForm: Number.POSITIVE_INFINITY },
+    },
+    1050
+  );
+  assert.equal(working.ParamMouthOpenY, 0.25);
+  assert.equal('ParamMouthForm' in working, false);
+
+  applyPetRemoteLiveFrame(
+    working,
+    {
+      ts: 1000,
+      mouthOnly: false,
+      params: {
+        ParamAngleX: Number.NaN,
+        ParamEyeLOpen: 0.4,
+        ParamMouthOpenY: Number.NEGATIVE_INFINITY,
+      },
+    },
+    1050
+  );
+  assert.equal(working.ParamAngleX, 5);
+  assert.equal(working.ParamEyeLOpen, 0.4);
+  assert.equal(working.ParamMouthOpenY, 0.25);
+});
+
+test('liveParamStore skips sibling listener unsubscribed during flush', () => {
+  const store = createLiveParamStore({ ParamAngleX: 0 });
+  const calls = [];
+  let unsub2 = () => {};
+  store.subscribe('ParamAngleX', () => {
+    calls.push('l1');
+    unsub2();
+  });
+  unsub2 = store.subscribe('ParamAngleX', () => {
+    calls.push('l2');
+  });
+
+  store.patch({ ParamAngleX: 10 });
+  assert.deepEqual(calls, ['l1']);
+});
+
+test('validateMedia clears image src on abort and resolves false immediately', async () => {
+  const controller = new AbortController();
+  const fakeImg = {
+    src: '',
+    onload: null,
+    onerror: null,
+    naturalWidth: 0,
+    naturalHeight: 0,
+  };
+  const pending = validateMedia('blob:img', 'image', () => fakeImg, controller.signal);
+  assert.equal(fakeImg.src, 'blob:img');
+  controller.abort();
+  assert.equal(await pending, false);
+  assert.equal(fakeImg.src, '');
+  assert.equal(fakeImg.onload, null);
+  assert.equal(fakeImg.onerror, null);
+});
+
+test('generateLocalAccessoryKey emits distinct valid 16-hex-char keys', () => {
+  const k1 = generateLocalAccessoryKey();
+  const k2 = generateLocalAccessoryKey();
+  assert.match(k1, /^[0-9a-f]{16}$/);
+  assert.match(k2, /^[0-9a-f]{16}$/);
+  assert.notEqual(k1, k2);
+  assert.equal(accessoryPartId('head', k1), `prop_user_hat_${k1}`);
+  assert.notEqual(accessoryPartId('head', k1), accessoryPartId('head', k2));
+});
+
+test('loadLocalAvatarPacks normalizes reservedIds and enforces response byte caps', async () => {
+  const resReserved = await loadLocalAvatarPacks({
+    indexUrl: 'https://example.test/avatars/index.json',
+    reservedIds: new Set(['DemoHero']),
+    fetch: async (url) => {
+      if (url.endsWith('/index.json')) {
+        return new Response(JSON.stringify({ packs: ['hero'] }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/pack.json')) {
+        return new Response(JSON.stringify({ id: 'demohero', name: 'Demo' }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      throw new Error(`unexpected ${url}`);
+    },
+  });
+  assert.equal(resReserved.packs.length, 0);
+  assert.match(resReserved.failures[0].reason, /duplicate character id/i);
+
+  const resOversized = await loadLocalAvatarPacks({
+    indexUrl: 'https://example.test/avatars/index.json',
+    reservedIds: new Set(),
+    fetch: async () =>
+      new Response('{}', {
+        headers: {
+          'content-type': 'application/json',
+          'content-length': String(10 * 1024 * 1024),
+        },
+      }),
+  });
+  assert.equal(resOversized.packs.length, 0);
+  assert.match(resOversized.failures[0].reason, /maximum allowed size/i);
+});
+
+test('loadCharacterRigWithFallback returns null when local prepareManifest throws after abort', async () => {
+  const controller = new AbortController();
+  const res = await loadCharacterRigWithFallback({
+    pack: {
+      id: 'local-demo',
+      name: 'Local',
+      nameZh: '本地',
+      subtitle: '',
+      subtitleZh: '',
+      order: 1,
+      rigUrl: '',
+      avatarCandidates: [],
+      expressions: [],
+      localSource: {
+        sourceId: 'local:test',
+        label: 'test',
+        rigJson: {
+          schema: 2,
+          modelName: 'Local Demo',
+          version: '1.0.0',
+          canvasWidth: 1024,
+          canvasHeight: 1536,
+          headPivot: [512, 480],
+          neckPivot: [512, 560],
+          eyeLCenter: [430, 440],
+          eyeRCenter: [594, 440],
+          mouthCenter: [512, 510],
+          parts: [
+            {
+              id: 'face_base',
+              name: 'Face',
+              group: 'face',
+              zIndex: 10,
+              pivot: [512, 480],
+              meshCols: 4,
+              meshRows: 4,
+              src: 'parts/face_base.png',
+              bounds: { x: 350, y: 300, w: 320, h: 320 },
+            },
+          ],
+        },
+        assetUrls: new Map([['parts/face_base.png', 'blob:face']]),
+        revoke() {},
+      },
+    },
+    signal: controller.signal,
+    prepareManifest: async () => {
+      controller.abort();
+      throw new Error('aborted during prepare');
+    },
+    loadIntoRenderer: async () => {},
+  });
+  assert.equal(res, null);
+});

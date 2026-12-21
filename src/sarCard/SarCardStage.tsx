@@ -235,6 +235,7 @@ export const SarCardStage = memo(function SarCardStage({
   openItemIdRef.current = openItemId;
   const appliedOpenItemIdRef = useRef<string | null>(null);
   const attemptedLocalIdRef = useRef<string | null>(null);
+  const userChangedRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -413,6 +414,11 @@ export const SarCardStage = memo(function SarCardStage({
           onContextRestored: () => {
             recovery.handleDisplayRestored(sarRef.current, layersRef.current);
           },
+          onContextRestoreFailed: (err) => {
+            if (disposed || !mountedRef.current || sarRef.current !== sar) return;
+            console.error(err);
+            setMsg({ text: copy.initFailed(err instanceof Error ? err.message : String(err)) });
+          },
         }
       );
       sarRef.current = sar;
@@ -527,11 +533,18 @@ export const SarCardStage = memo(function SarCardStage({
   // The user's workshop library.
   useEffect(() => {
     let live = true;
-    const refresh = () =>
-      listItems()
-        .then((all) => live && setItems(all))
-        .catch(() => live && setMsg({ text: ws.storageFailed, at: 'lib' }));
-    refresh();
+    let refreshSeq = 0;
+    const refresh = () => {
+      const seq = ++refreshSeq;
+      return listItems()
+        .then((all) => {
+          if (live && seq === refreshSeq) setItems(all);
+        })
+        .catch(() => {
+          if (live && seq === refreshSeq) setMsg({ text: ws.storageFailed, at: 'lib' });
+        });
+    };
+    void refresh();
     const off = onItemsChange(refresh);
     return () => {
       live = false;
@@ -567,7 +580,7 @@ export const SarCardStage = memo(function SarCardStage({
     let stale = false;
     getItem(targetId)
       .then((it) => {
-        if (stale) return;
+        if (stale || userChangedRef.current) return;
         attemptedLocalIdRef.current = targetId;
         if (!it) return;
         appliedOpenItemIdRef.current = targetId;
@@ -629,21 +642,29 @@ export const SarCardStage = memo(function SarCardStage({
   const addRepo = (input: string): string | null => {
     const spec = normalizeRepo(input);
     if (!spec) return ws.repoInvalid;
-    if (!repoSpecs.includes(spec)) {
-      if (repoSpecs.length >= MAX_REPOS) return ws.repoLimit(MAX_REPOS);
-      const next = [...repoSpecs, spec];
-      setRepoSpecs(next);
+    let limitError: string | null = null;
+    setRepoSpecs((prev) => {
+      if (prev.includes(spec)) return prev;
+      if (prev.length >= MAX_REPOS) {
+        limitError = ws.repoLimit(MAX_REPOS);
+        return prev;
+      }
+      const next = [...prev, spec];
       saveRepos(next);
-    }
+      return next;
+    });
+    if (limitError) return limitError;
     syncRepos([spec]);
     return null;
   };
   const removeRepo = (spec: string) => {
     repoRequests.current.get(spec)?.abort();
     repoRequests.current.delete(spec);
-    const next = repoSpecs.filter((r) => r !== spec);
-    setRepoSpecs(next);
-    saveRepos(next);
+    setRepoSpecs((prev) => {
+      const next = prev.filter((r) => r !== spec);
+      saveRepos(next);
+      return next;
+    });
     setRepoCards(({ [spec]: _gone, ...rest }) => rest);
   };
   const toggleFavorite = (id: string) =>
@@ -781,7 +802,11 @@ export const SarCardStage = memo(function SarCardStage({
     setMsg(null);
     const c = cfgRef.current;
     const isAborted = () =>
-      controller.signal.aborted || !mountedRef.current || !sarRef.current || !canvasRef.current;
+      controller.signal.aborted ||
+      !mountedRef.current ||
+      !sarRef.current ||
+      !canvasRef.current ||
+      sarRef.current.isContextLost();
     const dims = { width: 1000, height: 1400, bitrate: 10_000_000 };
 
     await runSarVideoExport({
@@ -939,6 +964,7 @@ export const SarCardStage = memo(function SarCardStage({
   };
 
   const openFaceEditor = (mode: 'new' | 'edit' | 'copy') => {
+    userChangedRef.current = true;
     const own = mode === 'edit' ? items.find((i) => i.id === face.id && i.kind === 'face') : undefined;
     setMsg(null);
     setLibOpen(true);
@@ -946,14 +972,21 @@ export const SarCardStage = memo(function SarCardStage({
     setFace({ id: 'draft', data: mode === 'new' ? { ...DEFAULT_FACE, title: '', rarity: 'SR' } : face.data });
   };
   const openEffectEditor = (edit: boolean) => {
+    userChangedRef.current = true;
     const own = edit ? items.find((i) => i.id === effect.id && i.kind === 'effect') : undefined;
     setMsg(null);
     setLibOpen(true);
     setPanel({ kind: 'effect', prev: effect, prevCfg: cfg, editId: own?.id, name: own?.name ?? ws.newEffect });
     setEffect({ id: 'draft', data: effect.data });
   };
-  const editFace = (patch: Partial<SarFace>) => setFace((f) => ({ id: f.id, data: { ...f.data, ...patch } }));
-  const editEffect = (patch: Partial<SarEffect>) => setEffect((e) => ({ id: e.id, data: { ...e.data, ...patch } }));
+  const editFace = (patch: Partial<SarFace>) => {
+    userChangedRef.current = true;
+    setFace((f) => ({ id: f.id, data: { ...f.data, ...patch } }));
+  };
+  const editEffect = (patch: Partial<SarEffect>) => {
+    userChangedRef.current = true;
+    setEffect((e) => ({ id: e.id, data: { ...e.data, ...patch } }));
+  };
 
   const pickImage = async (slot: 'background' | 'frame' | 'character', file: File | undefined) => {
     if (!file) return;
@@ -981,11 +1014,17 @@ export const SarCardStage = memo(function SarCardStage({
     if (res.items.length) {
       setRecentIds(res.items.map((item) => item.id));
       setLibTab('library');
-      if (res.items.length === 1) applyItem(res.items[0]);
+      if (res.items.length === 1) {
+        userChangedRef.current = true;
+        applyItem(res.items[0]);
+      }
     }
   };
 
-  const set = (patch: Partial<Cfg>) => setCfg((v) => ({ ...v, ...patch }));
+  const set = (patch: Partial<Cfg>) => {
+    userChangedRef.current = true;
+    setCfg((v) => ({ ...v, ...patch }));
+  };
   const secs = seconds(cfg.speed);
   const disabled = busy !== null || !ready || saving || readingArt;
 
@@ -1296,6 +1335,7 @@ export const SarCardStage = memo(function SarCardStage({
             favorites={favorites}
             onToggleFavorite={toggleFavorite}
             onApply={(it) => {
+              userChangedRef.current = true;
               setMsg(null);
               applyItem(it);
             }}
@@ -1368,6 +1408,7 @@ export const SarCardStage = memo(function SarCardStage({
             <button
               type="button"
               onClick={() => {
+                userChangedRef.current = true;
                 setCfg(DEFAULTS);
                 setEffect({ id: 'builtin:0', data: BUILTIN_EFFECTS[0] });
               }}
