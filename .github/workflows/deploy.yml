@@ -18,11 +18,9 @@ on:
       - 'CLAUDE.md'
       - '.github/CONTRIBUTING.md'
       - '.github/ISSUE_TEMPLATE/**'
-      - 'tests/**'
-      - 'scripts/nb3-batch-split/**'
-      - 'scripts/qa/**'
-      - 'scripts/rigkit/**'
-      - 'scripts/texture-viewer/**'
+      - '.github/workflows/pr-check.yml'
+      - '.github/workflows/pr-requires-issue.yml'
+      - 'scripts/nb3-batch-split/README*.md'
   release:
     types: [published]
   workflow_dispatch:

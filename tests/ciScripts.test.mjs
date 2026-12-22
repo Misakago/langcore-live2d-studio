@@ -8,13 +8,26 @@ import { buildTasks } from '../scripts/ci-run-checks.mjs';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HAS_WORKFLOWS = fs.existsSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-check.yml'));
 
-function extractPrCheckClassifier() {
+function extractPrCheckClassifiers() {
   const yml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-check.yml'), 'utf8');
-  const match = yml.match(/script:\s*\|\n([\s\S]*?)\n\s*-\s+uses:/);
-  assert.ok(match, 'Could not extract actions/github-script block from pr-check.yml');
-  const lines = match[1].split('\n');
-  const minIndent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^\s*/)[0].length));
-  return lines.map((l) => l.slice(minIndent)).join('\n');
+  const matches = [...yml.matchAll(/script:\s*\|\n([\s\S]*?)\n\s*-\s+uses:/g)];
+  assert.equal(matches.length, 2, 'Expected both packs and tests jobs in pr-check.yml to run the classifier');
+  return matches.map((match) => {
+    const lines = match[1].split('\n');
+    const minIndent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^\s*/)[0].length));
+    return lines.map((l) => l.slice(minIndent)).join('\n');
+  });
+}
+
+function extractPrCheckClassifier() {
+  const [packsScript, testsScript] = extractPrCheckClassifiers();
+  // Ensure classifier classification rules never drift between the two parallel jobs.
+  const normalize = (s) =>
+    s
+      .replace(/core\.info\(`Docs\/meta-only PR [^`]+`\);/g, 'core.info(`Docs`);')
+      .replace(/core\.info\(`Running [^`]+`\);/g, 'core.info(`Running`);');
+  assert.equal(normalize(packsScript), normalize(testsScript), 'packs and tests classifier scripts must stay in sync');
+  return testsScript;
 }
 
 async function runClassifier({ files, changedFiles, throwErr, hasPr = true }) {
@@ -115,9 +128,13 @@ test('pr-check classifier checks previous_filename, Python triggers, and fails s
 test('workflows preserve required concurrency, job name, and deploy runtime assets', { skip: !HAS_WORKFLOWS && 'workflow files omitted in single-pack archive' }, () => {
   const prCheck = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-check.yml'), 'utf8');
   assert.match(prCheck, /name:\s*Character pack integrity/);
+  assert.match(prCheck, /name:\s*Unit tests/);
+  assert.ok(!/^\s+needs:/m.test(prCheck), 'pr-check.yml parallel jobs must have zero needs:');
   assert.match(prCheck, /pull-requests:\s*read/);
   assert.match(prCheck, /ELECTRON_SKIP_BINARY_DOWNLOAD:\s*'1'/);
   assert.match(prCheck, /cancel-in-progress:\s*\$\{\{\s*github\.ref\s*!=\s*'refs\/heads\/main'\s*\}\}/);
+  assert.match(prCheck, /ci-run-checks\.mjs --build-and-gates/);
+  assert.match(prCheck, /pnpm run test:pet/);
 
   const prIssue = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-requires-issue.yml'), 'utf8');
   assert.match(prIssue, /cancel-in-progress:\s*\$\{\{\s*github\.ref\s*!=\s*'refs\/heads\/main'\s*\}\}/);
@@ -127,20 +144,26 @@ test('workflows preserve required concurrency, job name, and deploy runtime asse
   assert.match(deploy, /ELECTRON_SKIP_BINARY_DOWNLOAD:\s*'1'/);
   assert.match(deploy, /release:\s*\n\s*types:\s*\[published\]/);
   assert.match(deploy, /workflow_dispatch:/);
-  for (const bundled of ['docs/SOURCE_ZIP.txt', 'docs/ASSETS_LICENSE.md', 'docs/workshop', 'docs/qq-group.png', 'docs/nano-banana.svg']) {
+  for (const bundled of ['docs/SOURCE_ZIP.txt', 'docs/ASSETS_LICENSE.md', 'docs/workshop', 'docs/qq-group.png', 'docs/nano-banana.svg', "'tests/**'", "'scripts/qa/**'", "'scripts/rigkit/**'", "'scripts/texture-viewer/**'"]) {
     assert.ok(!deploy.includes(bundled), `deploy.yml paths-ignore must not exclude ${bundled}`);
   }
 });
 
-test('ci-run-checks builds full PR and slim deploy task sets', () => {
+test('ci-run-checks builds full PR, build-and-gates, and slim deploy task sets', () => {
   const prTasks = buildTasks({ deploy: false, testsDir: path.join(REPO_ROOT, 'tests') });
   assert.deepEqual(
     prTasks.map((t) => t.name),
     ['check:packs', 'tsc', 'vite-build', 'check-perf-budget', 'check-physics', 'tests'],
+  );
+  const gateTasks = buildTasks({ buildAndGates: true });
+  assert.deepEqual(
+    gateTasks.map((t) => t.name),
+    ['check:packs', 'tsc', 'vite-build', 'check-perf-budget', 'check-physics'],
   );
   const deployTasks = buildTasks({ deploy: true });
   assert.deepEqual(
     deployTasks.map((t) => t.name),
     ['check:packs', 'tsc', 'vite-build'],
   );
+  assert.throws(() => buildTasks({ deploy: true, buildAndGates: true }), /Cannot combine/);
 });

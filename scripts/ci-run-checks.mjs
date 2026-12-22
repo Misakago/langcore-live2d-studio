@@ -12,18 +12,25 @@ function listTestFiles(testsDir = 'tests') {
     .map((name) => path.join(testsDir, name));
 }
 
-export function buildTasks({ deploy = false, testsDir = 'tests' } = {}) {
+export function buildTasks({ deploy = false, buildAndGates = false, testsDir = 'tests' } = {}) {
+  if (deploy && buildAndGates) {
+    throw new Error('Cannot combine --deploy and --build-and-gates');
+  }
   const shared = [
     { name: 'check:packs', args: ['scripts/check-character-decoupling.mjs'] },
     { name: 'tsc', args: ['node_modules/typescript/bin/tsc', '--noEmit'] },
     { name: 'vite-build', args: ['node_modules/vite/bin/vite.js', 'build', '--config', 'config/vite.config.ts'] },
   ];
   if (deploy) return shared;
-  const testFiles = listTestFiles(testsDir);
-  return [
+  const gates = [
     ...shared,
     { name: 'check-perf-budget', args: ['scripts/check-perf-budget.mjs'] },
     { name: 'check-physics', args: ['scripts/qa/check-physics.mjs'] },
+  ];
+  if (buildAndGates) return gates;
+  const testFiles = listTestFiles(testsDir);
+  return [
+    ...gates,
     { name: 'tests', args: ['--test', ...testFiles] },
   ];
 }
@@ -60,13 +67,14 @@ function runTask(task) {
 async function main() {
   const args = process.argv.slice(2);
   const deploy = args.includes('--deploy');
-  const unknown = args.filter((a) => a !== '--deploy');
+  const buildAndGates = args.includes('--build-and-gates');
+  const unknown = args.filter((a) => a !== '--deploy' && a !== '--build-and-gates');
   if (unknown.length > 0) {
     console.error(`[ci-run] Unknown argument(s): ${unknown.join(', ')}`);
     process.exit(1);
   }
 
-  const tasks = buildTasks({ deploy });
+  const tasks = buildTasks({ deploy, buildAndGates });
   const totalStart = performance.now();
   const results = await Promise.all(
     tasks.map(async (task) => {
