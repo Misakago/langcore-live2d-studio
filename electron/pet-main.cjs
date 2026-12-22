@@ -127,6 +127,7 @@ let gestureTimer = null;
 let saveBoundsTimer = null;
 let reloadTimer = null;
 let reloadAttempts = 0;
+let mainFrameLoadFailed = false;
 let isQuitting = false;
 let currentPassthrough = true;
 let currentForward = true;
@@ -274,6 +275,7 @@ function clearReloadTimer() {
 function reloadPetWindow(manual = false) {
   if (isQuitting || !win || win.isDestroyed()) return;
   clearReloadTimer();
+  mainFrameLoadFailed = false;
   if (manual) {
     reloadAttempts = 0;
   }
@@ -930,13 +932,22 @@ function createPetWindow() {
       event.preventDefault();
     }
   });
+  win.webContents.on('did-start-loading', () => {
+    mainFrameLoadFailed = false;
+  });
   win.webContents.on('did-finish-load', () => {
+    const currentUrl =
+      typeof win?.webContents?.getURL === 'function' ? String(win.webContents.getURL() || '') : '';
+    if (mainFrameLoadFailed || currentUrl.startsWith('chrome-error:')) {
+      return;
+    }
     reloadAttempts = 0;
     clearReloadTimer();
   });
   win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     warnLog(`[pet-main] did-fail-load ${errorCode} ${errorDescription} (${validatedURL})\n`);
     if (isMainFrame !== false && errorCode !== -3) {
+      mainFrameLoadFailed = true;
       scheduleRendererRecovery(`did-fail-load ${errorCode}`);
     }
   });
@@ -972,6 +983,7 @@ function createPetWindow() {
   win.on('closed', () => {
     clearSaveBoundsTimer();
     clearReloadTimer();
+    mainFrameLoadFailed = false;
     clearTimeout(playbackTimer);
     playbackTimer = null;
     stopGestureLoop(false);

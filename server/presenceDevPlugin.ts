@@ -110,9 +110,32 @@ export function presenceDevPlugin(): Plugin {
         res.setHeader('cache-control', 'no-store');
         res.end(JSON.stringify(payload));
       };
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      let settled = false;
+      let ended = false;
+      req.on('error', () => {
+        if (settled) return;
+        settled = true;
+        chunks.length = 0;
+        sendJson(400, { error: 'Request stream error' });
+      });
+      req.on('aborted', () => {
+        if (settled) return;
+        settled = true;
+        chunks.length = 0;
+        sendJson(400, { error: 'Request aborted' });
+      });
+      req.on('close', () => {
+        if (settled || ended || req.complete) return;
+        settled = true;
+        chunks.length = 0;
+        sendJson(400, { error: 'Request closed prematurely' });
+      });
       const rawContentLength = req.headers?.['content-length'];
       const contentLength = Number(Array.isArray(rawContentLength) ? rawContentLength[0] : rawContentLength || '0');
       if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+        settled = true;
         if (req.httpVersionMajor !== 2) {
           res.setHeader('connection', 'close');
         }
@@ -120,9 +143,6 @@ export function presenceDevPlugin(): Plugin {
         req.resume?.();
         return;
       }
-      const chunks: Buffer[] = [];
-      let totalBytes = 0;
-      let settled = false;
       req.on('data', (chunk: Buffer | string) => {
         if (settled) return;
         const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -139,19 +159,8 @@ export function presenceDevPlugin(): Plugin {
         }
         chunks.push(buf);
       });
-      req.on('error', () => {
-        if (settled) return;
-        settled = true;
-        chunks.length = 0;
-        sendJson(400, { error: 'Request stream error' });
-      });
-      req.on('aborted', () => {
-        if (settled) return;
-        settled = true;
-        chunks.length = 0;
-        sendJson(400, { error: 'Request aborted' });
-      });
       req.on('end', () => {
+        ended = true;
         if (settled) return;
         settled = true;
         let id = '';

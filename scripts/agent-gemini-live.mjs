@@ -60,8 +60,12 @@ export function formatBridgeToolResponse(applied) {
   if (applied?.ok) {
     return { ok: true, status: applied.status };
   }
+  const explicitError =
+    typeof applied?.data?.error === 'string'
+      ? applied.data.error.trim()
+      : applied?.data?.error;
   const error =
-    applied?.data?.error ??
+    explicitError ||
     (typeof applied?.data?.raw === 'string' && applied.data.raw.trim()
       ? applied.data.raw.trim()
       : `Bridge returned HTTP ${applied?.status ?? 'error'}`);

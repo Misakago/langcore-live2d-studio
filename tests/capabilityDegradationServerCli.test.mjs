@@ -245,6 +245,14 @@ test('Gemini Live helpers preserve defaults and propagate bridge errors', () => 
     formatBridgeToolResponse({ ok: false, status: 503, data: {} }),
     { ok: false, status: 503, error: 'Bridge returned HTTP 503' }
   );
+  assert.deepEqual(
+    formatBridgeToolResponse({ ok: false, status: 500, data: { error: '', raw: 'fallback raw' } }),
+    { ok: false, status: 500, error: 'fallback raw' }
+  );
+  assert.deepEqual(
+    formatBridgeToolResponse({ ok: false, status: 500, data: { error: '   ' } }),
+    { ok: false, status: 500, error: 'Bridge returned HTTP 500' }
+  );
 });
 
 test('Gemini Live CLI keeps GEMINI_API_KEY fail-fast, boots degraded without bridge, recovers via /refresh, survives thinking failure, and propagates tool errors', async (t) => {
@@ -403,6 +411,8 @@ test('electron/pet-main.cjs degrades cleanly without Tray or window capabilities
     let scheduledTimers = [];
     let nextTimerId = 1;
     let stderrOut = '';
+    let currentUrl = 'http://127.0.0.1:5179/?mode=pet';
+    const appEvents = new EventEmitter();
     const invokeHandlers = new Map();
     const ipcMain = Object.assign(new EventEmitter(), {
       handle(name, fn) {
@@ -411,6 +421,7 @@ test('electron/pet-main.cjs degrades cleanly without Tray or window capabilities
     });
     const contents = Object.assign(new EventEmitter(), {
       isDestroyed: () => false,
+      getURL: () => currentUrl,
       setWindowOpenHandler() {},
       setBackgroundThrottling() {},
       getBackgroundThrottling: () => true,
@@ -484,7 +495,7 @@ test('electron/pet-main.cjs degrades cleanly without Tray or window capabilities
         getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1280, height: 720 } }],
       },
       app: {
-        on() {},
+        on: (event, fn) => appEvents.on(event, fn),
         getPath: () => os.tmpdir(),
         requestSingleInstanceLock: () => true,
         whenReady: () => readyPromise,
@@ -534,6 +545,9 @@ test('electron/pet-main.cjs degrades cleanly without Tray or window capabilities
       getQuitCalls: () => quitCalls,
       getTimers: () => scheduledTimers,
       getStderr: () => stderrOut,
+      setUrl: (url) => { currentUrl = url; },
+      emitApp: (event, ...args) => appEvents.emit(event, ...args),
+      hasActiveTimer: () => scheduledTimers.some((t) => !t.cleared),
       invoke: (name) => invokeHandlers.get(name)?.({ sender: contents }),
       fireNextTimer() {
         const next = scheduledTimers.find((t) => !t.cleared);
@@ -588,9 +602,43 @@ test('electron/pet-main.cjs degrades cleanly without Tray or window capabilities
   // Manual tray reload resets backoff counter.
   reloadItem.click();
   assert.equal(recovery.getLoadCalls(), 6);
+
+  // Error-page did-finish-load (both via mainFrameLoadFailed and chrome-error: URL) must NOT cancel recovery.
   wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
-  const afterManual = recovery.fireNextTimer();
-  assert.equal(afterManual.delay, 1000);
+  assert.equal(recovery.hasActiveTimer(), true);
+  wc.emit('did-finish-load');
+  assert.equal(recovery.hasActiveTimer(), true);
+  const firstFailTimer = recovery.fireNextTimer();
+  assert.equal(firstFailTimer.delay, 1000);
+
+  recovery.setUrl('chrome-error://chromewebdata/');
+  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
+  wc.emit('did-start-loading');
+  wc.emit('did-finish-load');
+  assert.equal(recovery.hasActiveTimer(), true);
+  const secondFailTimer = recovery.fireNextTimer();
+  assert.equal(secondFailTimer.delay, 2000);
+
+  // Clean navigation completing resets backoff attempts back to 0 and clears any pending timer.
+  recovery.setUrl('http://127.0.0.1:5179/?mode=pet');
+  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
+  assert.equal(recovery.hasActiveTimer(), true);
+  wc.emit('did-start-loading');
+  wc.emit('did-finish-load');
+  assert.equal(recovery.hasActiveTimer(), false);
+  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
+  assert.equal(recovery.fireNextTimer().delay, 1000);
+
+  // Pending reload timer is cleared on before-quit and on window closed.
+  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
+  assert.equal(recovery.hasActiveTimer(), true);
+  recovery.emitApp('before-quit');
+  assert.equal(recovery.hasActiveTimer(), false);
+
+  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
+  assert.equal(recovery.hasActiveTimer(), true);
+  recovery.getWin().emit('closed');
+  assert.equal(recovery.hasActiveTimer(), false);
 
   // Case 3: app.whenReady rejection is caught and calls app.quit().
   const badBoot = loadPetMain({ readyReject: new Error('gpu init failed') });
@@ -637,6 +685,26 @@ test('presenceDevPlugin enforces 1024-byte POST limit (413) and handles req erro
   );
   await errDone;
   assert.equal(errRes.statusCode, 400);
+
+  // Request abort -> 400
+  const abortRes = makeMockRes();
+  const abortDone = new Promise((resolve) => abortRes.once('finish', resolve));
+  handler(
+    makeMockReq({ method: 'POST', url: '/', emitAbort: true }),
+    abortRes
+  );
+  await abortDone;
+  assert.equal(abortRes.statusCode, 400);
+
+  // Request premature close (!complete) -> 400
+  const closeRes = makeMockRes();
+  const closeDone = new Promise((resolve) => closeRes.once('finish', resolve));
+  handler(
+    makeMockReq({ method: 'POST', url: '/', emitPrematureClose: true }),
+    closeRes
+  );
+  await closeDone;
+  assert.equal(closeRes.statusCode, 400);
 
   // Valid payload succeeds with 200
   const okRes = makeMockRes();
