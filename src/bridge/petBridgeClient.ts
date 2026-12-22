@@ -234,6 +234,7 @@ export class PetBridgeSocket {
         if (this.ws === ws) {
           this.ws = null;
         }
+        if (this.disposed) return;
         this.onConnectionChange?.(false);
         this.scheduleReconnect();
       });
@@ -246,6 +247,7 @@ export class PetBridgeSocket {
         }
       });
     } catch {
+      this.ws = null;
       this.onConnectionChange?.(false);
       this.scheduleReconnect();
     }

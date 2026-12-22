@@ -134,6 +134,7 @@ export class ObsBridgeSocket {
         }
       });
     } catch {
+      this.ws = null;
       this.scheduleReconnect();
     }
   }

@@ -237,6 +237,9 @@ export function PetApp() {
   >(() => {});
   const cameraInterruptedRef = useRef(t.cameraInterrupted);
   cameraInterruptedRef.current = t.cameraInterrupted;
+  const loadFailedRef = useRef(t.loadFailed);
+  loadFailedRef.current = t.loadFailed;
+  const errorTelemetrySentRef = useRef(false);
 
   useEffect(() => {
     document.title = '';
@@ -478,6 +481,18 @@ export function PetApp() {
     socketRef.current?.send({ type: 'pet:character-changed', characterId: nextId });
   }, []);
 
+  // Clean up media streams and toast timer only when PetApp unmounts (never on renderer retry).
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      trackerRef.current.stop();
+      audioRef.current.stop();
+    };
+  }, []);
+
   // Initialize WebGL2 renderer once (retryable via rendererRetryTick)
   useEffect(() => {
     if (canvasRef.current && !rendererRef.current) {
@@ -488,10 +503,17 @@ export function PetApp() {
           },
         });
         setRendererError(null);
+        if (!activeRigUrl && errorTelemetrySentRef.current) {
+          errorTelemetrySentRef.current = false;
+          if (!trackerRef.current.isRunning()) {
+            socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
+          }
+        }
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
         setRendererError(error);
         setLoading(false);
+        errorTelemetrySentRef.current = true;
         socketRef.current?.send({
           type: 'pet:telemetry',
           telemetry: { ...IDLE_TELEMETRY, error },
@@ -499,13 +521,8 @@ export function PetApp() {
       }
     }
     return () => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-      }
       rendererRef.current?.dispose();
       rendererRef.current = null;
-      trackerRef.current.stop();
-      audioRef.current.stop();
     };
   }, [rendererRetryTick]);
 
@@ -548,6 +565,12 @@ export function PetApp() {
           await rendererRef.current.loadRig(data, pack.render);
           if (!cancelled) {
             setRigError(null);
+            if (errorTelemetrySentRef.current) {
+              errorTelemetrySentRef.current = false;
+              if (!trackerRef.current.isRunning()) {
+                socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
+              }
+            }
             syncEffectivePetParts(pack);
           }
         }
@@ -555,7 +578,8 @@ export function PetApp() {
         if (!cancelled) {
           const error = err instanceof Error ? err.message : String(err);
           setRigError(error);
-          showPetToast(t.loadFailed);
+          showPetToast(loadFailedRef.current);
+          errorTelemetrySentRef.current = true;
           socketRef.current?.send({
             type: 'pet:telemetry',
             telemetry: { ...IDLE_TELEMETRY, error },
@@ -570,7 +594,7 @@ export function PetApp() {
     return () => {
       cancelled = true;
     };
-  }, [activeRigUrl, characterId, contextRestoreTick, rendererRetryTick, rigRetryTick, showPetToast, syncEffectivePetParts, t.loadFailed]);
+  }, [activeRigUrl, characterId, contextRestoreTick, rendererRetryTick, rigRetryTick, showPetToast, syncEffectivePetParts]);
 
   // Apply synced state from Studio WebUI
   const applySyncState = useCallback(
@@ -709,6 +733,7 @@ export function PetApp() {
           publishStatusRef.current();
           const pendingError = rendererErrorRef.current ?? rigErrorRef.current;
           if (pendingError) {
+            errorTelemetrySentRef.current = true;
             socketRef.current?.send({
               type: 'pet:telemetry',
               telemetry: { ...IDLE_TELEMETRY, error: pendingError },

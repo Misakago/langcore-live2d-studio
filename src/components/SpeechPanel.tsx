@@ -603,10 +603,10 @@ export const SpeechPanel: React.FC = () => {
       }
     };
     rec.onerror = (ev) => {
-      const wasActive = recognitionRef.current === rec;
-      if (wasActive) recognitionRef.current = null;
+      if (recognitionRef.current !== rec) return;
+      recognitionRef.current = null;
       setVoiceListening(false);
-      if (!wasActive || ev?.error === 'aborted') return;
+      if (ev?.error === 'aborted' || ev?.error === 'no-speech') return;
       setVoiceError(
         ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed'
           ? d.voiceDenied
@@ -614,9 +614,8 @@ export const SpeechPanel: React.FC = () => {
       );
     };
     rec.onend = () => {
-      if (recognitionRef.current === rec) {
-        recognitionRef.current = null;
-      }
+      if (recognitionRef.current !== rec) return;
+      recognitionRef.current = null;
       setVoiceListening(false);
     };
     recognitionRef.current = rec;

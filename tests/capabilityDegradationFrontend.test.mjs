@@ -311,6 +311,20 @@ test('petBridgeClient guards non-DEV POST helpers and recovers from sync WS thro
     attempts[7].readyState = MockWebSocket.OPEN;
     attempts[7].emit('open');
     assert.equal(connChanges.at(-1), true);
+
+    // A stale CLOSED socket followed by a sync throw in reconnect() clears this.ws so visibilitychange resumes.
+    attempts[7].readyState = MockWebSocket.CLOSED;
+    failSync = true;
+    sock.reconnect();
+    assert.equal(attempts.length, 9);
+    for (let i = 0; i < 10; i++) {
+      t.mock.timers.tick(5000);
+    }
+    assert.equal(attempts.length, 15, 'second burst pauses after 6 bounded retries');
+    failSync = false;
+    doc.hidden = false;
+    doc.emit('visibilitychange');
+    assert.equal(attempts.length, 16, 'visibilitychange resumes after stale CLOSED socket + sync throw');
   });
 });
 
@@ -324,11 +338,12 @@ test('obsBridgeClient pauses reconnect after consecutive failures and resumes on
   });
 
   const attempts = [];
+  let refuse = true;
   globalThis.WebSocket = class extends MockWebSocket {
     constructor(url) {
       super(url);
       attempts.push(this);
-      throw new Error('refused');
+      if (refuse) throw new Error('refused');
     }
   };
 
@@ -340,9 +355,26 @@ test('obsBridgeClient pauses reconnect after consecutive failures and resumes on
   }
   assert.equal(attempts.length, 7, 'initial attempt + 6 bounded retries before pausing');
 
+  refuse = false;
   doc.hidden = false;
   doc.emit('visibilitychange');
   assert.equal(attempts.length, 8, 'visibilitychange must resume paused reconnect');
+  attempts[7].readyState = MockWebSocket.OPEN;
+  attempts[7].emit('open');
+
+  // Stale CLOSED socket + sync throw inside reconnect() must clear this.ws so visibilitychange resumes.
+  attempts[7].readyState = MockWebSocket.CLOSED;
+  refuse = true;
+  sock.reconnect();
+  assert.equal(attempts.length, 9);
+  for (let i = 0; i < 10; i++) {
+    t.mock.timers.tick(6000);
+  }
+  assert.equal(attempts.length, 15, 'second burst pauses after 6 bounded retries');
+  refuse = false;
+  doc.hidden = false;
+  doc.emit('visibilitychange');
+  assert.equal(attempts.length, 16, 'visibilitychange resumes after stale CLOSED socket + sync throw');
 });
 
 test('bridgeDiscovery clears transient HEAD failure instead of caching advertised([])', async (t) => {
