@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   createDefaultParams,
   type FaceTrackingConfig,
@@ -175,6 +175,8 @@ interface MainStageScratch {
   readonly obsDecodedControl: ParamValues;
   readonly obsEncodeFinalBuf: number[];
   readonly obsEncodeControlBuf: number[];
+  readonly obsLastSentFinalBuf: number[];
+  readonly obsLastSentControlBuf: number[];
   obsLastSentAt: number;
   mirrorStepAt: number;
   mirrorPrevGapMs: number;
@@ -200,6 +202,14 @@ interface MainStageScratch {
 
 const UNINIT = Symbol('uninitialized');
 
+function copyNumberArrayInPlace(src: readonly number[], dst: number[]): number[] {
+  dst.length = src.length;
+  for (let i = 0; i < src.length; i += 1) {
+    dst[i] = src[i];
+  }
+  return dst;
+}
+
 /**
  * Main Studio 60-120 FPS animation loop (App-only wrapper around `useStudioRenderLoop`).
  * Keeps all OBS/Cast/HoloCard/BeatGroove/Speech/Plugin orchestration out of `App.tsx`
@@ -213,6 +223,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       obsDecodedControl: createDefaultParams(),
       obsEncodeFinalBuf: [],
       obsEncodeControlBuf: [],
+      obsLastSentFinalBuf: [],
+      obsLastSentControlBuf: [],
       obsLastSentAt: 0,
       mirrorStepAt: -Infinity,
       mirrorPrevGapMs: 0,
@@ -247,6 +259,40 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
     };
   }
   const stageScratch = scratchRef.current;
+  const stageRectRef = useRef<{ width: number; height: number } | null>(null);
+  const { canvasRef } = opts;
+
+  useEffect(() => {
+    const updateRect = () => {
+      const el = canvasRef.current;
+      if (!el) {
+        stageRectRef.current = null;
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      stageRectRef.current = { width: rect.width, height: rect.height };
+    };
+    updateRect();
+    const el = canvasRef.current;
+    const observer =
+      el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateRect) : null;
+    if (el && observer) {
+      observer.observe(el);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', updateRect);
+      window.addEventListener('orientationchange', updateRect);
+      window.addEventListener('scroll', updateRect, { passive: true, capture: true });
+    }
+    return () => {
+      observer?.disconnect();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', updateRect);
+        window.removeEventListener('orientationchange', updateRect);
+        window.removeEventListener('scroll', updateRect, true);
+      }
+    };
+  }, [canvasRef]);
 
   const targetWindow = opts.pipWindow && !opts.pipWindow.closed ? opts.pipWindow : null;
 
@@ -542,7 +588,12 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       if (mode === 'cursor') {
         const ptr = pointerClientRef.current;
         const facePt = ptr.active ? (rendererRef.current?.faceClientPoint() ?? null) : null;
-        const stageRect = facePt ? canvasRef.current?.getBoundingClientRect() : null;
+        let stageRect = facePt ? stageRectRef.current : null;
+        if (facePt && !stageRect && canvasRef.current) {
+          const measured = canvasRef.current.getBoundingClientRect();
+          stageRect = { width: measured.width, height: measured.height };
+          stageRectRef.current = stageRect;
+        }
         const eyeAnchor =
           facePt && stageRect
             ? {
@@ -786,8 +837,13 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           (!castActive && obsLastSentControlRef.current !== null);
         if (changed || now - stageScratch.obsLastSentAt >= OBS_FRAME_HEARTBEAT_MS) {
           stageScratch.obsLastSentAt = now;
-          obsLastSentFinalRef.current = encodedFinal.slice();
-          obsLastSentControlRef.current = encodedControl ? encodedControl.slice() : null;
+          obsLastSentFinalRef.current = copyNumberArrayInPlace(
+            encodedFinal,
+            stageScratch.obsLastSentFinalBuf
+          );
+          obsLastSentControlRef.current = encodedControl
+            ? copyNumberArrayInPlace(encodedControl, stageScratch.obsLastSentControlBuf)
+            : null;
           obsSocketRef.current.sendFrame({
             params: encodedFinal,
             ...(encodedControl

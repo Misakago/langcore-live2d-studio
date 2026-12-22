@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  computePartVisibilityPatch,
+  resolveEffectivePartVisibility,
+} from '../src/characters/partVisibility.ts';
+import { SPEECH_LABELS } from '../src/components/speechLabels.ts';
+import { REGION_FEEDBACK_BUTTON_LABEL } from '../src/components/regionFeedbackLabels.ts';
+import { LOCAL_PACK_TOAST_COPY } from '../src/packages/packageToastCopy.ts';
+
+const readRepoFile = (relPath) =>
+  readFileSync(new URL(`../${relPath}`, import.meta.url), 'utf8');
+
+const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'];
+
+test('computePartVisibilityPatch records exprPartOverrides for outfit accessories controlled by active expression', () => {
+  const rigDefaults = { body: true, glasses: true, ribbon: true, mic: false };
+  const partStates = {
+    body: { visible: true, opacity: 1 },
+    glasses: { visible: true, opacity: 0.75 },
+    ribbon: { visible: true, opacity: 0.5 },
+  };
+  const expressionVisibility = { glasses: true, mic: true };
+
+  // Simulate toggling outfit accessories off while the active expression keeps `glasses` forced on.
+  const patched = computePartVisibilityPatch({
+    partStates,
+    entries: { glasses: false, ribbon: false },
+    expressionVisibility,
+    exprPartOverrides: {},
+    fallbackVisible: true,
+  });
+
+  assert.equal(patched.overridesChanged, true);
+  assert.deepEqual(patched.nextOverrides, { glasses: false });
+  assert.equal(patched.nextBase.glasses.visible, false);
+  assert.equal(patched.nextBase.glasses.opacity, 0.75);
+  assert.equal(patched.nextBase.ribbon.visible, false);
+  assert.equal(patched.nextBase.ribbon.opacity, 0.5);
+  // Original state objects must remain unmutated.
+  assert.equal(partStates.glasses.visible, true);
+
+  const effective = resolveEffectivePartVisibility({
+    rigDefaults,
+    baseVisibility: Object.fromEntries(
+      Object.entries(patched.nextBase).map(([k, v]) => [k, v.visible])
+    ),
+    expressionVisibility,
+    exprPartOverrides: patched.nextOverrides,
+  });
+
+  assert.equal(effective.glasses, false, 'manual outfit toggle must override active expression visibility');
+  assert.equal(effective.ribbon, false);
+  assert.equal(effective.mic, true, 'unrelated expression-controlled part must stay active');
+});
+
+test('computePartVisibilityPatch preserves fallbackVisible, reuses overrides ref when unchanged, and guards prototype keys', () => {
+  const existingOverrides = { glasses: false };
+  const result = computePartVisibilityPatch({
+    partStates: {},
+    entries: { prop_a: true, toString: false },
+    expressionVisibility: { glasses: true },
+    exprPartOverrides: existingOverrides,
+    fallbackVisible: false,
+  });
+
+  assert.equal(result.overridesChanged, false);
+  assert.equal(result.nextOverrides, existingOverrides);
+  assert.deepEqual(result.nextBase.prop_a, { visible: true, opacity: 1 });
+  assert.deepEqual(result.nextBase.toString, { visible: false, opacity: 1 });
+});
+
+test('main.tsx lazy-loads App with a themed Suspense fallback and keeps PetApp fallback null', () => {
+  const main = readRepoFile('src/main.tsx');
+  assert.doesNotMatch(main, /import\s+App\s+from\s+['"]\.\/App['"]/);
+  assert.match(main, /const\s+App\s*=\s*lazy\(\(\)\s*=>\s*import\(['"]\.\/App['"]\)\)/);
+  assert.match(main, /const\s+PetApp\s*=\s*lazy\(\(\)\s*=>\s*import\(['"]\.\/PetApp['"]\)\)/);
+  assert.match(main, /isPetMode\s*\?\s*\(\s*<Suspense fallback=\{null\}>/);
+  assert.match(main, /<Suspense fallback=\{appFallback\}>\s*<App \/>/);
+});
+
+test('useStudioMusic lazy-initializes controllers and avoids eager allocations on re-render', () => {
+  const music = readRepoFile('src/hooks/useStudioMusic.ts');
+  assert.doesNotMatch(music, /useRef<[^>]+>\(\s*new\s+MusicBeatGrooveController\(/);
+  assert.doesNotMatch(music, /useRef<[^>]+>\(\s*new\s+SingingLipSyncController\(/);
+  assert.match(music, /useLazyRef\(\(\)\s*=>\s*new\s+MusicBeatGrooveController\(\)\)/);
+  assert.match(music, /useLazyRef\(\(\)\s*=>\s*new\s+SingingLipSyncController\(\)\)/);
+});
+
+test('useMainStageRenderLoop caches canvas rect and reuses preallocated OBS send buffers', () => {
+  const loop = readRepoFile('src/hooks/useMainStageRenderLoop.ts');
+  assert.match(loop, /new ResizeObserver\(updateRect\)/);
+  assert.match(loop, /window\.addEventListener\('orientationchange',\s*updateRect\)/);
+  assert.match(loop, /window\.addEventListener\('scroll',\s*updateRect/);
+  assert.doesNotMatch(loop, /encodedFinal\.slice\(\)/);
+  assert.doesNotMatch(loop, /encodedControl\.slice\(\)/);
+  assert.match(loop, /copyNumberArrayInPlace\(\s*encodedFinal,\s*stageScratch\.obsLastSentFinalBuf/);
+  assert.match(loop, /copyNumberArrayInPlace\(\s*encodedControl,\s*stageScratch\.obsLastSentControlBuf/);
+});
+
+test('App.tsx wires applyPartVisibilityPatch, direct AbortSignal pass-through, and deletes dead rigOpacitiesRef', () => {
+  const app = readRepoFile('src/App.tsx');
+  assert.doesNotMatch(app, /rigOpacitiesRef/);
+  assert.match(app, /fetchSandboxPluginSource\(plugin,\s*fetch,\s*signal\)/);
+  const patchCalls = app.match(/applyPartVisibilityPatch\(/g) ?? [];
+  assert.ok(patchCalls.length >= 6, `expected >=6 applyPartVisibilityPatch calls, got ${patchCalls.length}`);
+});
+
+test('WorkshopShelf defers drawer gallery metadata and marks expanded images lazy/async', () => {
+  const shelf = readRepoFile('src/components/WorkshopShelf.tsx');
+  const drawer = readRepoFile('src/components/WorkshopDrawer.tsx');
+  assert.doesNotMatch(shelf, /pieces\.json/);
+  assert.doesNotMatch(shelf, /antigravityPrompt/);
+  assert.match(shelf, /import\(['"]\.\/WorkshopDrawer['"]\)/);
+  assert.match(drawer, /loading="lazy"/);
+  assert.match(drawer, /decoding="async"/);
+});
+
+test('extracted label helpers cover all 5 Studio locales', () => {
+  for (const locale of LOCALES) {
+    assert.ok(SPEECH_LABELS[locale]?.tab.length > 0, `missing SPEECH_LABELS.tab for ${locale}`);
+    assert.ok(SPEECH_LABELS[locale]?.title.length > 0, `missing SPEECH_LABELS.title for ${locale}`);
+    assert.ok(REGION_FEEDBACK_BUTTON_LABEL[locale]?.length > 0, `missing REGION_FEEDBACK_BUTTON_LABEL for ${locale}`);
+    assert.ok(
+      LOCAL_PACK_TOAST_COPY[locale]?.localPackLoadedToast('Demo').includes('Demo'),
+      `missing localPackLoadedToast for ${locale}`
+    );
+    assert.ok(
+      LOCAL_PACK_TOAST_COPY[locale]?.localAvatarsFailedToast('Demo').includes('Demo'),
+      `missing localAvatarsFailedToast for ${locale}`
+    );
+  }
+});
