@@ -8,7 +8,11 @@ import {
 import { SPEECH_LABELS } from '../src/components/speechLabels.ts';
 import { REGION_FEEDBACK_BUTTON_LABEL } from '../src/components/regionFeedbackLabels.ts';
 import { LOCAL_PACK_TOAST_COPY } from '../src/packages/packageToastCopy.ts';
-import { resolveObsPrimaryEpochTransition } from '../src/hooks/renderLoopCore.ts';
+import {
+  consumeObsMirrorPhysicsReset,
+  resolveObsPrimaryEpochTransition,
+  syncObsMirrorEpoch,
+} from '../src/hooks/renderLoopCore.ts';
 
 const readRepoFile = (relPath) =>
   readFileSync(new URL(`../${relPath}`, import.meta.url), 'utf8');
@@ -58,10 +62,13 @@ test('computePartVisibilityPatch records exprPartOverrides for outfit accessorie
 
 test('computePartVisibilityPatch preserves fallbackVisible, reuses overrides ref when unchanged, and guards prototype keys', () => {
   const existingOverrides = { glasses: false };
+  const parsedEntries = JSON.parse(
+    '{"prop_a": true, "toString": false, "__proto__": false, "constructor": true, "prototype": false}'
+  );
   const result = computePartVisibilityPatch({
     partStates: {},
-    entries: { prop_a: true, toString: false },
-    expressionVisibility: { glasses: true },
+    entries: parsedEntries,
+    expressionVisibility: JSON.parse('{"glasses": true, "__proto__": true}'),
     exprPartOverrides: existingOverrides,
     fallbackVisible: false,
   });
@@ -70,6 +77,10 @@ test('computePartVisibilityPatch preserves fallbackVisible, reuses overrides ref
   assert.equal(result.nextOverrides, existingOverrides);
   assert.deepEqual(result.nextBase.prop_a, { visible: true, opacity: 1 });
   assert.deepEqual(result.nextBase.toString, { visible: false, opacity: 1 });
+  assert.equal(Object.getPrototypeOf(result.nextBase), Object.prototype);
+  assert.equal(Object.prototype.hasOwnProperty.call(result.nextBase, '__proto__'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(result.nextBase, 'constructor'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(result.nextBase, 'prototype'), false);
 });
 
 test('main.tsx lazy-loads App with a themed Suspense fallback and keeps PetApp fallback null', () => {
@@ -167,8 +178,36 @@ test('App, render loop, and ExtensionHubPanel wire primaryEpoch failover, monoto
   assert.match(app, /obsMirrorEpochRef\.current\s*\+=\s*1/);
   assert.match(app, /resolveObsPrimaryEpochTransition\(/);
   assert.match(app, /probeAccessoryImageWithFallback\(item\.src,\s*\{\s*signal:\s*load\.signal,?\s*\}\)/);
-  assert.match(loop, /stageScratch\.appliedMirrorEpoch\s*!==\s*mirrorEpoch/);
-  assert.match(loop, /stageScratch\.mirrorResetSeq\s*=\s*0/);
+  assert.match(loop, /syncObsMirrorEpoch\(stageScratch,\s*opts\.obsMirrorEpochRef\?\.current\s*\?\?\s*0\)/);
+  assert.match(loop, /consumeObsMirrorPhysicsReset\(/);
+  assert.doesNotMatch(loop, /syncObsMirrorEpoch[\s\S]{0,120}obsWasMirroringRef\.current\s*=\s*false/);
   assert.match(hub, /probeAccessoryImageWithFallback\(item\.src,\s*\{\s*signal:\s*controller\.signal,?\s*\}\)/);
   assert.match(hub, /wearProbeAbortRef\.current\?\.abort\(\)/);
+});
+
+test('syncObsMirrorEpoch and consumeObsMirrorPhysicsReset force physics reset on failover without clearing disconnect blend state', () => {
+  const state = {
+    appliedMirrorEpoch: 1,
+    mirrorResetSeq: 99,
+    mirrorNeedsPhysicsReset: false,
+  };
+  let obsWasMirroring = true;
+
+  // Same epoch keeps existing reset tracking untouched.
+  syncObsMirrorEpoch(state, 1);
+  assert.equal(state.mirrorResetSeq, 99);
+  assert.equal(state.mirrorNeedsPhysicsReset, false);
+
+  // New primary epoch resets mirrorResetSeq and arms physics reset while preserving obsWasMirroring
+  // so disconnect blend runs if no frame from the new primary has arrived yet.
+  syncObsMirrorEpoch(state, 2);
+  assert.equal(state.appliedMirrorEpoch, 2);
+  assert.equal(state.mirrorResetSeq, 0);
+  assert.equal(state.mirrorNeedsPhysicsReset, true);
+  assert.equal(obsWasMirroring, true);
+
+  // First mirrored frame from the new primary forces a physics reset even when baseShouldReset is false.
+  assert.equal(consumeObsMirrorPhysicsReset(state, false), true);
+  assert.equal(state.mirrorNeedsPhysicsReset, false);
+  assert.equal(consumeObsMirrorPhysicsReset(state, false), false);
 });

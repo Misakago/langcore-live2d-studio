@@ -32,6 +32,8 @@ export interface ComputePartVisibilityPatchResult {
   overridesChanged: boolean;
 }
 
+const UNSAFE_PART_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 /**
  * Pure helper applying one or more base visibility toggles while recording post-expression
  * overrides for any part controlled by the active expression preset.
@@ -47,6 +49,7 @@ export function computePartVisibilityPatch({
   let nextOverrides: Record<string, boolean> = exprPartOverrides as Record<string, boolean>;
   let overridesChanged = false;
   for (const [id, visible] of Object.entries(entries)) {
+    if (UNSAFE_PART_KEYS.has(id)) continue;
     const existing = Object.prototype.hasOwnProperty.call(nextBase, id) ? nextBase[id] : undefined;
     nextBase[id] = { ...(existing ?? { visible: fallbackVisible, opacity: 1 }), visible };
     if (

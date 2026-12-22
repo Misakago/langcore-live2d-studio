@@ -69,6 +69,7 @@ import {
   applyDemoMotionParams,
   applySandboxParamOverrides,
   applySpeechMouthOverride,
+  consumeObsMirrorPhysicsReset,
   createDefaultRenderOptions,
   fillHoloCardRenderOptions,
   resolveEffectiveManualMouth,
@@ -78,6 +79,7 @@ import {
   stepMobileSheetRenderOptions,
   stepPluginMotionInto,
   stepStudioUiSyncState,
+  syncObsMirrorEpoch,
   type ActivePluginMotionState,
   type ManualMouthValues,
   type StudioUiSyncAction,
@@ -183,6 +185,7 @@ interface MainStageScratch {
   mirrorPrevGapMs: number;
   mirrorResetSeq: number;
   appliedMirrorEpoch: number;
+  mirrorNeedsPhysicsReset: boolean;
   readonly mirrorForce: PhysicsExternalForce;
   mirrorConfigSource: PhysicsConfig | null;
   mirrorConfig: PhysicsConfig | null;
@@ -232,6 +235,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       mirrorPrevGapMs: 0,
       mirrorResetSeq: 0,
       appliedMirrorEpoch: 0,
+      mirrorNeedsPhysicsReset: false,
       mirrorForce: { gravityX: 0, gravityY: 0, impulseX: 0, impulseY: 0 },
       mirrorConfigSource: null,
       mirrorConfig: null,
@@ -457,12 +461,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       }
 
       if (isObsMode) {
-        const mirrorEpoch = opts.obsMirrorEpochRef?.current ?? 0;
-        if (stageScratch.appliedMirrorEpoch !== mirrorEpoch) {
-          stageScratch.appliedMirrorEpoch = mirrorEpoch;
-          stageScratch.mirrorResetSeq = 0;
-          obsWasMirroringRef.current = false;
-        }
+        syncObsMirrorEpoch(stageScratch, opts.obsMirrorEpochRef?.current ?? 0);
         const obsNow = performance.now();
         const obsTier = resolveObsDriverTier({
           studioConnected: obsStudioConnectedRef.current,
@@ -481,13 +480,16 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
             const resetSeq = remoteFrame.physicsResetSeq;
             const frameGapMs = now - stageScratch.mirrorStepAt;
             if (
-              shouldResetMirrorPhysics({
-                wasMirroring: obsWasMirroringRef.current,
-                frameGapMs,
-                prevFrameGapMs: stageScratch.mirrorPrevGapMs,
-                resetSeq,
-                appliedResetSeq: stageScratch.mirrorResetSeq,
-              })
+              consumeObsMirrorPhysicsReset(
+                stageScratch,
+                shouldResetMirrorPhysics({
+                  wasMirroring: obsWasMirroringRef.current,
+                  frameGapMs,
+                  prevFrameGapMs: stageScratch.mirrorPrevGapMs,
+                  resetSeq,
+                  appliedResetSeq: stageScratch.mirrorResetSeq,
+                })
+              )
             ) {
               physicsRef.current.reset();
               obsMirrorImpulseRef.current.x = obsMirrorImpulseRef.current.y = 0;
@@ -557,6 +559,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         }
         if (obsWasMirroringRef.current) {
           obsWasMirroringRef.current = false;
+          stageScratch.mirrorNeedsPhysicsReset = false;
           // Smoothly blend from the last mirrored pose into the active expression idle pose
           // instead of snapping abruptly to neutral defaults when Studio disconnects.
           Object.assign(manualParamsRef.current, stageScratch.obsDecodedFinal);

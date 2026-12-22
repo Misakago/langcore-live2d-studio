@@ -578,3 +578,30 @@ export function resolveObsPrimaryEpochTransition(
     changed: input.prevEpoch !== input.nextEpoch,
   };
 }
+
+export interface ObsMirrorEpochState {
+  appliedMirrorEpoch: number;
+  mirrorResetSeq: number;
+  mirrorNeedsPhysicsReset: boolean;
+}
+
+/**
+ * Records a new `primaryEpoch` without clearing `obsWasMirroring`, so disconnect transitions
+ * still run their smooth pose blend while the next primary's first mirrored frame resets physics.
+ */
+export function syncObsMirrorEpoch(state: ObsMirrorEpochState, mirrorEpoch: number): void {
+  if (state.appliedMirrorEpoch !== mirrorEpoch) {
+    state.appliedMirrorEpoch = mirrorEpoch;
+    state.mirrorResetSeq = 0;
+    state.mirrorNeedsPhysicsReset = true;
+  }
+}
+
+export function consumeObsMirrorPhysicsReset(
+  state: ObsMirrorEpochState,
+  baseShouldReset: boolean
+): boolean {
+  const shouldReset = state.mirrorNeedsPhysicsReset || baseShouldReset;
+  state.mirrorNeedsPhysicsReset = false;
+  return shouldReset;
+}
