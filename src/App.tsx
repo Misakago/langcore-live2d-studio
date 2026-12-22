@@ -115,6 +115,7 @@ import { useStudioMusic } from './hooks/useStudioMusic';
 import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
 import {
   createLandmarksOverlayDrawState,
+  resolveObsPrimaryEpochTransition,
   shouldRedrawLandmarksOverlay,
   type ActivePluginMotionState,
 } from './hooks/renderLoopCore';
@@ -905,10 +906,12 @@ export function App() {
   const obsActivePresetParamsRef = useRef<Partial<ParamValues> | null>(null);
   const obsLastSentFinalRef = useRef<number[] | null>(null);
   const obsPhysicsResetSeqRef = useRef<number>(0);
+  const obsMirrorEpochRef = useRef<number>(0);
+  const lastObsPrimaryEpochRef = useRef<number | null>(null);
   // Resets physics here and tells OBS sources that step their own physics to do the same.
   const resetStagePhysics = useCallback(() => {
     physicsRef.current.reset();
-    obsPhysicsResetSeqRef.current = Math.max(obsPhysicsResetSeqRef.current + 1, Date.now());
+    obsPhysicsResetSeqRef.current += 1;
     obsLastSentFinalRef.current = null;
   }, [physicsRef]);
   const obsLastSentControlRef = useRef<number[] | null>(null);
@@ -1852,7 +1855,9 @@ export function App() {
           for (const item of pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)) {
             if (load.isStale()) return false;
             try {
-              const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
+              const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src, {
+                signal: load.signal,
+              });
               if (load.isStale()) return false;
               resolvedAccessories.push({
                 key: item.key,
@@ -2281,6 +2286,7 @@ export function App() {
     obsActivePresetParamsRef,
     obsLastSentFinalRef,
     obsPhysicsResetSeqRef,
+    obsMirrorEpochRef,
     obsLastSentControlRef,
     obsPauseRenderRef,
     obsSyncBackgroundTickerRef,
@@ -4084,6 +4090,17 @@ export function App() {
           }
 
           if (msg.type === 'studio:connection') {
+            const epochStep = resolveObsPrimaryEpochTransition({
+              prevEpoch: lastObsPrimaryEpochRef.current,
+              nextEpoch: msg.primaryEpoch,
+            });
+            if (epochStep.changed) {
+              lastObsPrimaryEpochRef.current = epochStep.nextEpoch;
+              obsRemoteFrameRef.current = null;
+              obsLastFrameAtRef.current = 0;
+              obsPhysicsResetSeqRef.current += 1;
+              obsMirrorEpochRef.current += 1;
+            }
             obsStudioConnectedRef.current = msg.connected;
             setObsStudioConnected(msg.connected);
             setObsBridgeChecked(true);
@@ -4094,7 +4111,17 @@ export function App() {
               clearCamera();
             }
           } else if (msg.type === 'state:sync') {
-            if (msg.state.characterId !== targetCharacterIdRef.current) {
+            const epochStep = resolveObsPrimaryEpochTransition({
+              prevEpoch: lastObsPrimaryEpochRef.current,
+              nextEpoch: msg.primaryEpoch,
+            });
+            if (epochStep.changed) {
+              lastObsPrimaryEpochRef.current = epochStep.nextEpoch;
+              obsRemoteFrameRef.current = null;
+              obsLastFrameAtRef.current = 0;
+              obsPhysicsResetSeqRef.current += 1;
+              obsMirrorEpochRef.current += 1;
+            } else if (msg.state.characterId !== targetCharacterIdRef.current) {
               obsRemoteFrameRef.current = null;
               obsLastFrameAtRef.current = 0;
             }
@@ -4127,6 +4154,7 @@ export function App() {
             obsStudioConnectedRef.current = false;
             obsRemoteFrameRef.current = null;
             obsLastFrameAtRef.current = 0;
+            lastObsPrimaryEpochRef.current = null;
             setObsStudioConnected(false);
             setObsBridgeChecked(true);
           }

@@ -552,3 +552,29 @@ export function shouldRedrawLandmarksOverlay(
   state.sigMidY = sigMidY;
   return true;
 }
+
+export interface ObsPrimaryEpochTransitionInput {
+  prevEpoch: number | null;
+  nextEpoch: number | undefined;
+}
+
+export interface ObsPrimaryEpochTransitionResult {
+  nextEpoch: number | null;
+  changed: boolean;
+}
+
+/**
+ * Tracks the server-issued `primaryEpoch` on OBS clients so same-character Studio failover
+ * clears stale frames and resets local mirror physics reset tracking cleanly.
+ */
+export function resolveObsPrimaryEpochTransition(
+  input: ObsPrimaryEpochTransitionInput
+): ObsPrimaryEpochTransitionResult {
+  if (typeof input.nextEpoch !== 'number' || !Number.isFinite(input.nextEpoch)) {
+    return { nextEpoch: input.prevEpoch, changed: false };
+  }
+  return {
+    nextEpoch: input.nextEpoch,
+    changed: input.prevEpoch !== input.nextEpoch,
+  };
+}

@@ -156,6 +156,7 @@ export interface UseMainStageRenderLoopOptions {
   obsActivePresetParamsRef: React.MutableRefObject<Partial<ParamValues> | null>;
   obsLastSentFinalRef: React.MutableRefObject<number[] | null>;
   obsPhysicsResetSeqRef: React.MutableRefObject<number>;
+  obsMirrorEpochRef?: React.MutableRefObject<number>;
   obsLastSentControlRef: React.MutableRefObject<number[] | null>;
   obsPauseRenderRef: React.MutableRefObject<boolean>;
   obsSyncBackgroundTickerRef: React.MutableRefObject<(() => void) | null>;
@@ -181,6 +182,7 @@ interface MainStageScratch {
   mirrorStepAt: number;
   mirrorPrevGapMs: number;
   mirrorResetSeq: number;
+  appliedMirrorEpoch: number;
   readonly mirrorForce: PhysicsExternalForce;
   mirrorConfigSource: PhysicsConfig | null;
   mirrorConfig: PhysicsConfig | null;
@@ -229,6 +231,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       mirrorStepAt: -Infinity,
       mirrorPrevGapMs: 0,
       mirrorResetSeq: 0,
+      appliedMirrorEpoch: 0,
       mirrorForce: { gravityX: 0, gravityY: 0, impulseX: 0, impulseY: 0 },
       mirrorConfigSource: null,
       mirrorConfig: null,
@@ -454,6 +457,12 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       }
 
       if (isObsMode) {
+        const mirrorEpoch = opts.obsMirrorEpochRef?.current ?? 0;
+        if (stageScratch.appliedMirrorEpoch !== mirrorEpoch) {
+          stageScratch.appliedMirrorEpoch = mirrorEpoch;
+          stageScratch.mirrorResetSeq = 0;
+          obsWasMirroringRef.current = false;
+        }
         const obsNow = performance.now();
         const obsTier = resolveObsDriverTier({
           studioConnected: obsStudioConnectedRef.current,

@@ -8,6 +8,7 @@ import {
 import { SPEECH_LABELS } from '../src/components/speechLabels.ts';
 import { REGION_FEEDBACK_BUTTON_LABEL } from '../src/components/regionFeedbackLabels.ts';
 import { LOCAL_PACK_TOAST_COPY } from '../src/packages/packageToastCopy.ts';
+import { resolveObsPrimaryEpochTransition } from '../src/hooks/renderLoopCore.ts';
 
 const readRepoFile = (relPath) =>
   readFileSync(new URL(`../${relPath}`, import.meta.url), 'utf8');
@@ -131,4 +132,43 @@ test('extracted label helpers cover all 5 Studio locales', () => {
       `missing localAvatarsFailedToast for ${locale}`
     );
   }
+});
+
+test('resolveObsPrimaryEpochTransition detects same-character failover and ignores missing/non-finite epochs', () => {
+  assert.deepEqual(
+    resolveObsPrimaryEpochTransition({ prevEpoch: null, nextEpoch: undefined }),
+    { nextEpoch: null, changed: false }
+  );
+  assert.deepEqual(
+    resolveObsPrimaryEpochTransition({ prevEpoch: 2, nextEpoch: Number.NaN }),
+    { nextEpoch: 2, changed: false }
+  );
+  assert.deepEqual(
+    resolveObsPrimaryEpochTransition({ prevEpoch: null, nextEpoch: 1 }),
+    { nextEpoch: 1, changed: true }
+  );
+  assert.deepEqual(
+    resolveObsPrimaryEpochTransition({ prevEpoch: 1, nextEpoch: 1 }),
+    { nextEpoch: 1, changed: false }
+  );
+  assert.deepEqual(
+    resolveObsPrimaryEpochTransition({ prevEpoch: 1, nextEpoch: 2 }),
+    { nextEpoch: 2, changed: true }
+  );
+});
+
+test('App, render loop, and ExtensionHubPanel wire primaryEpoch failover, monotonic resetSeq, and abortable accessory probes', () => {
+  const app = readRepoFile('src/App.tsx');
+  const loop = readRepoFile('src/hooks/useMainStageRenderLoop.ts');
+  const hub = readRepoFile('src/packages/ExtensionHubPanel.tsx');
+
+  assert.doesNotMatch(app, /obsPhysicsResetSeqRef\.current\s*=\s*Math\.max\([^;]*Date\.now\(\)/);
+  assert.match(app, /obsPhysicsResetSeqRef\.current\s*\+=\s*1/);
+  assert.match(app, /obsMirrorEpochRef\.current\s*\+=\s*1/);
+  assert.match(app, /resolveObsPrimaryEpochTransition\(/);
+  assert.match(app, /probeAccessoryImageWithFallback\(item\.src,\s*\{\s*signal:\s*load\.signal,?\s*\}\)/);
+  assert.match(loop, /stageScratch\.appliedMirrorEpoch\s*!==\s*mirrorEpoch/);
+  assert.match(loop, /stageScratch\.mirrorResetSeq\s*=\s*0/);
+  assert.match(hub, /probeAccessoryImageWithFallback\(item\.src,\s*\{\s*signal:\s*controller\.signal,?\s*\}\)/);
+  assert.match(hub, /wearProbeAbortRef\.current\?\.abort\(\)/);
 });
