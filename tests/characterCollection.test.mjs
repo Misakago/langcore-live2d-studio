@@ -75,8 +75,9 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
     for (const center of [bust.left, bust.right]) {
       assert.ok(alpha('jacket_torso', center) > 0, `Torso anchor misses clothing at ${center}`);
       assert.ok(center[1] - ry > rig.neckPivot[1], 'Torso motion must stay below the neck');
-      for (const { grip } of rig.parts) {
-        if (!grip) continue;
+      for (const { group, grip } of rig.parts) {
+        // Accessory grips can deliberately track a moving point on the shirt.
+        if (!grip || group === 'accessory') continue;
         const [x, y] = grip.at;
         assert.ok(Math.hypot((x - center[0]) / rx, (y - center[1]) / ry) >= 1, 'Keep hand grips fixed');
       }
@@ -115,3 +116,48 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
     assert.ok(Math.max(rig.eyeLCenter[1], rig.eyeRCenter[1]) < rig.mouthCenter[1]);
   });
 }
+
+test('AI Girls torso motion keeps the hoodie print single and clears the foreground sleeve', () => {
+  const cozy = read(new URL('ai-llama-cozy/rig.json', assets));
+  // The print, drawstrings and pocket embroidery are already on jacket_torso.
+  assert.equal(cozy.parts.find(p => p.id === 'collar_front').visible, false);
+  assert.equal(cozy.parts.find(p => p.id === 'jacket_torso').visible, true);
+
+  const { bust, parts } = read(new URL('ai-deepseek/rig.json', assets));
+  const sleeve = parts.find(p => p.id === 'arm_L');
+  const { x, y } = sleeve.bounds;
+  const png = PNG.sync.read(readFileSync(new URL('ai-deepseek/parts/arm_L.png', assets)));
+  const [cx, cy] = bust.left;
+  const [rx, ry] = bust.radius;
+  for (let v = 0; v < png.height; v++) {
+    for (let u = 0; u < png.width; u++) {
+      if (!png.data[4 * (v * png.width + u) + 3]) continue;
+      assert.ok(((x + u - cx) / rx) ** 2 + ((y + v - cy) / ry) ** 2 >= 1, 'Sleeve crosses the moving panel');
+    }
+  }
+});
+
+test('badge bindings follow the moving shirt without pulling the belt or neckline', () => {
+  const seed = parseRigManifest(read(new URL('ai-seed/rig.json', assets)), 'ai-seed');
+  const badge = seed.parts.find(p => p.id === 'collar_front');
+  const glue = seed.glue.find(g => g.a === 'jacket_torso' && g.b === badge.id);
+  assert.ok(glue?.strength > 0 && glue.weight === 1);
+  const { x, y, w, h } = glue.within;
+  // The SEED badge shares its texture with the belt. Only vertices on the badge should bind.
+  const bound = [];
+  for (let row = 0; row <= badge.meshRows; row++) {
+    for (let col = 0; col <= badge.meshCols; col++) {
+      const u = badge.bounds.x + col * badge.bounds.w / badge.meshCols;
+      const v = badge.bounds.y + row * badge.bounds.h / badge.meshRows;
+      if (u >= x && u <= x + w && v >= y && v <= y + h) bound.push([u, v]);
+    }
+  }
+  assert.ok(bound.length > 0 && bound.every(([u, v]) => u >= 568 && u <= 612 && v >= 412 && v <= 484));
+
+  const mini = parseRigManifest(read(new URL('ai-minimax/rig.json', assets)), 'ai-minimax');
+  const { pivot, grip } = mini.parts.find(p => p.id === 'collar_front');
+  assert.equal(grip.part, 'jacket_torso');
+  const { left, radius } = mini.bust;
+  const distance = ([u, v]) => Math.hypot((u - left[0]) / radius[0], (v - left[1]) / radius[1]);
+  assert.ok(distance(pivot) > 1 && distance(grip.at) < 1 && pivot[1] < grip.at[1]);
+});
