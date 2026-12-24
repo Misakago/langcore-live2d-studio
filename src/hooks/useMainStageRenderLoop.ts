@@ -25,6 +25,7 @@ import {
   type WebcamFramePacer,
 } from 'banana-live2d-player/tracking';
 import type { LiveParamStore } from '../engine/liveParamStore';
+import { resolveStageCursorEyeAnchor } from '../engine/cursorGaze';
 import {
   createMicLipEnvelopeState,
   resetMicLipEnvelopeState,
@@ -560,6 +561,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
             stageView.panY = baseOpts.panY;
             const guestBlink = remoteFrame.allowAutoBlink ?? true;
             const guestLookAtCursor = remoteFrame.lookAtCursor ?? false;
+            const guestLookAtCursorEyesOnly = remoteFrame.lookAtCursorEyesOnly ?? false;
             for (let i = 0; i < cast.guests.length; i++) {
               const guest = cast.guests[i];
               guestRuntimesRef.current.get(guest.key)?.step(
@@ -570,7 +572,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
                 physicsConfigRef.current,
                 guestBlink,
                 undefined,
-                guestLookAtCursor
+                guestLookAtCursor,
+                guestLookAtCursorEyesOnly
               );
             }
           } else {
@@ -628,14 +631,17 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           stageRect = { width: measured.width, height: measured.height };
           stageRectRef.current = stageRect;
         }
+        const activeCast = stageCastRef.current;
         const eyeAnchor =
           facePt && stageRect
-            ? {
-                x: facePt.x,
-                y: facePt.y,
-                radiusX: Math.max(120, stageRect.width * 0.45),
-                radiusY: Math.max(120, stageRect.height * 0.45),
-              }
+            ? resolveStageCursorEyeAnchor({
+                facePoint: facePt,
+                stageWidth: stageRect.width,
+                stageHeight: stageRect.height,
+                castActive: activeCast.guests.length > 0,
+                mainOffsetX: activeCast.main.offsetX,
+                stageZoom: renderOptionsRef.current.zoom,
+              })
             : null;
         stepCursorGazeInto(
           working,
@@ -824,6 +830,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       const cast = stageCastRef.current;
       const castActive = cast.guests.length > 0;
       const lookAtCursor = mode === 'cursor';
+      const lookAtCursorEyesOnly = lookAtCursor && cursorEyesOnlyRef.current;
       let mainInput = working;
       let mainAutoBlink = allowAutoBlink;
       if (castActive) {
@@ -833,7 +840,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           else Object.assign(scratch, working);
           if (lookAtCursor) {
             const shift = cast.main.offsetX * renderOptionsRef.current.zoom;
-            applyLookShift(scratch, cast.main.mirror ? -shift : shift);
+            applyLookShift(scratch, cast.main.mirror ? -shift : shift, lookAtCursorEyesOnly);
           }
           Object.assign(mainHeldParamsRef.current, scratch);
           mainInput = scratch;
@@ -881,7 +888,12 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           obsSocketRef.current.sendFrame({
             params: encodedFinal,
             ...(encodedControl
-              ? { control: encodedControl, allowAutoBlink, lookAtCursor }
+              ? {
+                  control: encodedControl,
+                  allowAutoBlink,
+                  lookAtCursor,
+                  ...(lookAtCursorEyesOnly ? { lookAtCursorEyesOnly: true } : {}),
+                }
               : {}),
             ...(obsPhysicsResetSeqRef.current > 0
               ? { physicsResetSeq: obsPhysicsResetSeqRef.current }
@@ -972,7 +984,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
               physicsConfigRef.current,
               allowAutoBlink,
               externalForce,
-              lookAtCursor
+              lookAtCursor,
+              lookAtCursorEyesOnly
             );
           }
         } else {

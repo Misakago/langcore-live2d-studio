@@ -4,8 +4,10 @@ import {
   applyCursorGazeParams,
   computeCursorGazeTargets,
   normalizeCursorTarget,
+  resolveStageCursorEyeAnchor,
   stepCursorGaze,
 } from '../src/engine/cursorGaze.ts';
+import { applyLookShift } from '../src/stage/castCore.ts';
 import { createDefaultParams } from '../src/types/live2d.ts';
 
 test('demo cursor clamps pixel coordinates and centers only invalid axes', () => {
@@ -103,4 +105,79 @@ test('applyCursorGazeParams preserves base head/body pose when eyesOnly and clam
   assert.equal(followFrame.ParamAngleX, 30);
   assert.ok(Math.abs(followFrame.ParamAngleY - (-10 + -0.9 * 16)) < 1e-6);
   assert.equal(followFrame.ParamBodyAngleX, 15);
+});
+
+test('resolveStageCursorEyeAnchor strips main offsetX in multi-actor cast so symmetric actors look inward at centered cursor', () => {
+  const stageWidth = 1440;
+  const stageHeight = 900;
+  const stageZoom = 0.88;
+  const mainOffsetX = -0.34;
+  const guestOffsetX = 0.34;
+
+  // Main actor rendered at panX = mainOffsetX * stageZoom shifts faceClientPoint().x left of stage center.
+  const shiftedFacePoint = {
+    x: stageWidth * 0.5 + mainOffsetX * stageZoom * 0.5 * stageWidth,
+    y: 360,
+  };
+
+  // Solo mode keeps the raw faceClientPoint() unchanged.
+  const soloAnchor = resolveStageCursorEyeAnchor({
+    facePoint: shiftedFacePoint,
+    stageWidth,
+    stageHeight,
+    castActive: false,
+    mainOffsetX,
+    stageZoom,
+  });
+  assert.ok(soloAnchor);
+  assert.ok(Math.abs(soloAnchor.x - shiftedFacePoint.x) < 1e-6);
+
+  // Multi-actor cast removes cast.main.offsetX so eyeAnchor sits at stage center (720px).
+  const castAnchor = resolveStageCursorEyeAnchor({
+    facePoint: shiftedFacePoint,
+    stageWidth,
+    stageHeight,
+    castActive: true,
+    mainOffsetX,
+    stageZoom,
+  });
+  assert.ok(castAnchor);
+  assert.ok(Math.abs(castAnchor.x - stageWidth * 0.5) < 1e-6);
+
+  // Cursor at exact stage center yields symmetric inward gaze on Main (+) and Guest (-).
+  const targets = computeCursorGazeTargets({
+    cursorTarget: { x: 0, y: 0 },
+    pointerClient: { x: stageWidth * 0.5, y: 360 },
+    eyeAnchor: castAnchor,
+    eyesOnly: false,
+  });
+  const shared = createDefaultParams();
+  applyCursorGazeParams(shared, { x: targets.eyeTargetX, y: targets.eyeTargetY }, { x: targets.headTargetX, y: targets.headTargetY });
+
+  const mainFrame = { ...shared };
+  const guestFrame = { ...shared };
+  applyLookShift(mainFrame, mainOffsetX * stageZoom, false);
+  applyLookShift(guestFrame, guestOffsetX * stageZoom, false);
+
+  assert.ok(mainFrame.ParamEyeBallX > 0.2, 'left-standing main actor looks right toward center cursor');
+  assert.ok(guestFrame.ParamEyeBallX < -0.2, 'right-standing guest actor looks left toward center cursor');
+  assert.ok(Math.abs(mainFrame.ParamEyeBallX + guestFrame.ParamEyeBallX) < 1e-6);
+  assert.ok(Math.abs(mainFrame.ParamAngleX + guestFrame.ParamAngleX) < 1e-6);
+});
+
+test('applyLookShift respects eyesOnly mode by keeping head and body angles steady while shifting eyes', () => {
+  const base = createDefaultParams();
+  base.ParamAngleX = 4;
+  base.ParamAngleZ = -2;
+  base.ParamBodyAngleX = 3;
+  base.ParamBodyAngleZ = -1;
+
+  const eyesOnlyFrame = { ...base };
+  applyLookShift(eyesOnlyFrame, -0.34 * 0.88, true);
+
+  assert.ok(eyesOnlyFrame.ParamEyeBallX > 0.2);
+  assert.equal(eyesOnlyFrame.ParamAngleX, base.ParamAngleX);
+  assert.equal(eyesOnlyFrame.ParamAngleZ, base.ParamAngleZ);
+  assert.equal(eyesOnlyFrame.ParamBodyAngleX, base.ParamBodyAngleX);
+  assert.equal(eyesOnlyFrame.ParamBodyAngleZ, base.ParamBodyAngleZ);
 });
