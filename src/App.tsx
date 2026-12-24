@@ -2352,7 +2352,7 @@ export function App() {
   useEffect(() => {
     const video = resolveWebcamVideoTarget({
       miniStageOpen,
-      pipVideo: pipVideoEl,
+      pipVideo: pipVideoEl ?? pipVideoRef.current,
       mainVideo: videoRef.current,
     });
     const tracker = trackerRef.current;
