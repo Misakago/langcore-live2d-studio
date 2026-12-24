@@ -198,16 +198,16 @@ html.safari-bleed #root {
 /* Apple HIG Frosted Glass Panel */
 .hig-material {
   background: var(--hig-glass-bg);
-  backdrop-filter: blur(24px) saturate(185%);
   -webkit-backdrop-filter: blur(24px) saturate(185%);
+  backdrop-filter: blur(24px) saturate(185%);
   border: 1px solid var(--hig-glass-border);
   box-shadow: var(--hig-shadow-md);
 }
 
 .hig-material-elevated {
   background: var(--hig-glass-elevated);
-  backdrop-filter: blur(32px) saturate(200%);
   -webkit-backdrop-filter: blur(32px) saturate(200%);
+  backdrop-filter: blur(32px) saturate(200%);
   border: 1px solid var(--hig-glass-border);
   box-shadow: var(--hig-shadow-lg);
 }
