@@ -13,6 +13,7 @@ import {
   resolveObsPrimaryEpochTransition,
   syncObsMirrorEpoch,
 } from '../src/hooks/renderLoopCore.ts';
+import { shouldSuspendStudioAgentFrameLoop } from '../src/stage/stageModes.ts';
 
 const readRepoFile = (relPath) =>
   readFileSync(new URL(`../${relPath}`, import.meta.url), 'utf8');
@@ -210,4 +211,75 @@ test('syncObsMirrorEpoch and consumeObsMirrorPhysicsReset force physics reset on
   assert.equal(consumeObsMirrorPhysicsReset(state, false), true);
   assert.equal(state.mirrorNeedsPhysicsReset, false);
   assert.equal(consumeObsMirrorPhysicsReset(state, false), false);
+});
+
+test('shouldSuspendStudioAgentFrameLoop activates only when hidden without PiP or OBS background ticker', () => {
+  // Visible Studio or OBS tab -> rAF runs normally
+  assert.equal(
+    shouldSuspendStudioAgentFrameLoop({
+      isObsMode: false,
+      documentHidden: false,
+      miniStageOpen: false,
+      obsMirrorStreaming: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldSuspendStudioAgentFrameLoop({
+      isObsMode: true,
+      documentHidden: false,
+      miniStageOpen: false,
+      obsMirrorStreaming: false,
+    }),
+    false
+  );
+
+  // Hidden Studio tab with no PiP and no OBS worker -> rAF suspended, must use timer completion
+  assert.equal(
+    shouldSuspendStudioAgentFrameLoop({
+      isObsMode: false,
+      documentHidden: true,
+      miniStageOpen: false,
+      obsMirrorStreaming: false,
+    }),
+    true
+  );
+
+  // Hidden Studio tab with visible Document PiP or active OBS background ticker -> loop still ticks
+  assert.equal(
+    shouldSuspendStudioAgentFrameLoop({
+      isObsMode: false,
+      documentHidden: true,
+      miniStageOpen: true,
+      obsMirrorStreaming: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldSuspendStudioAgentFrameLoop({
+      isObsMode: false,
+      documentHidden: true,
+      miniStageOpen: false,
+      obsMirrorStreaming: true,
+    }),
+    false
+  );
+
+  // Hidden standalone OBS page (no background worker) -> suspended
+  assert.equal(
+    shouldSuspendStudioAgentFrameLoop({
+      isObsMode: true,
+      documentHidden: true,
+      miniStageOpen: false,
+      obsMirrorStreaming: true,
+    }),
+    true
+  );
+
+  // Verify App.tsx and useMainStageRenderLoop.ts wire setFrameLoopSuspended
+  const app = readRepoFile('src/App.tsx');
+  const loop = readRepoFile('src/hooks/useMainStageRenderLoop.ts');
+  assert.match(app, /engine\.setFrameLoopSuspended\(\s*shouldSuspendStudioAgentFrameLoop\(/);
+  assert.match(loop, /opts\.agentDriverRef\.current\?\.setFrameLoopSuspended\(\s*shouldSuspendStudioAgentFrameLoop\(/);
+  assert.match(loop, /opts\.agentDriverRef\.current\?\.setFrameLoopSuspended\(false\)/);
 });

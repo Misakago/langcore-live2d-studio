@@ -220,6 +220,23 @@ export function shouldPauseStudioAgentDriver(input: {
 }
 
 /**
+ * Decides whether the Studio Agent Driver must treat the animation frame loop as suspended
+ * and rely on its timer-based clip completion fallback: true whenever the page is hidden
+ * without a visible Document PiP window or an active OBS background worker ticker driving
+ * `agentDriver.sample(...)`.
+ */
+export function shouldSuspendStudioAgentFrameLoop(input: {
+  isObsMode: boolean;
+  documentHidden: boolean;
+  miniStageOpen: boolean;
+  obsMirrorStreaming: boolean;
+}): boolean {
+  if (!input.documentHidden) return false;
+  if (input.isObsMode) return true;
+  return !input.miniStageOpen && !input.obsMirrorStreaming;
+}
+
+/**
  * Decides what the main Studio `requestAnimationFrame` loop should execute on a given tick.
  *
  * In OBS Browser Source mode (`isObsMode`):

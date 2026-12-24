@@ -52,7 +52,10 @@ import type { HoloCardFrameInput } from '../components/HoloCardStage';
 import type { MobileSheetId } from '../components/MobileStudioChrome';
 import { applyActorView, applyLookShift, mirrorParams, type StageCast } from '../stage/cast';
 import type { GuestRuntimeRegistry } from '../stage/guestRuntime';
-import { resolveMainLoopPolicy } from '../stage/stageModes';
+import {
+  resolveMainLoopPolicy,
+  shouldSuspendStudioAgentFrameLoop,
+} from '../stage/stageModes';
 import {
   createPetResizeDeferState,
   notePetViewportResize,
@@ -362,12 +365,23 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         : null;
 
       const syncBackgroundTicker = () => {
-        if (!bgTicker) return;
-        if (document.hidden && opts.obsCountRef.current > 0 && opts.obsIsPrimaryRef.current) {
-          bgTicker.start();
-        } else {
-          bgTicker.stop();
+        const obsBgActive =
+          !opts.isObsMode && opts.obsCountRef.current > 0 && opts.obsIsPrimaryRef.current;
+        if (bgTicker) {
+          if (document.hidden && obsBgActive) {
+            bgTicker.start();
+          } else {
+            bgTicker.stop();
+          }
         }
+        opts.agentDriverRef.current?.setFrameLoopSuspended(
+          shouldSuspendStudioAgentFrameLoop({
+            isObsMode: opts.isObsMode,
+            documentHidden: document.hidden,
+            miniStageOpen: Boolean(targetWindow && !targetWindow.closed),
+            obsMirrorStreaming: obsBgActive,
+          })
+        );
       };
 
       opts.obsSyncBackgroundTickerRef.current = syncBackgroundTicker;
@@ -379,6 +393,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         if (opts.obsSyncBackgroundTickerRef.current === syncBackgroundTicker) {
           opts.obsSyncBackgroundTickerRef.current = null;
         }
+        opts.agentDriverRef.current?.setFrameLoopSuspended(false);
         bgTicker?.dispose();
       };
     },
