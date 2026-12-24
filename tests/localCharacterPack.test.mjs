@@ -365,6 +365,7 @@ test('resolveLocalRigAssets keeps same-named textures in different folders apart
 
   assert.deepEqual(resolve('front/parts/hair.png', 'back/parts/hair.png'), ['blob:front', 'blob:back']);
   assert.deepEqual(resolve('./front/parts/hair.png', './back/parts/hair.png'), ['blob:front', 'blob:back']);
+  assert.deepEqual(resolve('./Front/parts/HAIR.PNG', './Back/parts/HAIR.PNG'), ['blob:front', 'blob:back']);
 });
 
 test('resolveLocalRigAssets validates path before direct lookup, uses lastIndexOf(/parts/), and matches uppercase avatar filenames', () => {
