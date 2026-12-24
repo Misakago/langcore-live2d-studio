@@ -392,3 +392,75 @@ test('symlinked part or rig escaping public/ causes hard fail via realpath conta
     assert.ok(result.errors.some((e) => e.code === 'RIG_PATH_OUTSIDE_PUBLIC' && e.packId === 'symlink-rig'));
   });
 });
+
+test('equivalent local part paths are deduplicated by canonical resolved path and missing/escaped paths do not inflate uniquePartSrcCount', () => {
+  withTempFixture((rootDir) => {
+    const pngBuf = makePngHeader(512, 512, 100);
+    writeFile(rootDir, 'public/characters/dedup/parts/shared.png', pngBuf);
+    writeFile(
+      rootDir,
+      'public/characters/dedup/rig.json',
+      JSON.stringify(
+        {
+          schema: 2,
+          parts: [
+            { id: 'p1', src: './characters/dedup/parts/shared.png' },
+            { id: 'p2', src: '/characters/dedup/parts/shared.png' },
+            { id: 'p3', src: 'characters/dedup/parts/shared.png' },
+            { id: 'p4', src: './characters/dedup/parts/./shared.png?v=1' },
+          ],
+        },
+        null,
+        2
+      )
+    );
+    writeFile(
+      rootDir,
+      'src/characters/dedup/pack.json',
+      JSON.stringify(
+        { id: 'dedup', assetBase: './characters/dedup', rig: 'rig.json', license: 'MIT' },
+        null,
+        2
+      )
+    );
+
+    const okResult = evaluatePerfBudget(rootDir, {
+      ...DEFAULT_PERF_BUDGET_CONFIG,
+      PACK_BASELINES: {},
+    });
+    assert.equal(okResult.ok, true);
+    assert.equal(okResult.packs.length, 1);
+    const pack = okResult.packs[0];
+    assert.equal(pack.partCount, 4);
+    assert.equal(pack.uniquePartSrcCount, 1);
+    assert.equal(pack.pngBytes, pngBuf.length);
+    assert.equal(pack.vramMipBytes, computePartVramMipBytes(512, 512));
+
+    // Missing and outside-public paths must report errors without inflating uniquePartSrcCount
+    writeFile(
+      rootDir,
+      'public/characters/dedup/rig.json',
+      JSON.stringify(
+        {
+          schema: 2,
+          parts: [
+            { id: 'p1', src: './characters/dedup/parts/shared.png' },
+            { id: 'p2', src: './characters/dedup/parts/missing.png' },
+            { id: 'p3', src: '/characters/dedup/parts/missing.png' },
+            { id: 'p4', src: '../outside.png' },
+          ],
+        },
+        null,
+        2
+      )
+    );
+    const errResult = evaluatePerfBudget(rootDir, {
+      ...DEFAULT_PERF_BUDGET_CONFIG,
+      PACK_BASELINES: {},
+    });
+    assert.equal(errResult.ok, false);
+    assert.equal(errResult.packs[0].uniquePartSrcCount, 1);
+    assert.equal(errResult.errors.filter((e) => e.code === 'MISSING_PART_FILE').length, 1);
+    assert.equal(errResult.errors.filter((e) => e.code === 'PART_PATH_OUTSIDE_PUBLIC').length, 1);
+  });
+});

@@ -217,7 +217,8 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       continue;
     }
 
-    const seenSrc = new Set();
+    const seenAssets = new Set();
+    const seenInvalidOrMissing = new Set();
     let maxDim = 0;
     let pngBytes = 0;
     let rawVramMipBytes = 0;
@@ -238,30 +239,37 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       }
 
       const cleanSrc = rawSrc.split(/[?#]/, 1)[0];
-      if (seenSrc.has(cleanSrc)) continue;
-      seenSrc.add(cleanSrc);
-
       const assetRel = cleanSrc.replace(/^(?:\.\/|\/)/, '');
       const assetPath = path.resolve(publicDir, assetRel);
       if (
         hasParentTraversalSegment(assetRel) ||
         !isContainedInPublicDir(publicDir, publicDirReal, assetPath)
       ) {
-        errors.push({
-          code: 'PART_PATH_OUTSIDE_PUBLIC',
-          packId: id,
-          message: `Part path in pack "${id}" escapes public/: ${rawSrc}`,
-        });
+        if (!seenInvalidOrMissing.has(`outside:${cleanSrc}`)) {
+          seenInvalidOrMissing.add(`outside:${cleanSrc}`);
+          errors.push({
+            code: 'PART_PATH_OUTSIDE_PUBLIC',
+            packId: id,
+            message: `Part path in pack "${id}" escapes public/: ${rawSrc}`,
+          });
+        }
         continue;
       }
       if (!fs.existsSync(assetPath)) {
-        errors.push({
-          code: 'MISSING_PART_FILE',
-          packId: id,
-          message: `Missing part file referenced by ${id}: ${rawSrc}`,
-        });
+        if (!seenInvalidOrMissing.has(`missing:${assetPath}`)) {
+          seenInvalidOrMissing.add(`missing:${assetPath}`);
+          errors.push({
+            code: 'MISSING_PART_FILE',
+            packId: id,
+            message: `Missing part file referenced by ${id}: ${rawSrc}`,
+          });
+        }
         continue;
       }
+
+      const canonicalAssetPath = fs.realpathSync(assetPath);
+      if (seenAssets.has(canonicalAssetPath)) continue;
+      seenAssets.add(canonicalAssetPath);
 
       const ext = path.extname(cleanSrc).toLowerCase();
       if (ext !== '.png') {
@@ -305,7 +313,7 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       id,
       rigPath: rigRelPath,
       partCount: rig.parts.length,
-      uniquePartSrcCount: seenSrc.size,
+      uniquePartSrcCount: seenAssets.size,
       maxDim,
       pngBytes,
       vramMipBytes,
