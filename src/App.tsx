@@ -300,6 +300,7 @@ import {
   hasLiveVideoTrack,
   inspectForegroundWebcamState,
   resolveStartupWebcamCommit,
+  resolveWebcamVideoTarget,
   shouldEscalateAttachError,
 } from './hooks/webcamRecovery';
 
@@ -686,6 +687,11 @@ export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [pipVideoEl, setPipVideoEl] = useState<HTMLVideoElement | null>(null);
+  const handlePipVideoRef = useCallback((node: HTMLVideoElement | null) => {
+    pipVideoRef.current = node;
+    setPipVideoEl(node);
+  }, []);
   const attachedVideoRef = useRef<HTMLVideoElement | null>(null);
   const lastAttachTargetRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -2344,7 +2350,11 @@ export function App() {
   }, [clearCamera, isObsMode, showToast, t]);
 
   useEffect(() => {
-    const video = miniStageOpen ? (pipVideoRef.current ?? videoRef.current) : videoRef.current;
+    const video = resolveWebcamVideoTarget({
+      miniStageOpen,
+      pipVideo: pipVideoEl,
+      mainVideo: videoRef.current,
+    });
     const tracker = trackerRef.current;
     if (!video || (!tracker.isRunning() && !cameraStartRef.current)) return;
     let cancelled = false;
@@ -2352,9 +2362,11 @@ export function App() {
     void tracker.attachVideo(video).then(
       () => {
         if (cancelled) return;
-        const currentTarget = miniStageOpenRef.current
-          ? (pipVideoRef.current ?? videoRef.current)
-          : videoRef.current;
+        const currentTarget = resolveWebcamVideoTarget({
+          miniStageOpen: miniStageOpenRef.current,
+          pipVideo: pipVideoRef.current,
+          mainVideo: videoRef.current,
+        });
         if (currentTarget === video && tracker.isRunning()) {
           if (!hasLiveVideoTrack(video.srcObject)) {
             showCameraError(new DOMException('Camera disconnected', 'NotReadableError'));
@@ -2365,9 +2377,11 @@ export function App() {
       },
       (err: unknown) => {
         if (cancelled) return;
-        const currentTarget = miniStageOpenRef.current
-          ? (pipVideoRef.current ?? videoRef.current)
-          : videoRef.current;
+        const currentTarget = resolveWebcamVideoTarget({
+          miniStageOpen: miniStageOpenRef.current,
+          pipVideo: pipVideoRef.current,
+          mainVideo: videoRef.current,
+        });
         if (
           !shouldEscalateAttachError({
             matchesCurrentTarget: currentTarget === video,
@@ -2387,15 +2401,17 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [isMobile, miniStageOpen, holoCardOpen, showCameraError, trackerRef]);
+  }, [isMobile, miniStageOpen, pipVideoEl, holoCardOpen, showCameraError, trackerRef]);
 
   // Recover from streams killed or paused while the tab was backgrounded.
   useEffect(() => {
     if (isObsMode) return;
     const onVisibilityChange = () => {
-      const video = miniStageOpenRef.current
-        ? (pipVideoRef.current ?? videoRef.current)
-        : videoRef.current;
+      const video = resolveWebcamVideoTarget({
+        miniStageOpen: miniStageOpenRef.current,
+        pipVideo: pipVideoRef.current,
+        mainVideo: videoRef.current,
+      });
       const state = inspectForegroundWebcamState({
         running: trackerRef.current.isRunning(),
         starting: Boolean(cameraStartRef.current),
@@ -6459,7 +6475,7 @@ export function App() {
               cameraStarting={cameraStarting}
               faceDetected={webcamActive && telemetry.faceDetected}
               renderHookRef={miniStageRenderRef}
-              pipVideoRef={pipVideoRef}
+              pipVideoRef={handlePipVideoRef}
               onToggleCamera={handleToggleCamera}
               onCalibrate={handleCalibrate}
               onRecall={handleRecallMiniStage}

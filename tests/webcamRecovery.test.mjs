@@ -1,11 +1,13 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'vite';
 import {
   hasLiveVideoTrack,
   inspectForegroundWebcamState,
   resolveStartupWebcamCommit,
+  resolveWebcamVideoTarget,
   shouldEscalateAttachError,
 } from '../src/hooks/webcamRecovery.ts';
 import { resolvePetCameraEndedState } from '../src/bridge/petPlayback.ts';
@@ -666,4 +668,40 @@ test('GuestActorRuntime clears ready state on context restore and handles linked
     runtimes[i].step(0.016, frame, actors[i], stageView, PHYSICS_OFF, false, undefined, true);
     assert.equal(canvases[i].drawCalls, 0);
   }
+});
+
+test('resolveWebcamVideoTarget transitions from mainVideo to lazy-mounted pipVideo and App wires pipVideoEl into attachVideo', () => {
+  const mainVideo = makeVideo();
+  const pipVideo = makeVideo({ srcObject: null });
+
+  // Closed Mini Stage always targets mainVideo.
+  assert.equal(
+    resolveWebcamVideoTarget({ miniStageOpen: false, pipVideo, mainVideo }),
+    mainVideo
+  );
+  // First Mini Stage open while React.lazy Suspense fallback is mounted (pipVideo === null) falls back to mainVideo.
+  assert.equal(
+    resolveWebcamVideoTarget({ miniStageOpen: true, pipVideo: null, mainVideo }),
+    mainVideo
+  );
+  // Once LazyMiniStagePipView resolves and mounts <video>, target switches to pipVideo.
+  assert.equal(
+    resolveWebcamVideoTarget({ miniStageOpen: true, pipVideo, mainVideo }),
+    pipVideo
+  );
+  // Both missing -> null.
+  assert.equal(
+    resolveWebcamVideoTarget({ miniStageOpen: true, pipVideo: null, mainVideo: null }),
+    null
+  );
+
+  // Source wiring guard: App must track lazy MiniStagePipView <video> mount via state + callback ref
+  // so attachVideo re-runs when the Suspense chunk finishes loading.
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const pipView = readFileSync(new URL('../src/components/MiniStagePipView.tsx', import.meta.url), 'utf8');
+  assert.match(app, /const \[pipVideoEl,\s*setPipVideoEl\]\s*=\s*useState<HTMLVideoElement \| null>\(null\)/);
+  assert.match(app, /const handlePipVideoRef\s*=\s*useCallback\(\(node:\s*HTMLVideoElement \| null\)\s*=>\s*\{[\s\S]*?pipVideoRef\.current\s*=\s*node;[\s\S]*?setPipVideoEl\(node\);/);
+  assert.match(app, /pipVideoRef=\{handlePipVideoRef\}/);
+  assert.match(app, /\[isMobile,\s*miniStageOpen,\s*pipVideoEl,\s*holoCardOpen,\s*showCameraError,\s*trackerRef\]/);
+  assert.match(pipView, /pipVideoRef:\s*React\.Ref<HTMLVideoElement>/);
 });
