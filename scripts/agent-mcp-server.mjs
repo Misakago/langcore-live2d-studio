@@ -367,6 +367,24 @@ function handleStdinChunk(chunk) {
   }
 }
 
+function flushPendingStdinLine() {
+  if (droppingOversizedLine) {
+    droppingOversizedLine = false;
+    lineChunks = [];
+    lineBytes = 0;
+    return;
+  }
+  if (lineBytes === 0) return;
+  const full = Buffer.concat(lineChunks, lineBytes).toString('utf8');
+  lineChunks = [];
+  lineBytes = 0;
+  processLine(full);
+}
+
 process.stdin.on('data', (chunk) => {
   handleStdinChunk(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
+});
+
+process.stdin.on('end', () => {
+  flushPendingStdinLine();
 });

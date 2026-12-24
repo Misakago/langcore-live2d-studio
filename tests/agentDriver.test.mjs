@@ -2367,3 +2367,40 @@ test('Gemini Live CLI finishes turns that end with no audio chunks (tool-call-on
     ]);
   }
 });
+
+test('agent-mcp-server flushes a final JSON-RPC message on stdin EOF without trailing newline', async () => {
+  const scriptPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'agent-mcp-server.mjs');
+  const child = spawn(process.execPath, [scriptPath], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (c) => {
+    stdout += c.toString('utf8');
+  });
+  child.stderr.on('data', (c) => {
+    stderr += c.toString('utf8');
+  });
+
+  const exited = new Promise((resolve) => {
+    child.once('close', (code) => resolve(code));
+  });
+
+  try {
+    child.stdin.end('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+    const code = await Promise.race([
+      exited,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('agent-mcp-server timed out on EOF')), 5000)),
+    ]);
+    assert.equal(code, 0, `expected clean exit; stderr=${stderr}`);
+    const lines = stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    assert.equal(lines.length, 1, `expected 1 JSON-RPC response line, got stdout=${JSON.stringify(stdout)}`);
+    assert.deepEqual(JSON.parse(lines[0]), { jsonrpc: '2.0', id: 1, result: {} });
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+  }
+});
