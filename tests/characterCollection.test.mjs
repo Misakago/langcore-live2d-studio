@@ -137,22 +137,31 @@ test('AI Girls torso motion keeps the hoodie print single and clears the foregro
   }
 });
 
-test('badge bindings follow the moving shirt without pulling the belt or neckline', () => {
-  const seed = parseRigManifest(read(new URL('ai-seed/rig.json', assets)), 'ai-seed');
-  const badge = seed.parts.find(p => p.id === 'collar_front');
-  const glue = seed.glue.find(g => g.a === 'jacket_torso' && g.b === badge.id);
-  assert.ok(glue?.strength > 0 && glue.weight === 1);
-  const { x, y, w, h } = glue.within;
-  // The SEED badge shares its texture with the belt. Only vertices on the badge should bind.
-  const bound = [];
-  for (let row = 0; row <= badge.meshRows; row++) {
-    for (let col = 0; col <= badge.meshCols; col++) {
-      const u = badge.bounds.x + col * badge.bounds.w / badge.meshCols;
-      const v = badge.bounds.y + row * badge.bounds.h / badge.meshRows;
-      if (u >= x && u <= x + w && v >= y && v <= y + h) bound.push([u, v]);
+function gridVerticesWithin({ bounds, meshRows, meshCols }, { x, y, w, h }) {
+  const vertices = [];
+  for (let row = 0; row <= meshRows; row++) {
+    const v = bounds.y + row * bounds.h / meshRows;
+    for (let col = 0; col <= meshCols; col++) {
+      const u = bounds.x + col * bounds.w / meshCols;
+      if (u >= x && u <= x + w && v >= y && v <= y + h) vertices.push([u, v]);
     }
   }
-  assert.ok(bound.length > 0 && bound.every(([u, v]) => u >= 568 && u <= 612 && v >= 412 && v <= 484));
+  return vertices;
+}
+
+test('badge bindings follow the moving shirt without pulling the belt or neckline', () => {
+  const seed = parseRigManifest(read(new URL('ai-seed/rig.json', assets)), 'ai-seed');
+  const glue = seed.glue.find(g => g.a === 'jacket_torso' && g.b === 'collar_front');
+  assert.ok(glue?.strength > 0 && glue.weight === 1);
+  // The SEED badge shares its texture with the belt. Keep the entire glue region on the badge.
+  const { x, y, w, h } = glue.within;
+  assert.ok(x >= 568 && x + w <= 612 && y >= 412 && y + h <= 484);
+  const shirt = gridVerticesWithin(seed.parts.find(p => p.id === glue.a), glue.within);
+  const badge = gridVerticesWithin(seed.parts.find(p => p.id === glue.b), glue.within);
+  assert.ok(
+    badge.some(([bx, by]) => shirt.some(([sx, sy]) => Math.hypot(sx - bx, sy - by) <= glue.near)),
+    'SEED badge and shirt must have a vertex pair within the glue distance',
+  );
 
   const mini = parseRigManifest(read(new URL('ai-minimax/rig.json', assets)), 'ai-minimax');
   const { pivot, grip } = mini.parts.find(p => p.id === 'collar_front');
@@ -160,4 +169,9 @@ test('badge bindings follow the moving shirt without pulling the belt or necklin
   const { left, radius } = mini.bust;
   const distance = ([u, v]) => Math.hypot((u - left[0]) / radius[0], (v - left[1]) / radius[1]);
   assert.ok(distance(pivot) > 1 && distance(grip.at) < 1 && pivot[1] < grip.at[1]);
+});
+
+test('MiMo keeps the plush bunny rigid during torso motion', () => {
+  const mimo = parseRigManifest(read(new URL('ai-mimo/rig.json', assets)), 'ai-mimo');
+  assert.equal(mimo.parts.find(p => p.id === 'plush_bunny')?.role, 'chest_accessory');
 });
