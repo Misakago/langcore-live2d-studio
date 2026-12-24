@@ -70,7 +70,7 @@ function resolveLocalPartSrc(rawSrc: string, localAssetUrls: ReadonlyMap<string,
     throw new Error(`Invalid local part asset path: "${rawSrc}"`);
   }
   if (LOCAL_SAFE_PART_PATH_RE.test(stripped)) {
-    const direct = localAssetUrls.get(trimmed);
+    const direct = localAssetUrls.get(stripped);
     if (direct) return direct;
   }
   const byRel = localAssetUrls.get(rel) ?? localAssetUrls.get(rel.toLowerCase());
