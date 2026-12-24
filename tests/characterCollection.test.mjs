@@ -32,7 +32,7 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
   const id = entry.name;
   const pack = read(new URL(`${id}/pack.json`, packs));
   if (pack.collection !== 'ai-girls') continue;
-  test(`${id} has independently licensed RGBA layers and working facial anchors`, () => {
+  test(`${id} has independently licensed RGBA layers and working facial and torso anchors`, () => {
     assert.equal(pack.id, id);
     assert.equal(pack.assetBase, `./characters/${id}`);
     assert.ok(credits.includes(`(./${id}/LICENSE.md)`));
@@ -44,7 +44,7 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
     for (const locale of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko']) assert.ok(pack.i18n[locale].name.trim());
 
     const rig = read(new URL(pack.rig, root));
-    parseRigManifest(rig, id);
+    const { bust, capabilities } = parseRigManifest(rig, id);
     const layers = new Map();
     for (const part of rig.parts) {
       assert.ok(!layers.has(part.id), part.id);
@@ -69,6 +69,18 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
       assert.ok(u >= 0 && u < png.width && v >= 0 && v < png.height, name);
       return png.data[(v * png.width + u) * 4 + 3];
     };
+    assert.ok(capabilities.bust && bust?.explicit, 'Expected authored torso physics');
+    assert.ok(bust.right[0] < bust.left[0], 'Left and right are in character space');
+    const [rx, ry] = bust.radius;
+    for (const center of [bust.left, bust.right]) {
+      assert.ok(alpha('jacket_torso', center) > 0, `Torso anchor misses clothing at ${center}`);
+      assert.ok(center[1] - ry > rig.neckPivot[1], 'Torso motion must stay below the neck');
+      for (const { grip } of rig.parts) {
+        if (!grip) continue;
+        const [x, y] = grip.at;
+        assert.ok(Math.hypot((x - center[0]) / rx, (y - center[1]) / ry) >= 1, 'Keep hand grips fixed');
+      }
+    }
     for (const p of rig.parts) {
       if (p.clipBy) assert.ok(layers.has(p.clipBy), p.id);
       if (p.grip) {
