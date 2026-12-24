@@ -205,6 +205,7 @@ import {
   resetHoloCardExitSettings,
   resolvePetCloseResult,
   shouldPauseStudioAgentDriver,
+  shouldSuspendStudioAgentFrameLoop,
 } from './stage/stageModes';
 const LazyStageCastPanel = lazy(() =>
   import('./stage/StageCastPanel').then((m) => ({ default: m.StageCastPanel }))
@@ -4353,6 +4354,8 @@ export function App() {
     });
 
     agentDriverRef.current = engine;
+    const obsBgActive =
+      !isObsMode && obsCountRef.current > 0 && obsIsPrimaryRef.current;
     engine.setPaused(
       shouldPauseStudioAgentDriver({
         petOpen: petOpenRef.current,
@@ -4362,6 +4365,14 @@ export function App() {
           obsCountRef.current > 0 &&
           obsIsPrimaryRef.current &&
           Boolean(obsSocketRef.current?.isOpen()),
+      })
+    );
+    engine.setFrameLoopSuspended(
+      shouldSuspendStudioAgentFrameLoop({
+        isObsMode,
+        documentHidden: typeof document !== 'undefined' && document.hidden,
+        miniStageOpen: miniStageOpenRef.current,
+        obsMirrorStreaming: obsBgActive,
       })
     );
     engine.connect();

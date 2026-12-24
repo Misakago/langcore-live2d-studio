@@ -2367,3 +2367,298 @@ test('Gemini Live CLI finishes turns that end with no audio chunks (tool-call-on
     ]);
   }
 });
+
+test('AgentDriverEngine completes queued audio clips and uploads recordings while frame loop is suspended', async () => {
+  const origWs = globalThis.WebSocket;
+  const origAudio = globalThis.Audio;
+  const origAudioCtx = globalThis.AudioContext;
+  const origMediaRecorder = globalThis.MediaRecorder;
+  const origFetch = globalThis.fetch;
+
+  const sockets = [];
+  const audios = [];
+  const uploads = [];
+  const scheduled = [];
+
+  class FakeWebSocket extends EventTarget {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    constructor(url) {
+      super();
+      this.url = url;
+      this.readyState = 1;
+      this.sent = [];
+      sockets.push(this);
+    }
+    send(data) {
+      this.sent.push(JSON.parse(data));
+    }
+    close() {
+      this.readyState = 3;
+    }
+    deliver(msg) {
+      this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(msg) }));
+    }
+  }
+
+  class FakeAudio extends EventTarget {
+    constructor() {
+      super();
+      this.paused = true;
+      this.ended = false;
+      this.error = null;
+      this.currentTime = 0;
+      this.duration = Number.NaN;
+      this.src = '';
+      audios.push(this);
+    }
+    pause() {
+      this.paused = true;
+    }
+    async play() {
+      this.paused = false;
+    }
+  }
+
+  class FakeMediaRecorder {
+    static isTypeSupported() {
+      return true;
+    }
+    constructor() {
+      this.state = 'inactive';
+      this.ondataavailable = null;
+      this.onstop = null;
+      this.onerror = null;
+    }
+    start() {
+      this.state = 'recording';
+    }
+    stop() {
+      if (this.state === 'inactive') return;
+      this.state = 'inactive';
+      this.ondataavailable?.({ data: new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'video/webm' }) });
+      this.onstop?.();
+    }
+  }
+
+  const clock = withFakePerfNow();
+  globalThis.WebSocket = FakeWebSocket;
+  globalThis.Audio = FakeAudio;
+  globalThis.AudioContext = undefined;
+  globalThis.MediaRecorder = FakeMediaRecorder;
+  globalThis.fetch = async (url, init) => {
+    uploads.push({ url: String(url), method: init?.method, bytes: init?.body?.size ?? 0 });
+    return new Response(JSON.stringify({ ok: true, outputPath: 'exports/bg-clip.webm' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  try {
+    const engine = new AgentDriverEngine({
+      role: 'studio',
+      schedulePlaybackCheck(cb, delay) {
+        const entry = { cb, delay, cancelled: false };
+        scheduled.push(entry);
+        return () => {
+          entry.cancelled = true;
+        };
+      },
+      getCanvas: () => ({ captureStream: () => ({ getTracks: () => [{ stop() {} }] }) }),
+      getCapabilities: () => ({
+        role: 'studio',
+        characterId: 'langcore',
+        availableCharacters: ['langcore'],
+        expressions: ['default'],
+        props: [],
+        canRecord: true,
+      }),
+    });
+
+    engine.setFrameLoopSuspended(true);
+    engine.connect('ws://127.0.0.1:5179/ws/agent-driver?role=studio');
+    const ws = sockets[0];
+    assert.ok(ws);
+
+    // Enqueue Clip 1 (audio + canvas recording) and Clip 2 (duration-only) while hidden (zero sample() calls).
+    ws.deliver({
+      type: 'perform',
+      requestId: 'bg-clip-1',
+      mode: 'queue',
+      allowAudio: true,
+      allowRecord: true,
+      payload: {
+        durationSec: 0.5,
+        speech: { text: 'hello', audioUrl: '/api/agent/audio/bg.wav' },
+        record: { outputPath: 'bg-clip.webm' },
+      },
+    });
+    ws.deliver({
+      type: 'perform',
+      requestId: 'bg-clip-2',
+      mode: 'queue',
+      allowAudio: true,
+      allowRecord: false,
+      payload: { durationSec: 0.4 },
+    });
+
+    await waitFor(() => ws.sent.some((m) => m.event === 'started' && m.requestId === 'bg-clip-1'), 1000, 5);
+    assert.equal(audios.length, 1);
+    const clip1Audio = audios[0];
+
+    // Late loadedmetadata extending durationSec reschedules the completion deadline cleanly.
+    const countBeforeMeta = scheduled.length;
+    clip1Audio.duration = 1.2;
+    clip1Audio.dispatchEvent(new Event('loadedmetadata'));
+    assert.ok(scheduled.length > countBeforeMeta, 'loadedmetadata should reschedule completion');
+    assert.equal(scheduled.at(-1).delay, 1200);
+
+    // Once audio ends past durationSec while hidden, Clip 1 finishes immediately, uploads the recording,
+    // and starts Clip 2 without any animation frame ticks.
+    clock.advance(1250);
+    clip1Audio.ended = true;
+    clip1Audio.dispatchEvent(new Event('ended'));
+
+    await waitFor(() => ws.sent.some((m) => m.event === 'done' && m.requestId === 'bg-clip-1'), 1000, 5);
+    await waitFor(() => ws.sent.some((m) => m.event === 'exported' && m.requestId === 'bg-clip-1'), 1000, 5);
+    assert.equal(uploads.length, 1);
+    assert.match(uploads[0].url, /\/api\/agent\/upload-export\?path=bg-clip\.webm/);
+
+    await waitFor(() => ws.sent.some((m) => m.event === 'started' && m.requestId === 'bg-clip-2'), 1000, 5);
+    const clip2Timer = scheduled.findLast((entry) => !entry.cancelled);
+    assert.ok(clip2Timer, 'clip 2 must schedule a suspended completion check');
+    clock.advance(clip2Timer.delay);
+    clip2Timer.cb();
+
+    await waitFor(() => ws.sent.some((m) => m.event === 'done' && m.requestId === 'bg-clip-2'), 1000, 5);
+    engine.dispose();
+  } finally {
+    clock.restore();
+    globalThis.WebSocket = origWs;
+    globalThis.Audio = origAudio;
+    globalThis.AudioContext = origAudioCtx;
+    globalThis.MediaRecorder = origMediaRecorder;
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('AgentDriverEngine transitions between suspended timer and live frame loop without double completion', async () => {
+  const origWs = globalThis.WebSocket;
+  const sockets = [];
+  const scheduled = [];
+
+  class FakeWebSocket extends EventTarget {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    constructor(url) {
+      super();
+      this.url = url;
+      this.readyState = 1;
+      this.sent = [];
+      sockets.push(this);
+    }
+    send(data) {
+      this.sent.push(JSON.parse(data));
+    }
+    close() {
+      this.readyState = 3;
+    }
+    deliver(msg) {
+      this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(msg) }));
+    }
+  }
+
+  const clock = withFakePerfNow();
+  globalThis.WebSocket = FakeWebSocket;
+  try {
+    const engine = new AgentDriverEngine({
+      role: 'studio',
+      schedulePlaybackCheck(cb, delay) {
+        const entry = { cb, delay, cancelled: false };
+        scheduled.push(entry);
+        return () => {
+          entry.cancelled = true;
+        };
+      },
+      getCanvas: () => null,
+      getCapabilities: () => ({
+        role: 'studio',
+        characterId: 'langcore',
+        availableCharacters: ['langcore'],
+        expressions: ['default'],
+        props: [],
+        canRecord: false,
+      }),
+    });
+
+    engine.connect('ws://127.0.0.1:5179/ws/agent-driver?role=studio');
+    const ws = sockets[0];
+    assert.ok(ws);
+
+    // Start clip 1 in live loop (no completion timer scheduled).
+    ws.deliver({
+      type: 'perform',
+      requestId: 'trans-1',
+      mode: 'queue',
+      allowAudio: true,
+      allowRecord: false,
+      payload: { durationSec: 1.0 },
+    });
+    ws.deliver({
+      type: 'perform',
+      requestId: 'trans-2',
+      mode: 'queue',
+      allowAudio: true,
+      allowRecord: false,
+      payload: { durationSec: 0.5 },
+    });
+    await waitFor(() => ws.sent.some((m) => m.event === 'started' && m.requestId === 'trans-1'), 1000, 5);
+    assert.equal(scheduled.length, 0, 'live loop must not arm suspended timer');
+
+    // Tab hides mid-clip -> timer is armed.
+    clock.advance(400);
+    engine.setFrameLoopSuspended(true);
+    assert.equal(scheduled.length, 1);
+    assert.equal(scheduled[0].cancelled, false);
+    assert.equal(scheduled[0].delay, 600);
+
+    // OBS background worker or Mini Stage resumes live frame loop before deadline -> timer is cancelled.
+    clock.advance(200);
+    engine.setFrameLoopSuspended(false);
+    assert.equal(scheduled[0].cancelled, true, 'resuming live loop must cancel suspended timer');
+    // Stale callback firing after resume must be a no-op.
+    scheduled[0].cb();
+
+    // Live frame loop finishes clip 1 exactly once and starts clip 2 with zero timer armed.
+    clock.advance(450);
+    const working = createDefaultParams();
+    engine.sample(working, 0.016);
+    await waitFor(() => ws.sent.some((m) => m.event === 'started' && m.requestId === 'trans-2'), 1000, 5);
+    assert.equal(
+      ws.sent.filter((m) => m.event === 'done' && m.requestId === 'trans-1').length,
+      1,
+      'trans-1 must emit done exactly once'
+    );
+    assert.equal(scheduled.length, 1, 'live loop must not schedule timer for trans-2');
+
+    // OBS disconnects / Mini Stage closes while hidden -> re-suspending arms timer for clip 2 and finishes once.
+    engine.setFrameLoopSuspended(true);
+    assert.equal(scheduled.length, 2);
+    assert.equal(scheduled[1].cancelled, false);
+    clock.advance(550);
+    scheduled[1].cb();
+    // Duplicate tick or subsequent live sample must never double-complete trans-2.
+    scheduled[1].cb();
+    engine.setFrameLoopSuspended(false);
+    engine.sample(working, 0.016);
+    assert.equal(
+      ws.sent.filter((m) => m.event === 'done' && m.requestId === 'trans-2').length,
+      1,
+      'trans-2 must emit done exactly once'
+    );
+    engine.dispose();
+  } finally {
+    clock.restore();
+    globalThis.WebSocket = origWs;
+  }
+});
