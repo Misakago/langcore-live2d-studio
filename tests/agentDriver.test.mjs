@@ -2541,3 +2541,124 @@ test('AgentDriverEngine completes queued audio clips and uploads recordings whil
     globalThis.fetch = origFetch;
   }
 });
+
+test('AgentDriverEngine transitions between suspended timer and live frame loop without double completion', async () => {
+  const origWs = globalThis.WebSocket;
+  const sockets = [];
+  const scheduled = [];
+
+  class FakeWebSocket extends EventTarget {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    constructor(url) {
+      super();
+      this.url = url;
+      this.readyState = 1;
+      this.sent = [];
+      sockets.push(this);
+    }
+    send(data) {
+      this.sent.push(JSON.parse(data));
+    }
+    close() {
+      this.readyState = 3;
+    }
+    deliver(msg) {
+      this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(msg) }));
+    }
+  }
+
+  const clock = withFakePerfNow();
+  globalThis.WebSocket = FakeWebSocket;
+  try {
+    const engine = new AgentDriverEngine({
+      role: 'studio',
+      schedulePlaybackCheck(cb, delay) {
+        const entry = { cb, delay, cancelled: false };
+        scheduled.push(entry);
+        return () => {
+          entry.cancelled = true;
+        };
+      },
+      getCanvas: () => null,
+      getCapabilities: () => ({
+        role: 'studio',
+        characterId: 'langcore',
+        availableCharacters: ['langcore'],
+        expressions: ['default'],
+        props: [],
+        canRecord: false,
+      }),
+    });
+
+    engine.connect('ws://127.0.0.1:5179/ws/agent-driver?role=studio');
+    const ws = sockets[0];
+    assert.ok(ws);
+
+    // Start clip 1 in live loop (no completion timer scheduled).
+    ws.deliver({
+      type: 'perform',
+      requestId: 'trans-1',
+      mode: 'queue',
+      allowAudio: true,
+      allowRecord: false,
+      payload: { durationSec: 1.0 },
+    });
+    ws.deliver({
+      type: 'perform',
+      requestId: 'trans-2',
+      mode: 'queue',
+      allowAudio: true,
+      allowRecord: false,
+      payload: { durationSec: 0.5 },
+    });
+    await waitFor(() => ws.sent.some((m) => m.event === 'started' && m.requestId === 'trans-1'), 1000, 5);
+    assert.equal(scheduled.length, 0, 'live loop must not arm suspended timer');
+
+    // Tab hides mid-clip -> timer is armed.
+    clock.advance(400);
+    engine.setFrameLoopSuspended(true);
+    assert.equal(scheduled.length, 1);
+    assert.equal(scheduled[0].cancelled, false);
+    assert.equal(scheduled[0].delay, 600);
+
+    // OBS background worker or Mini Stage resumes live frame loop before deadline -> timer is cancelled.
+    clock.advance(200);
+    engine.setFrameLoopSuspended(false);
+    assert.equal(scheduled[0].cancelled, true, 'resuming live loop must cancel suspended timer');
+    // Stale callback firing after resume must be a no-op.
+    scheduled[0].cb();
+
+    // Live frame loop finishes clip 1 exactly once and starts clip 2 with zero timer armed.
+    clock.advance(450);
+    const working = createDefaultParams();
+    engine.sample(working, 0.016);
+    await waitFor(() => ws.sent.some((m) => m.event === 'started' && m.requestId === 'trans-2'), 1000, 5);
+    assert.equal(
+      ws.sent.filter((m) => m.event === 'done' && m.requestId === 'trans-1').length,
+      1,
+      'trans-1 must emit done exactly once'
+    );
+    assert.equal(scheduled.length, 1, 'live loop must not schedule timer for trans-2');
+
+    // OBS disconnects / Mini Stage closes while hidden -> re-suspending arms timer for clip 2 and finishes once.
+    engine.setFrameLoopSuspended(true);
+    assert.equal(scheduled.length, 2);
+    assert.equal(scheduled[1].cancelled, false);
+    clock.advance(550);
+    scheduled[1].cb();
+    // Duplicate tick or subsequent live sample must never double-complete trans-2.
+    scheduled[1].cb();
+    engine.setFrameLoopSuspended(false);
+    engine.sample(working, 0.016);
+    assert.equal(
+      ws.sent.filter((m) => m.event === 'done' && m.requestId === 'trans-2').length,
+      1,
+      'trans-2 must emit done exactly once'
+    );
+    engine.dispose();
+  } finally {
+    clock.restore();
+    globalThis.WebSocket = origWs;
+  }
+});
