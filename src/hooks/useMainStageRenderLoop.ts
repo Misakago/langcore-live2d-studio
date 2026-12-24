@@ -188,6 +188,7 @@ interface MainStageScratch {
   readonly obsEncodeControlBuf: number[];
   readonly obsLastSentFinalBuf: number[];
   readonly obsLastSentControlBuf: number[];
+  obsLastSentCastFlags: number;
   obsLastSentAt: number;
   mirrorStepAt: number;
   mirrorPrevGapMs: number;
@@ -239,6 +240,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       obsEncodeControlBuf: [],
       obsLastSentFinalBuf: [],
       obsLastSentControlBuf: [],
+      obsLastSentCastFlags: -1,
       obsLastSentAt: 0,
       mirrorStepAt: -Infinity,
       mirrorPrevGapMs: 0,
@@ -870,14 +872,21 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         const encodedControl = castActive
           ? encodeParamValues(working, stageScratch.obsEncodeControlBuf)
           : undefined;
+        const castFlags = castActive
+          ? (allowAutoBlink ? 1 : 0) |
+            (lookAtCursor ? 2 : 0) |
+            (lookAtCursorEyesOnly ? 4 : 0)
+          : -1;
         const changed =
           paramsArrayChanged(obsLastSentFinalRef.current, encodedFinal) ||
           (castActive &&
             encodedControl !== undefined &&
             paramsArrayChanged(obsLastSentControlRef.current, encodedControl)) ||
-          (!castActive && obsLastSentControlRef.current !== null);
+          (!castActive && obsLastSentControlRef.current !== null) ||
+          stageScratch.obsLastSentCastFlags !== castFlags;
         if (changed || now - stageScratch.obsLastSentAt >= OBS_FRAME_HEARTBEAT_MS) {
           stageScratch.obsLastSentAt = now;
+          stageScratch.obsLastSentCastFlags = castFlags;
           obsLastSentFinalRef.current = copyNumberArrayInPlace(
             encodedFinal,
             stageScratch.obsLastSentFinalBuf
