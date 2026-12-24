@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -23,6 +23,7 @@ import type { LiveParamStore } from '../engine/liveParamStore';
 import { HeadDirectionPad } from './HeadDirectionPad';
 import type { HeadAngles } from './headDirections';
 import { StudioSlider } from './StudioSlider';
+import { createSliderRafCoalescer, type SliderRafCoalescer } from './sliderCoalescer';
 import { observeLiveControl } from './liveControlVisibility';
 import { useI18n } from '../i18n/translations';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
@@ -60,7 +61,37 @@ const PartLayerRow: React.FC<{
     previewTitle,
     onPreview,
     onChangePartState,
-  }) => (
+  }) => {
+    const partIdRef = useRef(part.id);
+    partIdRef.current = part.id;
+    const onChangePartStateRef = useRef(onChangePartState);
+    onChangePartStateRef.current = onChangePartState;
+
+    const opacityCoalescerRef = useRef<SliderRafCoalescer<number> | null>(null);
+    if (!opacityCoalescerRef.current) {
+      opacityCoalescerRef.current = createSliderRafCoalescer<number>((nextOpacity) => {
+        onChangePartStateRef.current(partIdRef.current, { opacity: nextOpacity });
+      });
+    }
+
+    useEffect(() => {
+      const coalescer = opacityCoalescerRef.current;
+      return () => {
+        coalescer?.cancel();
+      };
+    }, []);
+
+    const handleOpacityChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+      const next = parseFloat(e.target.value);
+      if (!Number.isFinite(next)) return;
+      opacityCoalescerRef.current?.push(next);
+    }, []);
+
+    const handleOpacityFlush = useCallback(() => {
+      opacityCoalescerRef.current?.flush();
+    }, []);
+
+    return (
     <div
       className="part-row-optimized px-2.5 py-2 flex flex-col gap-1 transition-opacity"
       style={{
@@ -127,9 +158,13 @@ const PartLayerRow: React.FC<{
             className="studio-slider"
             min={0}
             max={1}
-            step={0.02}
+            step={0.01}
             value={opacity}
-            onChange={(e) => onChangePartState(part.id, { opacity: parseFloat(e.target.value) })}
+            onChange={handleOpacityChange}
+            onPointerUp={handleOpacityFlush}
+            onPointerCancel={handleOpacityFlush}
+            onKeyUp={handleOpacityFlush}
+            onBlur={handleOpacityFlush}
           />
           <span className="font-mono-num text-[10px] w-8 text-right text-[var(--md-sys-color-on-surface-variant)]">
             {Math.round(opacity * 100)}%
@@ -137,7 +172,8 @@ const PartLayerRow: React.FC<{
         </div>
       )}
     </div>
-  )
+    );
+  }
 );
 
 interface LayerEditorProps {
@@ -425,6 +461,47 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
   }
 );
 
+type NumericPhysicsKey =
+  | 'eyeJellyIntensity'
+  | 'clothIntensity'
+  | 'hairStiffness'
+  | 'hairDamping'
+  | 'earBounce'
+  | 'bustIntensity'
+  | 'bustSoftness'
+  | 'breathSpeed'
+  | 'blinkInterval';
+
+const PhysicsSliderRow: React.FC<{
+  field: NumericPhysicsKey;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  defaultValue: number;
+  unit?: string;
+  onChangePhysics: (patch: Partial<PhysicsConfig>) => void;
+}> = React.memo(({ field, label, value, min, max, step, defaultValue, unit, onChangePhysics }) => {
+  const handleChange = useCallback(
+    (v: number) => onChangePhysics({ [field]: v }),
+    [field, onChangePhysics]
+  );
+
+  return (
+    <StudioSlider
+      label={label}
+      value={value}
+      min={min}
+      max={max}
+      step={step}
+      defaultValue={defaultValue}
+      unit={unit}
+      onChange={handleChange}
+    />
+  );
+});
+
 interface PhysicsEditorProps {
   capabilities: RigCapabilities;
   physicsConfig: PhysicsConfig;
@@ -528,83 +605,92 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             border: '1px solid var(--md-sys-color-outline-variant)',
           }}
         >
-          <StudioSlider
+          <PhysicsSliderRow
+            field="eyeJellyIntensity"
             label={t.eyeJelly}
             value={physicsConfig.eyeJellyIntensity}
             min={0}
             max={2.0}
             step={0.05}
             defaultValue={1.15}
-            onChange={(v) => onChangePhysics({ eyeJellyIntensity: v })}
+            onChangePhysics={onChangePhysics}
           />
-          <StudioSlider
+          <PhysicsSliderRow
+            field="clothIntensity"
             label={t.clothIntensity}
             value={physicsConfig.clothIntensity}
             min={0}
             max={2.0}
             step={0.05}
             defaultValue={1.15}
-            onChange={(v) => onChangePhysics({ clothIntensity: v })}
+            onChangePhysics={onChangePhysics}
           />
-          <StudioSlider
+          <PhysicsSliderRow
+            field="hairStiffness"
             label={t.hairStiffness}
             value={physicsConfig.hairStiffness}
             min={0.2}
             max={2.0}
             step={0.05}
             defaultValue={1.0}
-            onChange={(v) => onChangePhysics({ hairStiffness: v })}
+            onChangePhysics={onChangePhysics}
           />
-          <StudioSlider
+          <PhysicsSliderRow
+            field="hairDamping"
             label={t.hairDamping}
             value={physicsConfig.hairDamping}
             min={0.2}
             max={1.5}
             step={0.01}
             defaultValue={0.72}
-            onChange={(v) => onChangePhysics({ hairDamping: v })}
+            onChangePhysics={onChangePhysics}
           />
-          <StudioSlider
+          <PhysicsSliderRow
+            field="earBounce"
             label={t.earBounce}
             value={physicsConfig.earBounce}
             min={0}
             max={2.0}
             step={0.05}
             defaultValue={1.1}
-            onChange={(v) => onChangePhysics({ earBounce: v })}
+            onChangePhysics={onChangePhysics}
           />
           {capabilities.bust && (
             <>
-              <StudioSlider
+              <PhysicsSliderRow
+                field="bustIntensity"
                 label={t.bustIntensity}
                 value={physicsConfig.bustIntensity}
                 min={0}
                 max={2.0}
                 step={0.05}
                 defaultValue={1.0}
-                onChange={(v) => onChangePhysics({ bustIntensity: v })}
+                onChangePhysics={onChangePhysics}
               />
-              <StudioSlider
+              <PhysicsSliderRow
+                field="bustSoftness"
                 label={t.bustSoftness}
                 value={physicsConfig.bustSoftness}
                 min={0.5}
                 max={1.8}
                 step={0.05}
                 defaultValue={1.0}
-                onChange={(v) => onChangePhysics({ bustSoftness: v })}
+                onChangePhysics={onChangePhysics}
               />
             </>
           )}
-          <StudioSlider
+          <PhysicsSliderRow
+            field="breathSpeed"
             label={t.breathSpeed}
             value={physicsConfig.breathSpeed}
             min={0.4}
             max={2.0}
             step={0.05}
             defaultValue={1.0}
-            onChange={(v) => onChangePhysics({ breathSpeed: v })}
+            onChangePhysics={onChangePhysics}
           />
-          <StudioSlider
+          <PhysicsSliderRow
+            field="blinkInterval"
             label={t.blinkInterval}
             value={physicsConfig.blinkInterval}
             min={1.5}
@@ -612,7 +698,7 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             step={0.1}
             defaultValue={3.4}
             unit="s"
-            onChange={(v) => onChangePhysics({ blinkInterval: v })}
+            onChangePhysics={onChangePhysics}
           />
         </div>
       </div>

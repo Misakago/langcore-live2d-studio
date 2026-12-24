@@ -1,5 +1,10 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { useI18n } from '../i18n/translations';
+import {
+  computeSliderFillTransform,
+  createSliderRafCoalescer,
+  type SliderRafCoalescer,
+} from './sliderCoalescer';
 
 interface StudioSliderProps {
   ref?: React.Ref<HTMLDivElement>;
@@ -31,9 +36,37 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   onChange,
 }) => {
   const { t } = useI18n();
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const coalescerRef = useRef<SliderRafCoalescer<number> | null>(null);
+  if (!coalescerRef.current) {
+    coalescerRef.current = createSliderRafCoalescer<number>((next) => {
+      onChangeRef.current?.(next);
+    });
+  }
+
+  useEffect(() => {
+    const coalescer = coalescerRef.current;
+    return () => {
+      coalescer?.cancel();
+    };
+  }, []);
+
+  const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const next = parseFloat(e.target.value);
+    if (!Number.isFinite(next)) return;
+    coalescerRef.current?.push(next);
+  }, []);
+
+  const handleFlush = useCallback(() => {
+    coalescerRef.current?.flush();
+  }, []);
+
   const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
   const hasZeroCenter = min < 0 && max > 0;
   const zeroPct = hasZeroCenter ? ((0 - min) / (max - min)) * 100 : 0;
+  const { transform: fillTransform } = computeSliderFillTransform(pct, hasZeroCenter, zeroPct);
 
   const formatted =
     Math.abs(step) >= 0.5
@@ -67,35 +100,23 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
       </div>
 
       <div className="relative flex items-center h-5">
-        {/* Visual MD3 active track behind transparent range track */}
+        {/* Visual MD3 active track behind transparent range track (GPU transform avoids per-frame layout reflow) */}
         <div
           className="pointer-events-none absolute left-0 right-0 h-[6px] rounded-full overflow-hidden"
           style={{ background: 'var(--md-sys-color-surface-container-highest)' }}
         >
-          {hasZeroCenter ? (
-            <div
-              className="absolute top-0 bottom-0 rounded-full"
-              style={{
-                left: `${Math.min(zeroPct, pct)}%`,
-                width: `${Math.abs(pct - zeroPct)}%`,
-                background: readOnly
-                  ? 'var(--md-sys-color-secondary)'
-                  : 'var(--md-sys-color-primary)',
-                opacity: readOnly ? 0.8 : 1,
-              }}
-            />
-          ) : (
-            <div
-              className="absolute top-0 bottom-0 left-0 rounded-full"
-              style={{
-                width: `${pct}%`,
-                background: readOnly
-                  ? 'var(--md-sys-color-secondary)'
-                  : 'var(--md-sys-color-primary)',
-                opacity: readOnly ? 0.8 : 1,
-              }}
-            />
-          )}
+          <div
+            className="absolute inset-0"
+            style={{
+              transform: fillTransform,
+              transformOrigin: 'left center',
+              willChange: 'transform',
+              background: readOnly
+                ? 'var(--md-sys-color-secondary)'
+                : 'var(--md-sys-color-primary)',
+              opacity: readOnly ? 0.8 : 1,
+            }}
+          />
         </div>
 
         {/* Apple HIG center zero-detent tick */}
@@ -120,7 +141,11 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
           step={step}
           value={value}
           disabled={readOnly}
-          onChange={(e) => onChange?.(parseFloat(e.target.value))}
+          onChange={handleInputChange}
+          onPointerUp={handleFlush}
+          onPointerCancel={handleFlush}
+          onKeyUp={handleFlush}
+          onBlur={handleFlush}
           style={{
             opacity: readOnly ? 0.55 : 1,
             cursor: readOnly ? 'default' : 'pointer',
