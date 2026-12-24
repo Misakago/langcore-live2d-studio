@@ -6,6 +6,9 @@ const MIN_PET_WIDTH = 120;
 const MAX_PET_WIDTH = 900;
 const PET_ASPECT_RATIO = DEFAULT_PET_WIDTH / DEFAULT_PET_HEIGHT;
 const DEFAULT_MARGIN = 24;
+const MIN_VISIBLE_RATIO = 0.4;
+// getBounds() can report a few DIP more than requested at fractional display scales.
+const ROUNDING_TOLERANCE = 4;
 
 function clampPetSize(width, _height) {
   const safeW = Number.isFinite(width) ? width : DEFAULT_PET_WIDTH;
@@ -86,7 +89,36 @@ function unionIntersectionArea(candidate, displays) {
   return total;
 }
 
-function validateBoundsOnDisplays(saved, displays, primaryWorkArea) {
+function getVisibleRatio(bounds, workAreas) {
+  return unionIntersectionArea(bounds, workAreas) / (bounds.width * bounds.height);
+}
+
+/**
+ * Bring the pet back onto the current displays after they changed. Bounds that still fit and are
+ * mostly visible stay as they are, so a pet tucked against an edge is not moved.
+ */
+function fitBoundsToDisplays(bounds, workAreas, primaryWorkArea) {
+  let area = primaryWorkArea;
+  let bestOverlap = 0;
+  for (const candidate of workAreas) {
+    const overlap = unionIntersectionArea(bounds, [candidate]);
+    if (overlap > bestOverlap) {
+      bestOverlap = overlap;
+      area = candidate;
+    }
+  }
+  const oversized =
+    bounds.width > area.width + ROUNDING_TOLERANCE || bounds.height > area.height + ROUNDING_TOLERANCE;
+  if (!oversized && getVisibleRatio(bounds, workAreas) >= MIN_VISIBLE_RATIO) return bounds;
+  return clampBoundsToWorkArea(bounds.x, bounds.y, clampSizeToWorkArea(bounds, area), area);
+}
+
+function boundsClose(a, b) {
+  return ['x', 'y', 'width', 'height'].every((key) => Math.abs(a[key] - b[key]) <= ROUNDING_TOLERANCE);
+}
+
+/** Returns saved bounds with a valid pet size, or null when they are unusable. */
+function normalizeSavedBounds(saved) {
   if (
     !saved ||
     !Number.isFinite(saved.x) ||
@@ -94,23 +126,26 @@ function validateBoundsOnDisplays(saved, displays, primaryWorkArea) {
     !Number.isFinite(saved.width) ||
     !Number.isFinite(saved.height)
   ) {
-    return getDefaultBounds(primaryWorkArea);
+    return null;
   }
 
   const size = clampPetSize(saved.width, saved.height);
-  const candidate = {
+  return {
     x: Math.round(saved.x),
     y: Math.round(saved.y),
     width: size.width,
     height: size.height,
   };
+}
 
-  const totalArea = candidate.width * candidate.height;
+function validateBoundsOnDisplays(saved, displays, primaryWorkArea) {
+  const candidate = normalizeSavedBounds(saved);
+  if (!candidate) return getDefaultBounds(primaryWorkArea);
+
   const list = Array.isArray(displays) && displays.length > 0 ? displays : [primaryWorkArea];
-  const visibleArea = unionIntersectionArea(candidate, list);
 
-  if (totalArea > 0 && visibleArea / totalArea >= 0.4) {
-    return candidate;
+  if (getVisibleRatio(candidate, list) >= MIN_VISIBLE_RATIO) {
+    return fitBoundsToDisplays(candidate, list, primaryWorkArea);
   }
 
   return getDefaultBounds(primaryWorkArea);
@@ -197,7 +232,10 @@ module.exports = {
   DEFAULT_MARGIN,
   clampPetSize,
   getDefaultBounds,
+  boundsClose,
+  normalizeSavedBounds,
   validateBoundsOnDisplays,
+  fitBoundsToDisplays,
   scaleBoundsFromCenter,
   scaleBoundsFromBottomCenter,
   scaleBoundsFromTopLeft,
