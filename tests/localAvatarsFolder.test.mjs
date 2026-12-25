@@ -400,7 +400,7 @@ test('custom avatar.candidates paths load, while unsafe, oversized, and missing 
   }
 });
 
-test('pre-fetch ID collision skips rig.json and textures,and textureRel blocks prefix bypasses while preserving my_parts/', async () => {
+test('pre-fetch ID collision skips rig.json and textures, and textureRel blocks prefix bypasses while preserving my_parts/', async () => {
   const b = blobs();
   const makeRigWithSrc = (id, src) => ({
     ...rigJson(id),
