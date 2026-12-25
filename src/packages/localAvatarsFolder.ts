@@ -49,7 +49,6 @@ const MAX_LOCAL_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_LOCAL_IMAGE_BYTES = 20 * 1024 * 1024;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 const TEXTURE_RE = /\.(?:png|webp)$/i;
-const AVATAR_FILES = new Set(['avatar.png', 'avatar.webp']);
 
 /** Resolves a relative path of safe segments under `baseUrl`, or null when it could escape it. */
 function resolveInside(baseUrl: string, rel: string): string | null {
@@ -60,22 +59,25 @@ function resolveInside(baseUrl: string, rel: string): string | null {
   return url.origin === base.origin && url.href.startsWith(base.href) ? url.href : null;
 }
 
-/** Same `./` stripping and `parts/` re-rooting as the local rig parser applies to `parts[].src`. */
-function textureRel(rawSrc: string): string | null {
-  const trimmed = rawSrc.trim();
+/**
+ * Safe image paths a rig or avatar reference can point to, in the order the local pack parser looks
+ * them up: the path as written, then the same path re-rooted at `parts/`.
+ */
+function imageRels(folderUrl: string, rawPath: string): string[] {
+  const trimmed = rawPath.trim();
   if (
     !trimmed ||
     trimmed.includes('..') ||
     trimmed.startsWith('/') ||
     /[\\:?#%\u0000-\u001f\u007f]/.test(trimmed)
   ) {
-    return null;
+    return [];
   }
-  let rel = trimmed.replace(/^(?:\.\/)+/, '');
-  if (rel.startsWith('/')) return null;
-  const partsIdx = rel.indexOf('/parts/');
-  if (partsIdx >= 0) rel = rel.slice(partsIdx + 1);
-  return TEXTURE_RE.test(rel) ? rel : null;
+  const direct = trimmed.replace(/^(?:\.\/)+/, '');
+  if (direct.startsWith('/') || !TEXTURE_RE.test(direct)) return [];
+  const partsIdx = direct.lastIndexOf('/parts/');
+  const rels = partsIdx >= 0 ? [direct, direct.slice(partsIdx + 1)] : [direct];
+  return rels.filter((rel) => resolveInside(folderUrl, rel) !== null);
 }
 
 export function parseLocalAvatarsIndex(raw: unknown, indexUrl: string): LocalAvatarsIndex {
@@ -202,35 +204,46 @@ async function fetchFolderEntries(
     throw new Error(`${rigUrl} has more than ${PACKAGE_LIMITS.maxRemoteRigParts} parts`);
   }
 
-  const textures = new Set<string>();
+  const textures: string[][] = [];
   for (const part of rig.parts) {
     if (!isRecord(part) || typeof part.src !== 'string') continue;
-    const rel = textureRel(part.src);
-    if (!rel) throw new Error(`unsafe texture path "${part.src}"`);
-    textures.add(rel);
+    const rels = imageRels(folder.url, part.src);
+    if (rels.length === 0) throw new Error(`unsafe texture path "${part.src}"`);
+    textures.push(rels);
   }
   const avatarCandidates =
     isRecord(pack.avatar) && Array.isArray(pack.avatar.candidates) ? pack.avatar.candidates : [];
   const avatars = avatarCandidates
     .filter((c): c is string => typeof c === 'string')
-    .map((c) => c.trim().replace(/^\.\//, ''))
-    .filter((c) => AVATAR_FILES.has(c) && !textures.has(c));
+    .map((c) => imageRels(folder.url, c))
+    .filter((rels) => rels.length > 0);
 
-  const required = Promise.all(
-    [...textures].map(async (rel) => ({
-      path: rel,
-      bytes: await fetchBytes(fetchFn, inside(rel), 'image', timeoutMs, signal),
-    }))
-  );
+  // Textures and avatars may name the same file, so each path is requested once.
+  const requested = new Map<string, Promise<LocalPackageFileEntry>>();
+  const fetchImage = (rel: string): Promise<LocalPackageFileEntry> => {
+    let entry = requested.get(rel);
+    if (!entry) {
+      entry = fetchBytes(fetchFn, inside(rel), 'image', timeoutMs, signal).then((bytes) => ({ path: rel, bytes }));
+      requested.set(rel, entry);
+    }
+    return entry;
+  };
+  const fetchFirstPresent = async ([rel, fallback]: string[]): Promise<LocalPackageFileEntry> => {
+    try {
+      return await fetchImage(rel);
+    } catch (err) {
+      if (!fallback || !(err instanceof AbsentFile)) throw err;
+      return fetchImage(fallback);
+    }
+  };
+
+  const required = Promise.all(textures.map(fetchFirstPresent));
   const optional = Promise.all(
-    [...new Set(avatars)].map((rel) =>
-      fetchBytes(fetchFn, inside(rel), 'image', timeoutMs, signal).then(
-        (bytes) => ({ path: rel, bytes }),
-        (err) => {
-          if (err instanceof AbortedFetch || signal?.aborted) throw new AbortedFetch();
-          return null;
-        }
-      )
+    avatars.map((rels) =>
+      fetchFirstPresent(rels).catch((err) => {
+        if (err instanceof AbortedFetch || signal?.aborted) throw new AbortedFetch();
+        return null;
+      })
     )
   );
   const [images, avatarImages] = await Promise.all([required, optional]);

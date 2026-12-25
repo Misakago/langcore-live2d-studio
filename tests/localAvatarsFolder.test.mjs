@@ -315,7 +315,92 @@ test('caller AbortSignal cancels in-flight fetch, skips remaining folders, and r
   assert.ok(!baseHost.requests.some((u) => u.includes('/third/')), 'remaining folders must not be fetched');
 });
 
-test('pre-fetch ID collision skips rig.json and textures, and textureRel blocks prefix bypasses while preserving my_parts/', async () => {
+test('textures load from the path written in the rig first and from parts/ only when that file is missing', async () => {
+  const b = blobs();
+  const base = `${ORIGIN}/app/avatars/nested`;
+  const png = (byte) => ({ status: 200, type: 'image/png', body: new Uint8Array([...PNG, byte]) });
+  const host = makeHost({
+    [INDEX_URL]: json({ packs: ['nested'] }),
+    [`${base}/pack.json`]: json(packJson('nested')),
+    [`${base}/rig.json`]: json({
+      ...rigJson('nested'),
+      parts: [
+        part('body', './art/parts/body.png', 0),
+        part('face', './characters/nested/parts/face.png', 1),
+        part('hair', 'My Character/parts/hair.png', 2),
+      ],
+    }),
+    [`${base}/art/parts/body.png`]: png(1),
+    [`${base}/parts/body.png`]: png(2),
+    [`${base}/parts/face.png`]: png(3),
+    [`${base}/parts/hair.png`]: png(4),
+  });
+
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch: host.fetch,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.deepEqual(result.failures, []);
+  const { assetUrls } = result.packs[0].localSource;
+  const lastByte = (rel) => b.live.get(assetUrls.get(rel)).bytes.at(-1);
+  assert.equal(lastByte('art/parts/body.png'), 1);
+  assert.equal(lastByte('parts/face.png'), 3);
+  assert.equal(lastByte('parts/hair.png'), 4);
+  assert.equal(new Set(host.requests).size, host.requests.length, 'each file is requested once');
+});
+
+test('custom avatar.candidates paths load, while unsafe, oversized, and missing ones are skipped', async () => {
+  const b = blobs();
+  const base = `${ORIGIN}/app/avatars/portrait`;
+  const host = makeHost({
+    [INDEX_URL]: json({ packs: ['portrait'] }),
+    ...packFiles('portrait', 'portrait'),
+    [`${base}/pack.json`]: json({
+      ...packJson('portrait'),
+      avatar: {
+        candidates: [
+          '../other/avatar.png',
+          '/abs/avatar.png',
+          'https://evil.example/avatar.png',
+          'images/portrait.svg',
+          'images/missing.png',
+          'images/huge.png',
+          './images/portrait.png',
+          './art/parts/portrait.webp',
+        ],
+      },
+    }),
+    [`${base}/images/huge.png`]: { status: 200, type: 'image/png', body: new Uint8Array(20 * 1024 * 1024 + 1) },
+    [`${base}/images/portrait.png`]: { status: 200, type: 'image/png', body: PNG },
+    [`${base}/parts/portrait.webp`]: { status: 200, type: 'image/webp', body: WEBP },
+  });
+
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch: host.fetch,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.deepEqual(result.failures, []);
+  const [pack] = result.packs;
+  assert.deepEqual(pack.avatar.candidates, [
+    pack.localSource.assetUrls.get('images/portrait.png'),
+    pack.localSource.assetUrls.get('parts/portrait.webp'),
+  ]);
+  assert.ok(!pack.localSource.assetUrls.has('images/huge.png'));
+  for (const url of host.requests) {
+    assert.ok(url === INDEX_URL || url.startsWith(`${base}/`), url);
+    assert.ok(!url.endsWith('.svg'), url);
+  }
+});
+
+test('pre-fetch ID collision skips rig.json and textures,and textureRel blocks prefix bypasses while preserving my_parts/', async () => {
   const b = blobs();
   const makeRigWithSrc = (id, src) => ({
     ...rigJson(id),
@@ -335,7 +420,7 @@ test('pre-fetch ID collision skips rig.json and textures, and textureRel blocks 
     [`${ORIGIN}/app/avatars/bslash-bypass/rig.json`]: json(makeRigWithSrc('bslash_bypass', 'a\\parts/body.png')),
     [`${ORIGIN}/app/avatars/ctrl-bypass/pack.json`]: json(packJson('ctrl_bypass')),
     [`${ORIGIN}/app/avatars/ctrl-bypass/rig.json`]: json(makeRigWithSrc('ctrl_bypass', 'a\u0000/parts/body.png')),
-    [`${baseMyParts}/pack.json`]: json(packJson('custom_dir')),
+    [`${baseMyParts}/pack.json`]: json({ ...packJson('custom_dir'), avatar: { candidates: ['avatar.png'] } }),
     [`${baseMyParts}/rig.json`]: json(makeRigWithSrc('custom_dir', 'my_parts/body.png')),
     [`${baseMyParts}/my_parts/body.png`]: { status: 200, type: 'image/png', body: PNG },
   });
