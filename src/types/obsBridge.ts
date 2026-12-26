@@ -69,6 +69,7 @@ export interface ObsLiveFrame {
   control?: number[];
   allowAutoBlink?: boolean;
   lookAtCursor?: boolean;
+  lookAtCursorEyesOnly?: boolean;
   /** Timestamp of Studio's last physics reset. An OBS source with local physics resets once per new value. */
   physicsResetSeq?: number;
   /** Device gravity / shake Studio fed its own physics this frame (gyro mode), for OBS local physics. */

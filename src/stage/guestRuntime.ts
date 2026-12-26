@@ -151,7 +151,8 @@ export class GuestActorRuntime {
     physicsConfig: PhysicsConfig,
     allowAutoBlink: boolean,
     externalForce: PhysicsExternalForce | undefined,
-    lookAtCursor: boolean
+    lookAtCursor: boolean,
+    lookAtCursorEyesOnly = false
   ): void {
     const renderer = this.renderer;
     if (!renderer || !this.ready) return;
@@ -163,7 +164,7 @@ export class GuestActorRuntime {
       else Object.assign(this.scratch, frame);
       if (lookAtCursor) {
         const shift = actor.offsetX * stageView.zoom;
-        applyLookShift(this.scratch, actor.mirror ? -shift : shift);
+        applyLookShift(this.scratch, actor.mirror ? -shift : shift, lookAtCursorEyesOnly);
       }
       Object.assign(this.held, this.scratch);
       input = this.scratch;
