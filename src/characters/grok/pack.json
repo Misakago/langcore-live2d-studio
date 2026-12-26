@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "grok",
+  "creator": {
+    "name": "guxixi278",
+    "url": "https://github.com/guxixi278"
+  },
+  "order": 16,
+  "accent": "#2563EB",
+  "assetBase": "./characters/grok",
+  "rig": "rig.json",
+  "avatar": {
+    "candidates": [
+      "avatar.png",
+      "parts/face_base.png"
+    ],
+    "badgeStyle": "portrait"
+  },
+  "render": {
+    "bangsShadow": {
+      "alpha": 0.09,
+      "offsetY": 5.5
+    }
+  },
+  "license": "CC-BY-NC-ND-4.0",
+  "i18n": {
+    "zh-CN": {
+      "name": "Grok",
+      "studioTitle": "Grok Studio",
+      "tagline": "金发双马尾 · 黑金哥特裙正常比例 · 26 件（NB3 逐层生成）",
+      "featureHint": "月亮皇冠、蝴蝶结蝙蝠翼与双马尾摆动",
+      "keywords": "Grok grok 双马尾 哥特 换角色"
+    },
+    "zh-TW": {
+      "name": "Grok",
+      "studioTitle": "Grok Studio",
+      "tagline": "金髮雙馬尾 · 黑金哥德裙正常比例 · 26 件（NB3 逐層生成）",
+      "featureHint": "月亮皇冠、蝴蝶結蝙蝠翼與雙馬尾擺動",
+      "keywords": "Grok grok 雙馬尾 哥德 換角色"
+    },
+    "en": {
+      "name": "Grok",
+      "studioTitle": "Grok Studio",
+      "tagline": "Blonde twintails, black-and-gold gothic dress, normal proportions, 26 parts (NB3 layered)",
+      "featureHint": "Moon crown, bow bat-wings and twintails sway",
+      "keywords": "grok twintails gothic switch character"
+    },
+    "ja": {
+      "name": "Grok",
+      "studioTitle": "Grok Studio",
+      "tagline": "金髪ツインテール · 黒金ゴシックドレス通常比率 · 26パーツ（NB3レイヤー生成）",
+      "featureHint": "月冠、リボン蝙蝠翼とツインテールの揺れ",
+      "keywords": "Grok grok ツインテール ゴシック キャラ切替"
+    },
+    "ko": {
+      "name": "Grok",
+      "studioTitle": "Grok Studio",
+      "tagline": "금발 트윈테일 · 블랙골드 고딕 드레스 정상 비율 · 26파츠（NB3 레이어 생성）",
+      "featureHint": "달 왕관, 리본 박쥐 날개와 트윈테일 흔들림",
+      "keywords": "Grok grok 트윈테일 고딕 캐릭터 전환"
+    }
+  }
+}
