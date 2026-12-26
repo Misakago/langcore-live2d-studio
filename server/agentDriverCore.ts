@@ -1,14 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import {
   createReadStream as fsCreateReadStream,
   createWriteStream as fsCreateWriteStream,
   existsSync,
   mkdirSync,
   realpathSync,
+  renameSync,
   statSync,
 } from 'node:fs';
-import { rename, unlink } from 'node:fs/promises';
+import { unlink } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { AGENT_QUEUE_CAPACITY, UPLOAD_EXPORT_TIMEOUT_MS } from '../src/types/agentDriver.ts';
 import type {
   AgentClientCapabilities,
   AgentClientInfo,
@@ -357,6 +360,17 @@ interface ConnectedClient {
   capabilities: AgentClientCapabilities;
 }
 
+interface Playback {
+  owner: ConnectedClient;
+  requestId: string;
+  target: AgentTarget;
+  phase: 'sent' | 'queued' | 'started' | 'uploading' | 'stopping';
+  state?: AgentSemanticState;
+  outputPath?: string;
+  committed?: boolean;
+  expiry?: NodeJS.Timeout;
+}
+
 function makeDefaultCapabilities(role: AgentClientRole): AgentClientCapabilities {
   return {
     role,
@@ -399,7 +413,8 @@ function sanitizeCapabilities(
     availableCharacters,
     expressions,
     props,
-    canRecord: Boolean(obj.canRecord),
+    supportsPlaybackId: obj.supportsPlaybackId === true,
+    canRecord: Boolean(obj.canRecord) && obj.supportsPlaybackId === true,
     ...(obj.paused === true ? { paused: true } : {}),
   };
 }
@@ -419,10 +434,17 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
 
   let currentState: AgentSemanticState = 'idle';
   let cachedStatePatch: AgentStateRequest | null = null;
-  let activeRequestId: string | null = null;
-  let activeRequestClientId: string | null = null;
-  let queueLength = 0;
+  // A caller may reuse requestId. Each delivery has one owner through the final file commit.
+  const playbacks = new Map<string, Playback>();
+  // Only live, standalone HTTP uploads need a separate claim. A new recording
+  // retires that claim even if it finishes before the older request body does.
+  const directUploads = new Map<string, IncomingMessage>();
   let lastEvent: AgentRuntimeEvent | null = null;
+
+  function forgetPlayback(id: string): void {
+    clearTimeout(playbacks.get(id)?.expiry);
+    playbacks.delete(id);
+  }
 
   function nextRequestId(prefix: string, explicit?: unknown): string {
     if (typeof explicit === 'string' && explicit.trim().length > 0) {
@@ -473,6 +495,30 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     return primary && primary.ws.readyState === WS_OPEN ? [primary] : [];
   }
 
+  function interruptPlaybacks(
+    target: AgentTarget,
+    targets: ConnectedClient[],
+    requestId: string,
+    replacementPath?: string
+  ): void {
+    const formerOwners = new Set<ConnectedClient>();
+    for (const [id, p] of playbacks) {
+      const direct = targets.includes(p.owner);
+      if (!direct && !(target === 'primary' && p.target === 'primary')) continue;
+      if (p.phase === 'uploading') {
+        // Stopping playback leaves finished recordings alone unless replacing the file.
+        if (replacementPath && p.outputPath === replacementPath) forgetPlayback(id);
+        continue;
+      }
+      p.phase = 'stopping';
+      p.outputPath = undefined;
+      if (!direct) formerOwners.add(p.owner);
+    }
+    for (const owner of formerOwners) {
+      safeSend(owner.ws, { type: 'interrupt', requestId, resetState: false, primaryOnly: true });
+    }
+  }
+
   function getStatus(): AgentStatusResponse {
     reconcilePrimary();
     const list: AgentClientInfo[] = [];
@@ -485,13 +531,19 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         ...c.capabilities,
       });
     }
+    let active: Playback | undefined;
+    let queueLength = 0;
+    for (const p of playbacks.values()) {
+      if (p.phase === 'queued') queueLength++;
+      if (p.phase === 'started' && (!active || p.owner.clientId === primaryClientId)) active = p;
+    }
     return {
       ok: true,
       connectedClients: list.length,
       primaryClientId,
       clients: list,
-      state: currentState,
-      activeRequestId,
+      state: active?.state ?? currentState,
+      activeRequestId: active?.requestId ?? null,
       queueLength,
       lastEvent,
     };
@@ -542,6 +594,37 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       }
 
       if (msg.type === 'event') {
+        let playbackId = msg.playbackId;
+        if (!playbackId && !entry.capabilities.supportsPlaybackId && msg.event !== 'state') {
+          // Older renderers only echo requestId. Dispatch enforces uniqueness per owner.
+          for (const [id, p] of playbacks) {
+            if (p.owner === entry && p.requestId === msg.requestId) {
+              playbackId = id;
+              break;
+            }
+          }
+        }
+        if (playbackId) {
+          const p = playbacks.get(playbackId);
+          // Mirrored windows can finish much earlier than the window playing the audio.
+          if (!p || p.owner !== entry || p.requestId !== msg.requestId) return;
+          if (p.phase === 'stopping' && msg.event !== 'interrupted') {
+            if (msg.event === 'done' || msg.event === 'error') forgetPlayback(playbackId);
+            return;
+          }
+          if (msg.event === 'started' || msg.event === 'queued') {
+            p.phase = msg.event;
+            if (msg.state && VALID_SEMANTIC_STATES.has(msg.state)) p.state = msg.state;
+          } else if (msg.event === 'done' && p.outputPath) {
+            p.phase = 'uploading';
+          } else if (msg.event === 'error' && msg.component && p.phase !== 'uploading') {
+            if (msg.component === 'recording') p.outputPath = undefined;
+          } else {
+            forgetPlayback(playbackId);
+          }
+        } else if (msg.event !== 'state' && msg.event !== 'interrupted') {
+          return;
+        }
         const evt: AgentRuntimeEvent = {
           clientId,
           role: entry.role,
@@ -554,33 +637,26 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           ts: typeof msg.ts === 'number' ? msg.ts : Date.now(),
         };
         lastEvent = evt;
-        if (typeof msg.queueLength === 'number' && !(entry.capabilities.paused && msg.event === 'state')) {
-          queueLength = Math.max(0, msg.queueLength);
-        }
-        if (msg.state && VALID_SEMANTIC_STATES.has(msg.state)) {
+        if (msg.event === 'state' && msg.state && VALID_SEMANTIC_STATES.has(msg.state)) {
           currentState = msg.state;
-        }
-        if (msg.event === 'started' && msg.requestId) {
-          activeRequestId = msg.requestId;
-          activeRequestClientId = clientId;
-        } else if (
-          (msg.event === 'done' || msg.event === 'interrupted' || msg.event === 'error') &&
-          (!msg.requestId || activeRequestId === msg.requestId)
-        ) {
-          activeRequestId = null;
-          activeRequestClientId = null;
         }
       }
     });
 
     const cleanup = () => {
-      clients.delete(clientId);
-      if (activeRequestClientId === clientId) {
-        activeRequestId = null;
-        activeRequestClientId = null;
-      }
-      if (clients.size === 0) {
-        queueLength = 0;
+      if (!clients.delete(clientId)) return;
+      // HTTP can outlive its socket. Only the newest completed take for a path
+      // keeps its existing upload permission, bounded by the renderer's timeout.
+      const newerPaths = new Set<string>();
+      for (const [id, p] of Array.from(playbacks).reverse()) {
+        if (p.owner === entry) {
+          if (p.phase === 'uploading' && p.outputPath && !p.committed && !newerPaths.has(p.outputPath)) {
+            p.expiry = setTimeout(() => forgetPlayback(id), UPLOAD_EXPORT_TIMEOUT_MS).unref();
+          } else {
+            forgetPlayback(id);
+          }
+        }
+        if (p.outputPath) newerPaths.add(p.outputPath);
       }
       reconcilePrimary();
     };
@@ -607,6 +683,21 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       return;
     }
 
+    const playbackId = parsedUrl.searchParams.get('playbackId');
+    const canPublish = () => {
+      if (playbackId === null) {
+        // Standalone local uploads must not replace a managed recording.
+        for (const p of playbacks.values()) if (p.outputPath === absTarget) return false;
+        return true;
+      }
+      const p = playbacks.get(playbackId);
+      return p?.outputPath === absTarget && !p.committed;
+    };
+    if (!canPublish()) {
+      sendJson(res, 409, { ok: false, error: 'EXPORT_SUPERSEDED' });
+      return;
+    }
+
     try {
       mkdirSync(path.dirname(absTarget), { recursive: true });
     } catch (err) {
@@ -623,6 +714,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     let reqEnded = false;
     let finalized = false;
 
+    if (playbackId === null) directUploads.set(absTarget, req);
     await new Promise<void>((resolve) => {
       const wsStream = openWriteStream(tmpTarget);
 
@@ -678,10 +770,25 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
             await fail(500, writeErr.message || 'Failed to write export file');
             return;
           }
+          if (!canPublish() || (playbackId === null && directUploads.get(absTarget) !== req)) {
+            await fail(409, 'EXPORT_SUPERSEDED');
+            return;
+          }
           settled = true;
           finalized = true;
           try {
-            await rename(tmpTarget, absTarget);
+            // Do not yield between the ownership check and the atomic replacement.
+            renameSync(tmpTarget, absTarget);
+            if (playbackId !== null) {
+              // Dispatch order matters even when different role queues finish out of order.
+              for (const [id, p] of playbacks) {
+                if (id === playbackId) {
+                  p.committed = true;
+                  break;
+                }
+                if (p.outputPath === absTarget) p.outputPath = undefined;
+              }
+            }
             const relOutput = path.relative(projectRoot, absTarget).replace(/\\/g, '/');
             sendJson(res, 200, {
               ok: true,
@@ -719,6 +826,9 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       wsStream.on('error', (err) => {
         void fail(500, err.message);
       });
+    }).finally(() => {
+      if (directUploads.get(absTarget) === req) directUploads.delete(absTarget);
+      if (playbackId && playbacks.get(playbackId)?.expiry) forgetPlayback(playbackId);
     });
   }
 
@@ -873,10 +983,10 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       const mode: AgentPerformMode = payload.mode === 'interrupt' ? 'interrupt' : 'queue';
       const requestId = nextRequestId('perform', payload.requestId);
 
-      // Fail fast on unsafe export paths before dispatching to clients
-      if (payload.record?.outputPath !== undefined) {
+      let outputPath: string | undefined;
+      if (payload.record) {
         try {
-          resolveSafeExportPath(projectRoot, String(payload.record.outputPath));
+          outputPath = resolveSafeExportPath(projectRoot, payload.record.outputPath);
         } catch (err) {
           sendJson(res, 400, {
             ok: false,
@@ -886,7 +996,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         }
       }
 
-      const targets = resolveTargets(target);
+      const targets = resolveTargets(target).filter((client) => !client.capabilities.paused);
       if (targets.length === 0) {
         sendJson(res, 503, {
           ok: false,
@@ -899,20 +1009,52 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       }
 
       // Guarantee single audio/recording owner even when targeting `'all'` or multiple clients
-      const audioOwnerId =
-        targets.find((c) => c.clientId === primaryClientId)?.clientId ?? targets[0].clientId;
+      const owner = targets.find((c) => c.clientId === primaryClientId) ?? targets[0];
+      if (outputPath && !owner.capabilities.supportsPlaybackId) {
+        // A path-only upload cannot be distinguished from a superseded recording.
+        sendJson(res, 409, {
+          ok: false, error: 'RECORDING_REQUIRES_PLAYBACK_ID', requestId, deliveredTo: 0,
+          detail: 'Reload Studio or update the renderer before recording.',
+        });
+        return true;
+      }
+      let pending = 0;
+      for (const p of playbacks.values()) {
+        if (p.owner === owner) pending++;
+        if (!p.owner.capabilities.supportsPlaybackId && p.requestId === requestId && targets.includes(p.owner)) {
+          sendJson(res, 409, { ok: false, error: 'REQUEST_ID_IN_USE', requestId, deliveredTo: 0 });
+          return true;
+        }
+      }
+      // An older or unresponsive owner cannot accumulate more than its active clip and FIFO.
+      if (!owner.capabilities.supportsPlaybackId && pending >= AGENT_QUEUE_CAPACITY + 1) {
+        sendJson(res, 429, { ok: false, error: 'CLIENT_QUEUE_FULL', requestId, deliveredTo: 0 });
+        return true;
+      }
 
+      if (mode === 'interrupt') interruptPlaybacks(target, targets, requestId, outputPath);
       let deliveredTo = 0;
       for (const client of targets) {
-        const isOwner = client.clientId === audioOwnerId;
+        const isOwner = client === owner;
+        const playbackId = randomUUID();
         const ok = safeSend(client.ws, {
           type: 'perform',
           requestId,
+          playbackId,
           mode,
           payload: { ...payload, requestId, mode, target },
           allowAudio: isOwner,
           allowRecord: isOwner && Boolean(payload.record),
         });
+        if (ok && isOwner) {
+          if (outputPath) {
+            directUploads.delete(outputPath);
+            for (const [id, p] of playbacks) {
+              if (p.expiry && p.outputPath === outputPath) forgetPlayback(id);
+            }
+          }
+          playbacks.set(playbackId, { owner: client, requestId, target, phase: 'sent', outputPath });
+        }
         if (ok) deliveredTo += 1;
       }
 
@@ -922,7 +1064,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         mode,
         target,
         deliveredTo,
-        audioOwnerClientId: audioOwnerId,
+        audioOwnerClientId: owner.clientId,
       });
       return true;
     }
@@ -996,15 +1138,13 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       const resetState = Boolean(payload.resetState);
       const requestId = nextRequestId('interrupt', payload.requestId);
 
-      activeRequestId = null;
-      activeRequestClientId = null;
-      queueLength = 0;
       if (resetState) {
         currentState = 'idle';
         cachedStatePatch = null;
       }
 
       const targets = resolveTargets(target);
+      interruptPlaybacks(target, targets, requestId);
       let deliveredTo = 0;
       for (const client of targets) {
         if (
@@ -1042,9 +1182,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     }
     clients.clear();
     primaryClientId = null;
-    activeRequestId = null;
-    activeRequestClientId = null;
-    queueLength = 0;
+    for (const id of playbacks.keys()) forgetPlayback(id);
+    directUploads.clear();
   }
 
   return {
