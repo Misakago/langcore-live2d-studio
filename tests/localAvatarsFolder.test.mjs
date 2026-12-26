@@ -559,6 +559,104 @@ test('the total size limit counts received bytes across packs and stops download
   assert.equal(b.live.size, 2, 'only the textures of the loaded pack stay allocated');
 });
 
+test('crossing the total size limit stops the other running downloads and reports the limit, not a timeout', async () => {
+  const base = `${ORIGIN}/app/avatars/wide`;
+  const rels = Array.from({ length: 6 }, (_, i) => `parts/p${i}.png`);
+  const host = makeHost({
+    [INDEX_URL]: json({ packs: ['wide'] }),
+    [`${base}/pack.json`]: json(packJson('wide')),
+    [`${base}/rig.json`]: json({ ...rigJson('wide'), parts: rels.map((rel, i) => part(`p${i}`, rel, i)) }),
+  });
+  let running = 0;
+  let deliveredLate = 0;
+  let stopped = 0;
+  const fetch = async (url, init) => {
+    if (!url.includes('/parts/')) return host.fetch(url, init);
+    running++;
+    // The body ignores the abort signal, so a pending read only settles when the reader is cancelled.
+    let timer;
+    const body = new ReadableStream({
+      start(controller) {
+        if (url.endsWith('/p5.png')) {
+          controller.enqueue(new Uint8Array(64 * 1024));
+          return;
+        }
+        timer = setTimeout(() => {
+          deliveredLate++;
+          controller.enqueue(new Uint8Array(64 * 1024));
+          controller.close();
+        }, 200);
+      },
+      cancel() {
+        stopped++;
+        clearTimeout(timer);
+      },
+    });
+    return new Response(body, { headers: { 'content-type': 'image/png' } });
+  };
+
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch,
+    maxTotalBytes: 32 * 1024,
+  });
+
+  assert.equal(running, 6);
+  assert.equal(deliveredLate, 0, 'other downloads must not receive more data');
+  assert.equal(stopped, 6);
+  assert.equal(result.packs.length, 0);
+  assert.match(result.failures[0].reason, /totalBytes limit \(32768\)/);
+});
+
+test('a texture missing at its written path and in parts/ loads by file name from the pack folder', async () => {
+  const b = blobs();
+  const base = `${ORIGIN}/app/avatars/flat`;
+  const host = makeHost({
+    [INDEX_URL]: json({ packs: ['flat', 'wolf'] }),
+    ...packFiles('wolf', 'wolf'),
+    [`${base}/pack.json`]: json({ ...packJson('flat'), avatar: { candidates: ['images/face.png'] } }),
+    [`${base}/rig.json`]: json({
+      ...rigJson('flat'),
+      parts: [part('body', 'characters/flat/parts/body.png', 0), part('hair', 'art/hair.png', 1)],
+    }),
+    [`${base}/body.png`]: { status: 200, type: 'image/png', body: PNG },
+    [`${base}/hair.png`]: { status: 200, type: 'image/png', body: PNG },
+  });
+
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch: host.fetch,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.deepEqual(result.failures, []);
+  assert.deepEqual(
+    result.packs.map((p) => p.id),
+    ['flat', 'wolf']
+  );
+  const requested = (id) =>
+    host.requests
+      .filter((u) => u.startsWith(`${ORIGIN}/app/avatars/${id}/`) && !u.endsWith('.json'))
+      .map((u) => u.slice(`${ORIGIN}/app/avatars/${id}/`.length))
+      .sort();
+  assert.deepEqual(requested('flat'), [
+    'art/hair.png',
+    'body.png',
+    'characters/flat/parts/body.png',
+    'hair.png',
+    'images/face.png',
+    'parts/body.png',
+  ]);
+  assert.deepEqual(
+    requested('wolf'),
+    ['avatar.png', 'characters/wolf/parts/body.png', 'parts/body.png', 'parts/hair_front.webp'],
+    'a pack with files in parts/ makes no request by file name'
+  );
+});
+
 test('pre-fetch ID collision skips rig.json and textures, and textureRel blocks prefix bypasses while preserving my_parts/', async () => {
   const b = blobs();
   const makeRigWithSrc = (id, src) => ({

@@ -116,6 +116,8 @@ class AbortedFetch extends Error {}
 
 interface ByteBudget {
   readonly max: number;
+  /** Aborted once `received` passes `max`, which stops every running download of the load. */
+  readonly exceeded: AbortController;
   received: number;
 }
 
@@ -128,17 +130,15 @@ async function fetchBytes(
   signal?: AbortSignal
 ): Promise<Uint8Array> {
   if (signal?.aborted) throw new AbortedFetch();
-  if (budget.received > budget.max) throw new LocalPackLimitError('totalBytes', budget.max, url);
+  if (budget.exceeded.signal.aborted) throw new LocalPackLimitError('totalBytes', budget.max, url);
   const ctrl = new AbortController();
-  let timedOut = false;
   const onAbort = () => ctrl.abort();
   signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => {
-    timedOut = true;
-    ctrl.abort();
-  }, timeoutMs);
+  budget.exceeded.signal.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(onAbort, timeoutMs);
   try {
     const res = await fetchFn(url, { signal: ctrl.signal, redirect: 'error', credentials: 'same-origin' });
+    ctrl.signal.throwIfAborted();
     const type = (res.headers.get('content-type') ?? '').toLowerCase();
     // Static hosts answer missing paths with the SPA's index.html and a 200 status.
     if (!res.ok || type.includes('text/html')) throw new AbsentFile(`missing ${url}`);
@@ -155,24 +155,28 @@ async function fetchBytes(
     const chunks: Uint8Array[] = [];
     let size = 0;
     const reader = res.body?.getReader();
+    // Aborting a fetch does not settle a pending read in every runtime, so the reader is cancelled too.
+    ctrl.signal.addEventListener('abort', () => void reader?.cancel().catch(() => undefined), { once: true });
     while (reader) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
       budget.received += value.length;
       if (size > maxBytes) throw new Error(`${url} exceeds maximum allowed size (${maxBytes} bytes)`);
-      if (budget.received > budget.max) throw new LocalPackLimitError('totalBytes', budget.max, url);
+      if (budget.received > budget.max) budget.exceeded.abort();
       chunks.push(value);
     }
-    if (signal?.aborted) throw new AbortedFetch();
+    ctrl.signal.throwIfAborted();
     return concatChunks(chunks, size);
   } catch (err) {
-    if (signal?.aborted || err instanceof AbortedFetch) throw new AbortedFetch();
-    if (timedOut || ctrl.signal.aborted) throw new Error(`timed out after ${timeoutMs} ms: ${url}`);
+    if (signal?.aborted) throw new AbortedFetch();
+    if (budget.exceeded.signal.aborted) throw new LocalPackLimitError('totalBytes', budget.max, url);
+    if (ctrl.signal.aborted) throw new Error(`timed out after ${timeoutMs} ms: ${url}`);
     throw err;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
+    budget.exceeded.signal.removeEventListener('abort', onAbort);
     // Stops a response that was rejected before its body was read to the end.
     ctrl.abort();
   }
@@ -232,7 +236,9 @@ async function fetchFolderEntries(
     if (!isRecord(part) || typeof part.src !== 'string') continue;
     const rels = imageRels(folder.url, part.src);
     if (rels.length === 0) throw new Error(`unsafe texture path "${part.src}"`);
-    textures.push(rels);
+    // Unlike avatars, the parser also looks a texture up by its file name.
+    const fileName = rels[0].slice(rels[0].lastIndexOf('/') + 1);
+    textures.push(rels.includes(fileName) ? rels : [...rels, fileName]);
   }
   const avatarCandidates =
     isRecord(pack.avatar) && Array.isArray(pack.avatar.candidates) ? pack.avatar.candidates : [];
@@ -256,13 +262,17 @@ async function fetchFolderEntries(
     }
     return entry;
   };
-  const fetchFirstPresent = async ([rel, fallback]: string[]): Promise<LocalPackageFileEntry> => {
-    try {
-      return await fetchImage(rel);
-    } catch (err) {
-      if (!fallback || !(err instanceof AbsentFile)) throw err;
-      return fetchImage(fallback);
+  const fetchFirstPresent = async (rels: string[]): Promise<LocalPackageFileEntry> => {
+    let missing: unknown;
+    for (const rel of rels) {
+      try {
+        return await fetchImage(rel);
+      } catch (err) {
+        if (!(err instanceof AbsentFile)) throw err;
+        missing ??= err;
+      }
     }
+    throw missing;
   };
 
   const entries: LocalPackageFileEntry[] = [
@@ -301,7 +311,11 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
   const createObjectUrl = opts.createObjectUrl ?? browserCreateObjectUrl;
   const revokeObjectUrl = opts.revokeObjectUrl ?? ((url: string) => URL.revokeObjectURL(url));
 
-  const budget: ByteBudget = { max: opts.maxTotalBytes ?? LOCAL_PACK_LIMITS.totalBytes, received: 0 };
+  const budget: ByteBudget = {
+    max: opts.maxTotalBytes ?? LOCAL_PACK_LIMITS.totalBytes,
+    exceeded: new AbortController(),
+    received: 0,
+  };
 
   let index: LocalAvatarsIndex;
   try {
