@@ -400,6 +400,165 @@ test('custom avatar.candidates paths load, while unsafe, oversized, and missing 
   }
 });
 
+test('an oversized avatar.candidates list downloads only the first 8 safe candidates', async () => {
+  const b = blobs();
+  const base = `${ORIGIN}/app/avatars/many`;
+  const images = Array.from({ length: 500 }, (_, i) => `images/${i}.png`);
+  const host = makeHost({
+    [INDEX_URL]: json({ packs: ['many'] }),
+    ...packFiles('many', 'many'),
+    [`${base}/pack.json`]: json({ ...packJson('many'), avatar: { candidates: ['../unsafe.png', ...images] } }),
+    ...Object.fromEntries(images.map((rel) => [`${base}/${rel}`, { status: 200, type: 'image/png', body: PNG }])),
+  });
+
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch: host.fetch,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.deepEqual(result.failures, []);
+  assert.deepEqual(
+    host.requests.filter((u) => u.includes('/images/')),
+    images.slice(0, 8).map((rel) => `${base}/${rel}`)
+  );
+  assert.equal(result.packs[0].avatar.candidates.length, 8);
+});
+
+test('at most 6 downloads run at once, including while moving on from a rejected pack', async () => {
+  const b = blobs();
+  const files = { [INDEX_URL]: json({ packs: ['broken', 'big'] }) };
+  for (const id of ['broken', 'big']) {
+    const base = `${ORIGIN}/app/avatars/${id}`;
+    const rels = Array.from({ length: 40 }, (_, i) => `parts/p${i}.png`);
+    files[`${base}/pack.json`] = json({ ...packJson(id), avatar: { candidates: ['avatar.png', 'images/a.png'] } });
+    files[`${base}/rig.json`] = json({ ...rigJson(id), parts: rels.map((rel, i) => part(`p${i}`, rel, i)) });
+    for (const rel of [...rels, 'avatar.png', 'images/a.png']) {
+      files[`${base}/${rel}`] = { status: 200, type: 'image/png', body: PNG };
+    }
+  }
+  delete files[`${ORIGIN}/app/avatars/broken/parts/p0.png`];
+  const host = makeHost(files);
+  let active = 0;
+  let peak = 0;
+  const fetch = async (url, init) => {
+    active++;
+    peak = Math.max(peak, active);
+    // The loader aborts its own signal once it is done with a response, whether it was read or rejected.
+    init.signal.addEventListener('abort', () => active--, { once: true });
+    await new Promise((resolve) => setTimeout(resolve, url.endsWith('p0.png') ? 1 : 5));
+    return host.fetch(url, init);
+  };
+
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.deepEqual(
+    result.packs.map((p) => p.id),
+    ['big']
+  );
+  assert.match(result.failures[0].reason, /missing .*\/broken\/parts\/p0\.png/);
+  assert.equal(peak, 6);
+  assert.equal(active, 0);
+  const brokenTextures = host.requests.filter((u) => u.includes('/broken/parts/'));
+  assert.ok(brokenTextures.length < 40, 'a rejected pack must not download its remaining textures');
+});
+
+test('repeated candidates and candidates that are also textures are downloaded once and do not use up the cap', async () => {
+  const b = blobs();
+  const base = `${ORIGIN}/app/avatars/repeat`;
+  const host = makeHost({
+    [INDEX_URL]: json({ packs: ['repeat'] }),
+    ...packFiles('repeat', 'repeat'),
+    [`${base}/pack.json`]: json({
+      ...packJson('repeat'),
+      avatar: {
+        candidates: [
+          ...Array.from({ length: 20 }, () => './images/a.png'),
+          'images/a.png',
+          'parts/body.png',
+          './characters/repeat/parts/body.png',
+          'images/b.png',
+        ],
+      },
+    }),
+    [`${base}/images/a.png`]: { status: 200, type: 'image/png', body: PNG },
+    [`${base}/images/b.png`]: { status: 200, type: 'image/png', body: PNG },
+  });
+
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch: host.fetch,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.deepEqual(result.failures, []);
+  assert.equal(new Set(host.requests).size, host.requests.length, 'each file is requested once');
+  const { assetUrls } = result.packs[0].localSource;
+  assert.deepEqual(
+    result.packs[0].avatar.candidates,
+    ['images/a.png', 'parts/body.png', 'images/b.png'].map((rel) => assetUrls.get(rel))
+  );
+});
+
+test('the total size limit counts received bytes across packs and stops downloads once it is reached', async () => {
+  const b = blobs();
+  const chunk = new Uint8Array(64 * 1024);
+  let sent = 0;
+  const host = makeHost({
+    [INDEX_URL]: json({ packs: ['small', 'large', 'later'] }),
+    ...packFiles('small', 'small'),
+    ...packFiles('large', 'large'),
+    ...packFiles('later', 'later'),
+  });
+  const fetch = async (url, init) => {
+    const res = await host.fetch(url, init);
+    if (!url.endsWith('/large/parts/body.png')) return res;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (init.signal.aborted) return controller.error(init.signal.reason);
+        if (sent >= 16 * 1024 * 1024) return controller.close();
+        sent += chunk.length;
+        controller.enqueue(chunk);
+      },
+    });
+    return new Response(body, { headers: { 'content-type': 'image/png', 'content-length': '8' } });
+  };
+
+  const maxTotalBytes = 1024 * 1024;
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch,
+    maxTotalBytes,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.deepEqual(
+    result.packs.map((p) => p.id),
+    ['small']
+  );
+  assert.deepEqual(
+    result.failures.map((f) => f.folder),
+    ['large', 'later']
+  );
+  for (const f of result.failures) assert.match(f.reason, /totalBytes limit \(1048576\)/);
+  // The stream reads a few chunks ahead of the loader, but stays far from the 16 MiB it could send.
+  assert.ok(sent < 2 * maxTotalBytes, `sent ${sent} bytes`);
+  assert.ok(!host.requests.some((u) => u.includes('/later/')), 'no request is made after the limit is reached');
+  assert.equal(b.live.size, 2, 'only the textures of the loaded pack stay allocated');
+});
+
 test('pre-fetch ID collision skips rig.json and textures, and textureRel blocks prefix bypasses while preserving my_parts/', async () => {
   const b = blobs();
   const makeRigWithSrc = (id, src) => ({
