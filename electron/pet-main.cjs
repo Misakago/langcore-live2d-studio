@@ -4,7 +4,10 @@ const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, session } 
 const fs = require('node:fs');
 const path = require('node:path');
 const {
+  boundsClose,
+  fitBoundsToDisplays,
   getDefaultBounds,
+  normalizeSavedBounds,
   scaleBoundsFromCenter,
   scaleBoundsFromTopLeft,
   validateBoundsOnDisplays,
@@ -148,6 +151,12 @@ let gestureTimer = null;
 let wheelZoomTimer = null;
 let pendingWheelFactor = 1;
 let saveBoundsTimer = null;
+let displayChangeTimer = null;
+// Where the user last put the pet. Automatic refits leave it alone, so it is what gets saved and
+// what comes back once the displays allow it.
+let userBounds = null;
+let userMoved = false;
+let displacedByDisplay = false;
 let reloadTimer = null;
 let reloadAttempts = 0;
 let mainFrameLoadFailed = false;
@@ -188,7 +197,10 @@ function loadValidatedBounds() {
   try {
     const raw = fs.readFileSync(getBoundsFilePath(), 'utf8');
     const parsed = JSON.parse(raw);
-    return validateBoundsOnDisplays(parsed, getAllWorkAreas(), primaryArea);
+    const placed = validateBoundsOnDisplays(parsed, getAllWorkAreas(), primaryArea);
+    userBounds = normalizeSavedBounds(parsed);
+    displacedByDisplay = Boolean(userBounds) && !boundsClose(placed, userBounds);
+    return placed;
   } catch {
     return getDefaultBounds(primaryArea);
   }
@@ -201,22 +213,38 @@ function clearSaveBoundsTimer() {
   }
 }
 
+function markUserMoved() {
+  userMoved = true;
+  displacedByDisplay = false;
+}
+
+function getUserBounds() {
+  if (!userBounds || userMoved) {
+    userBounds = win.getBounds();
+    userMoved = false;
+  }
+  return userBounds;
+}
+
 function flushSaveBoundsNow() {
   clearSaveBoundsTimer();
   if (!win || win.isDestroyed()) return;
   try {
-    const bounds = win.getBounds();
+    const bounds = getUserBounds();
     fs.writeFileSync(getBoundsFilePath(), JSON.stringify(bounds, null, 2), 'utf8');
   } catch {
     // Ignore disk write failures on restricted paths
   }
 }
 
-function scheduleSaveBounds() {
+function scheduleSaveBounds(external = false) {
   if (isQuitting || !win || win.isDestroyed()) return;
+  if (!external) getUserBounds();
   if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
   saveBoundsTimer = setTimeout(() => {
     saveBoundsTimer = null;
+    // The OS may move the window just before or after it reports a display change.
+    if (external && !displacedByDisplay && !displayChangeTimer) markUserMoved();
     flushSaveBoundsNow();
   }, 300);
 }
@@ -260,6 +288,7 @@ function flushWheelZoomNow() {
   const workArea = getDisplayWorkAreaForBounds(current);
   const next = scaleBoundsFromCenter(current, factor, workArea);
   if (applyBoundsIfChanged(win, current, next, true)) {
+    markUserMoved();
     scheduleSaveBounds();
   }
 }
@@ -351,6 +380,7 @@ function stepDragNow() {
     // Pure Win32 SWP_NOSIZE translation in physical pixels: zero DPI rounding staircase,
     // zero WM_SIZE / DWM surface reallocation, and up to 250Hz VSync-smooth tracking.
     win32Api.moveWindowPhysical(dragState.hwnd, nextX, nextY);
+    markUserMoved();
     return;
   }
 
@@ -375,6 +405,7 @@ function stepDragNow() {
     },
     false
   );
+  markUserMoved();
 }
 
 function stepResizeNow() {
@@ -397,6 +428,7 @@ function stepResizeNow() {
   );
   if (applyBoundsIfChanged(win, resizeState.lastBounds, next, true)) {
     resizeState.lastBounds = next;
+    markUserMoved();
   }
 }
 
@@ -604,12 +636,41 @@ function resetWindowBounds() {
   const def = getDefaultBounds(screen.getPrimaryDisplay().workArea);
   win.setBounds(def, false);
   applyWindowShape(win, def);
+  markUserMoved();
   scheduleSaveBounds();
 }
 
 function resetCursorTickCache() {
   lastCursorTickState = null;
   idleCursorTicks = 0;
+}
+
+function refitWindowToDisplays() {
+  displayChangeTimer = null;
+  if (isQuitting || !win || win.isDestroyed()) return;
+  const current = win.getBounds();
+  const fit = (bounds) =>
+    fitBoundsToDisplays(bounds, getAllWorkAreas(), screen.getPrimaryDisplay().workArea);
+  const wanted = getUserBounds();
+  displacedByDisplay = !boundsEqual(fit(wanted), wanted);
+  const next = displacedByDisplay ? fit(current) : wanted;
+  if (!boundsClose(current, next)) {
+    stopGestureLoop(true);
+    win.setBounds(next, false);
+  }
+  // The region is in physical pixels, so a new scale factor outdates it even at the same DIP size.
+  applyWindowShape(win);
+}
+
+function setupDisplayWatch() {
+  // One monitor or resolution change fires several events, and the OS may move the window as well.
+  const onDisplayChange = () => {
+    clearTimeout(displayChangeTimer);
+    displayChangeTimer = setTimeout(refitWindowToDisplays, 300);
+  };
+  screen.on('display-added', onDisplayChange);
+  screen.on('display-removed', onDisplayChange);
+  screen.on('display-metrics-changed', onDisplayChange);
 }
 
 function startCursorPolling() {
@@ -1091,6 +1152,7 @@ function setupParentIpcBridge() {
 
 function createPetWindow() {
   const initialBounds = loadValidatedBounds();
+  userBounds = userBounds || initialBounds;
   Menu.setApplicationMenu(null);
 
   win = new BrowserWindow({
@@ -1205,10 +1267,10 @@ function createPetWindow() {
   win.on('hide', () => onVisibility(false));
   win.on('focus', () => enforceFramelessChrome(win));
   win.on('moved', () => {
-    if (!dragState && !resizeState) scheduleSaveBounds();
+    if (!dragState && !resizeState) scheduleSaveBounds(true);
   });
   win.on('resized', () => {
-    if (!dragState && !resizeState) scheduleSaveBounds();
+    if (!dragState && !resizeState) scheduleSaveBounds(true);
   });
   win.on('close', () => flushSaveBoundsNow());
   win.on('closed', () => {
@@ -1236,6 +1298,7 @@ const readyChain = app.whenReady().then(() => {
   setupIpc();
   setupTray();
   createPetWindow();
+  setupDisplayWatch();
   setupParentIpcBridge();
 });
 if (readyChain && typeof readyChain.catch === 'function') {
