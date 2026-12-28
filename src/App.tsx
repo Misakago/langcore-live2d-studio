@@ -103,6 +103,7 @@ import {
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
+import { motionClipPlaybackKey, type LocalMotionClip } from './engine/motionClipIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
 import type { HoloCardFrameInput } from './components/HoloCardStage';
 
@@ -821,6 +822,38 @@ export function App() {
   const pendingStageTheme = useLazyRef(() => new URLSearchParams(window.location.search).get('stageTheme'));
   const [activeMotionKey, setActiveMotionKey] = useState<string | null>(null);
   const activePluginMotionRef = useRef<ActivePluginMotionState | null>(null);
+  const [motionClips, setMotionClips] = useState<LocalMotionClip[]>([]);
+  const getMotionClipParams = useCallback(() => liveParamsRef.current, []);
+  const handleAddMotionClip = useCallback((clip: LocalMotionClip) => {
+    setMotionClips((prev) => [...prev, clip].slice(-32));
+  }, []);
+  const handleRemoveMotionClip = useCallback((id: string) => {
+    setMotionClips((prev) => prev.filter((c) => c.id !== id));
+    if (activePluginMotionRef.current?.key === motionClipPlaybackKey(id)) {
+      activePluginMotionRef.current = null;
+      setActiveMotionKey(null);
+    }
+  }, []);
+  const handleToggleMotionClipLoop = useCallback((id: string) => {
+    setMotionClips((prev) => prev.map((c) => (c.id === id ? { ...c, loop: !c.loop } : c)));
+    if (activePluginMotionRef.current?.key === motionClipPlaybackKey(id)) {
+      activePluginMotionRef.current.loop = !activePluginMotionRef.current.loop;
+    }
+  }, []);
+  const handlePlayMotionClip = useCallback((clip: LocalMotionClip) => {
+    activePluginMotionRef.current = {
+      key: motionClipPlaybackKey(clip.id),
+      keyframes: clip.keyframes,
+      durationSec: clip.durationSec,
+      loop: clip.loop,
+      elapsed: 0,
+    };
+    setActiveMotionKey(motionClipPlaybackKey(clip.id));
+  }, []);
+  const handleStopMotionClip = useCallback(() => {
+    activePluginMotionRef.current = null;
+    setActiveMotionKey(null);
+  }, []);
   const clearPluginTimeline = useCallback((pluginKey: string) => {
     if (activePluginMotionRef.current?.key === `${pluginKey}:rpc`) {
       activePluginMotionRef.current = null;
@@ -6538,6 +6571,10 @@ export function App() {
             onCast={handleToggleCastPanel} onAccessories={handleToggleAccessoryPanel}
             onShare={handleCopyShareUrl} onSnapshot={handleSnapshot}
             onExport={handleExportLook} onImport={handleImportLook}
+            motionClips={motionClips} activeMotionKey={activeMotionKey} getParams={getMotionClipParams}
+            onAddMotionClip={handleAddMotionClip} onRemoveMotionClip={handleRemoveMotionClip}
+            onToggleMotionClipLoop={handleToggleMotionClipLoop}
+            onPlayMotionClip={handlePlayMotionClip} onStopMotionClip={handleStopMotionClip}
             onTheme={handleToggleTheme} onHide={handleToggleChrome}
             onTour={handleReplayTour}
             onClose={() => setToolsOpen(false)}

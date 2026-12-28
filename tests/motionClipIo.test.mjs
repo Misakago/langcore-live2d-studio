@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PARAM_DEFINITIONS } from 'banana-live2d-player';
+import {
+  MAX_MOTION_KEYFRAMES,
+  MAX_RECORDED_MOTION_DURATION_SEC,
+  appendMotionSample,
+  buildMotionClipData,
+  createMotionRecording,
+  parseMotionClip,
+  serializeMotionClip,
+} from '../src/engine/motionClipIo.ts';
+import { evaluateAgentKeyframes } from '../src/engine/agentTimeline.ts';
+
+const pose = (x, y = 0, mouth = 0) => ({
+  ParamAngleX: x,
+  ParamAngleY: y,
+  ParamMouthOpenY: mouth,
+});
+
+const angleDef = PARAM_DEFINITIONS.find((d) => d.id === 'ParamAngleX');
+
+test('motion recording throttles samples, clamps params and caps duration', () => {
+  const rec = createMotionRecording();
+  appendMotionSample(rec, 0, pose(0));
+  appendMotionSample(rec, 0.01, pose(20));
+  assert.equal(rec.samples.length, 1);
+  appendMotionSample(rec, 0.06, { ParamAngleX: 999, ParamUnknown: 3 });
+  assert.equal(rec.samples.length, 2);
+  assert.equal(rec.samples[1].params.ParamAngleX, angleDef.max);
+  assert.equal('ParamUnknown' in rec.samples[1].params, false);
+
+  appendMotionSample(rec, 120, pose(-30));
+  assert.equal(rec.samples.at(-1).t, MAX_RECORDED_MOTION_DURATION_SEC);
+  appendMotionSample(rec, 130, pose(10));
+  assert.equal(rec.samples.at(-1).t, MAX_RECORDED_MOTION_DURATION_SEC);
+});
+
+test('still-pose recording yields a two-keyframe hold clip and survives round-trip', () => {
+  const rec = createMotionRecording();
+  appendMotionSample(rec, 0, pose(5, 3, 0.4));
+  appendMotionSample(rec, 1.0, pose(5.0004, 3, 0.4));
+  const clip = buildMotionClipData(rec, pose(5, 3, 0.4), 1.2);
+  assert.ok(clip);
+  assert.equal(clip.keyframes.length, 2);
+  assert.equal(clip.durationSec, 1.2);
+  assert.equal(clip.keyframes[0].ease, 'linear');
+
+  clip.label = '  Greeting\u0007  wave  ';
+  const json = serializeMotionClip(clip);
+  const parsed = parseMotionClip(json);
+  assert.equal(parsed.label, 'Greeting wave');
+  assert.equal(parsed.durationSec, 1.2);
+  assert.deepEqual(parsed.keyframes[0].params, parsed.keyframes[1].params);
+  const mid = evaluateAgentKeyframes(parsed.keyframes, 0.6);
+  assert.equal(mid.ParamAngleX, 5);
+});
+
+test('chord decimation preserves gesture fidelity within max keyframe budget', () => {
+  const rec = createMotionRecording();
+  const sampleParams = (t) => pose(Math.sin(t * 4) * 25, Math.cos(t * 3) * 15);
+  for (let i = 0; i <= 100; i++) {
+    appendMotionSample(rec, i * 0.05, sampleParams(i * 0.05), 0.02);
+  }
+  const clip = buildMotionClipData(rec, undefined, 5);
+  assert.ok(clip);
+  assert.ok(clip.keyframes.length <= MAX_MOTION_KEYFRAMES);
+  assert.equal(clip.keyframes[0].t, 0);
+  assert.equal(clip.durationSec, 5);
+
+  let maxErr = 0;
+  for (let i = 0; i <= 200; i++) {
+    const t = i * 0.025;
+    const actual = evaluateAgentKeyframes(clip.keyframes, t).ParamAngleX;
+    maxErr = Math.max(maxErr, Math.abs(actual - sampleParams(t).ParamAngleX));
+  }
+  assert.ok(maxErr < 0.5, `expected 5s gesture fidelity < 0.5 deg, got ${maxErr}`);
+});
+
+test('parseMotionClip rejects oversized, malformed or out-of-bounds payloads safely', () => {
+  assert.throws(() => parseMotionClip('x'.repeat(256 * 1024 + 1)));
+  assert.throws(() => parseMotionClip('{bad json'));
+  assert.throws(() => parseMotionClip(JSON.stringify({ version: 2, label: 'x', keyframes: [] })));
+  assert.throws(() => parseMotionClip(JSON.stringify({ version: 1, label: '   ', keyframes: [] })));
+  assert.throws(() =>
+    parseMotionClip(JSON.stringify({
+      version: 1,
+      label: 'a',
+      durationSec: 5,
+      keyframes: [{ t: 0, params: { ParamAngleX: 1 } }],
+    }))
+  );
+
+  const parsed = parseMotionClip(JSON.stringify({
+    version: 1,
+    label: 'curve',
+    durationSec: 4,
+    keyframes: [
+      { t: 2, ease: 'easeOut', params: { ParamAngleX: 10 } },
+      { t: 0, params: { ParamAngleX: 9999, ParamEyeLOpen: NaN } },
+      { t: 2, params: { ParamAngleX: 20 } },
+      { t: 99, params: { ParamAngleX: 50 } },
+      null,
+    ],
+  }));
+  assert.equal(parsed.keyframes.length, 2);
+  assert.deepEqual(parsed.keyframes.map((k) => k.t), [0, 2]);
+  assert.equal(parsed.keyframes[0].ease, 'linear');
+  assert.equal(parsed.keyframes[1].params.ParamAngleX, 20);
+  assert.equal(parsed.keyframes[1].ease, 'linear');
+});

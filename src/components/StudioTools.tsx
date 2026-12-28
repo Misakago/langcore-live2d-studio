@@ -2,15 +2,18 @@ import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
 import { useRef, useState, type ReactNode } from 'react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
-  Check, Copy, Camera, ChevronDown, CircleHelp, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
+  Check, Copy, Camera, ChevronDown, CircleHelp, Download, ExternalLink, EyeOff, Film, Grid3X3, Layers, Link2,
   Moon, Music2, Ribbon, Sun, Upload, Users, X,
 } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import { STAGE_COPY } from '../stage/stageI18n';
 import type { Md3Backdrop } from '../stage/md3Backdrops';
-import type { RenderOptions } from '../types/live2d';
+import type { ParamValues, RenderOptions } from '../types/live2d';
+import type { LocalMotionClip } from '../engine/motionClipIo';
 import { Md3BackdropSelect } from './Md3BackdropSelect';
+import { MotionClipsDialog } from './MotionClipsDialog';
+import { MOTION_CLIP_COPY } from './motionClipCopy';
 import type { MusicChoice } from './OptionMenu';
 import {
   BilibiliLogoIcon, BILIBILI_URL, DiscordLogoIcon, DISCORD_URL, GitHubLogoIcon,
@@ -29,6 +32,14 @@ interface Props {
   customMusic: boolean;
   castCount: number;
   accessoryCount: number;
+  motionClips: readonly LocalMotionClip[];
+  activeMotionKey: string | null;
+  getParams: () => ParamValues;
+  onAddMotionClip: (clip: LocalMotionClip) => void;
+  onRemoveMotionClip: (id: string) => void;
+  onToggleMotionClipLoop: (id: string) => void;
+  onPlayMotionClip: (clip: LocalMotionClip) => void;
+  onStopMotionClip: () => void;
   onRender: (patch: Partial<RenderOptions>) => void;
   onColor: (id: string) => void;
   onRestore: () => void;
@@ -125,6 +136,7 @@ export function QQGroupDialog({ onClose }: { onClose: () => void }) {
 
 export function StudioTools(p: Props) {
   const { locale, t, getBgLabel } = useI18n();
+  const [motionClipsOpen, setMotionClipsOpen] = useState(false);
   const run = (action: () => void) => {
     p.onClose();
     action();
@@ -193,6 +205,7 @@ export function StudioTools(p: Props) {
         </>}
         <button type="button" onClick={() => run(p.onExport)}><Download />{t.exportLook}</button>
         <button type="button" onClick={() => run(p.onImport)}><Upload />{t.importLook}</button>
+        <button type="button" onClick={() => setMotionClipsOpen(true)}><Film />{MOTION_CLIP_COPY[locale].button}</button>
       </div>
       <p className="text-xs mt-2 text-[var(--md-sys-color-on-surface-variant)]">{t.lookHint}</p>
       <h3>{t.displaySettings}</h3>
@@ -213,6 +226,19 @@ export function StudioTools(p: Props) {
           </a>
         ))}
       </div>
+      {motionClipsOpen && (
+        <MotionClipsDialog
+          clips={p.motionClips}
+          activeMotionKey={p.activeMotionKey}
+          getParams={p.getParams}
+          onAddClip={p.onAddMotionClip}
+          onRemoveClip={p.onRemoveMotionClip}
+          onToggleLoop={p.onToggleMotionClipLoop}
+          onPlayClip={p.onPlayMotionClip}
+          onStopMotion={p.onStopMotionClip}
+          onClose={() => setMotionClipsOpen(false)}
+        />
+      )}
       {import.meta.env.VITE_SOURCE_ZIP && (
         <a className="mt-2 flex min-h-11 items-center gap-2 text-xs text-[var(--md-sys-color-primary)] underline underline-offset-4"
           href="./downloads/README.txt" target="_blank" rel="noopener noreferrer">
