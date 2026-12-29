@@ -966,7 +966,7 @@ function runCli() {
 
   const opts = {
     ...(parsed.overlapWarn !== undefined ? { overlapWarn: parsed.overlapWarn } : {}),
-    revealPath: parsed.revealPath,
+    ...(parsed.revealPath !== undefined ? { revealPath: parsed.revealPath } : {}),
     ...(parsed.anatomyPath !== undefined ? { anatomyPath: parsed.anatomyPath } : {}),
   };
   const result = auditRigDirectory(parsed.rigDir, opts);

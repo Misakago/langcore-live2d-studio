@@ -1,8 +1,8 @@
 # Checking backing coverage under a moving layer
 
-A fringe may hide a hole in the face texture at rest. Use this optional
-[AutoRig](https://github.com/InariNGT-Ofiicial/Live2D-AutoRig) reveal probe
-to locate pixels worth checking before a pose review.
+A fringe may hide a hole in the face texture at rest. Use the optional
+`--reveal` probe to locate pixels worth checking before a pose review.
+Without this flag, the audit skips the probe and omits `metrics.reveals`.
 
 Save this array as `reveal.json` and run from the repository root.
 
@@ -39,3 +39,15 @@ Read `metrics.reveals[].probes[]` or omit `--json` for text notes.
 Gaps are advisory. Invalid rules fail the audit. This two-layer texture check
 ignores masks, other layers, opacity settings and mesh deformation. Confirm
 suspected gaps on the rendered pose.
+
+## Source and license
+
+This JavaScript port adapts [`reveal()` in Live2D-AutoRig’s semantic_overlap.py](https://github.com/InariNGT-Ofiicial/Live2D-AutoRig/blob/313782ea1cad1f520273a0f8e1833ef02a21ed42/semantic_overlap.py#L77-L100)
+by InariNGT-Ofiicial ([MIT License](https://github.com/InariNGT-Ofiicial/Live2D-AutoRig/blob/313782ea1cad1f520273a0f8e1833ef02a21ed42/LICENSE),
+Copyright (c) 2026 InariNGT-Ofiicial). The full MIT notice is preserved in
+[`reveal.mjs`](./reveal.mjs). Studio retains its AGPL-3.0-only license.
+
+The port keeps the original alpha thresholds, translated top layer and gap
+bounds. RigKit samples its own decoded PNGs at canvas pixel centers, so the
+textures can have different densities. No Python dependency or AutoRig
+character assets are included.

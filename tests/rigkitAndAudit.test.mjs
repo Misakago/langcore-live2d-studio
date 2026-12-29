@@ -16,6 +16,7 @@ import {
   validateAnatomy,
 } from '../scripts/rigkit/index.mjs';
 import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
+import { probeReveals } from '../scripts/rigkit/reveal.mjs';
 import { resolvePartFile } from '../scripts/packPaths.mjs';
 import { writeZip } from '../src/export/zipWriter.ts';
 
@@ -1387,6 +1388,22 @@ test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', asy
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }
+});
+
+test('reveal diagnostics identify the offending rule even for malformed input and layer errors', () => {
+  const part = { bounds: { x: 0, y: 0, w: 1, h: 1 }, png: makePng(1, 1, () => [0, 0, 0, 255]) };
+  const layers = new Map([
+    ['front', part],
+    ['base', part],
+    ['empty', { ...part, bounds: { ...part.bounds, w: 0 } }],
+  ]);
+  const valid = { top: 'front', backing: 'base', region: [0, 0, 1, 1], offsets: [[1, 0]] };
+  const probe = (invalid) => probeReveals([valid, invalid], layers, 1, 1);
+  for (const invalid of [null, [], 'front']) {
+    assert.throws(() => probe(invalid), /Reveal rule 2: expected a rule object/);
+  }
+  assert.throws(() => probe({ ...valid, top: 'missing' }), /Reveal rule 2: Expected a decoded PNG part, got "missing"/);
+  assert.throws(() => probe({ ...valid, backing: 'empty' }), /Reveal rule 2: Invalid bounds for empty/);
 });
 
 test('reveal CLI distinguishes missing backing, covered pixels and inconclusive shifts', (t) => {

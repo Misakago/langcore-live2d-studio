@@ -1,15 +1,43 @@
+/*
+ * Adapted from InariNGT-Ofiicial's Live2D-AutoRig reveal() in semantic_overlap.py:
+ * https://github.com/InariNGT-Ofiicial/Live2D-AutoRig/blob/313782ea1cad1f520273a0f8e1833ef02a21ed42/semantic_overlap.py#L77-L100
+ * The original method and code are distributed under the following terms.
+ *
+ * MIT License
+ *
+ * Copyright (c) 2026 InariNGT-Ofiicial
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
 function tuple(value, size) {
   return Array.isArray(value) && value.length === size && value.every(Number.isSafeInteger);
 }
 
 // Sample at canvas pixel centers, even when the two textures have different densities.
-function sampler(layers, id) {
+function sampler(layers, id, fail) {
   const layer = layers.get(id);
-  if (!layer) throw new Error('Expected a decoded PNG part, got ' + JSON.stringify(id));
+  if (!layer) fail('Expected a decoded PNG part, got ' + JSON.stringify(id));
   const { bounds, png } = layer;
   const { x, y, w, h } = bounds ?? {};
   if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) {
-    throw new Error('Invalid bounds for ' + id);
+    fail('Invalid bounds for ' + id);
   }
   return (cx, cy) => {
     const u = Math.floor(((cx + 0.5 - x) / w) * png.width);
@@ -24,11 +52,12 @@ function sampler(layers, id) {
 export function probeReveals(rules, layers, canvasWidth, canvasHeight) {
   if (!Array.isArray(rules) || !rules.length) throw new Error('Expected a non-empty array of reveal rules');
   return rules.map((rule, index) => {
-    const { top, backing, region, offsets } = rule ?? {};
     const fail = (reason) => { throw new Error('Reveal rule ' + (index + 1) + ': ' + reason); };
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) fail('expected a rule object');
+    const { top, backing, region, offsets } = rule;
     if (top === backing) fail('top and backing must be distinct');
-    const foreground = sampler(layers, top);
-    const base = sampler(layers, backing);
+    const foreground = sampler(layers, top, fail);
+    const base = sampler(layers, backing, fail);
     if (!tuple(region, 4)) fail('region must be [left, top, right, bottom] in integer canvas pixels');
     const [left, up, right, bottom] = region;
     const { x, y, w, h } = layers.get(top).bounds;
