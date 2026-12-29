@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Circle, Download, Play, Repeat, Square, Trash2, Upload, X } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
-import { useModalDialog } from '../hooks/useModalDialog';
 import type { ParamValues } from '../types/live2d';
 import {
   MAX_MOTION_CLIP_BYTES,
   MAX_RECORDED_MOTION_DURATION_SEC,
+  MAX_SESSION_MOTION_CLIPS,
   MOTION_CLIP_SAMPLE_HZ,
   appendMotionSample,
   buildMotionClipData,
@@ -18,9 +18,8 @@ import {
 } from '../engine/motionClipIo';
 import { MOTION_CLIP_COPY } from './motionClipCopy';
 
-export const MAX_SESSION_MOTION_CLIPS = 32;
-
 interface Props {
+  isMobile: boolean;
   clips: readonly LocalMotionClip[];
   activeMotionKey: string | null;
   getParams: () => ParamValues;
@@ -46,7 +45,6 @@ function exportFileName(label: string): string {
 export function MotionClipsDialog(p: Props) {
   const { locale, t } = useI18n();
   const copy = MOTION_CLIP_COPY[locale];
-  const dialogRef = useModalDialog(true);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [label, setLabel] = useState('');
@@ -77,12 +75,16 @@ export function MotionClipsDialog(p: Props) {
       Math.max(0, (performance.now() - startMsRef.current) / 1000)
     );
     const data = buildMotionClipData(rec, getParamsRef.current(), endSec);
-    if (!data || clipsLenRef.current >= MAX_SESSION_MOTION_CLIPS) return;
+    if (!data) return;
+    if (clipsLenRef.current >= MAX_SESSION_MOTION_CLIPS) {
+      setStatus(copy.limitReached);
+      return;
+    }
     const clipLabel = labelRef.current.trim() || `${copy.defaultLabel} ${clipsLenRef.current + 1}`;
     onAddRef.current({ ...data, id: createClipId(), label: clipLabel, loop: false });
     setLabel('');
     setStatus(null);
-  }, [copy.defaultLabel]);
+  }, [copy.defaultLabel, copy.limitReached]);
   const finishRef = useRef(finishRecording);
   finishRef.current = finishRecording;
 
@@ -143,13 +145,15 @@ export function MotionClipsDialog(p: Props) {
   };
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="studio-tools hig-material-elevated"
+    <section
       aria-label={copy.title}
-      onCancel={p.onClose}
-      onKeyDown={(e) => e.stopPropagation()}
-      onClick={(e) => { if (e.target === e.currentTarget) p.onClose(); }}
+      data-motion-clips-panel=""
+      onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}
+      className={`fixed z-30 rounded-[20px] hig-material-elevated flex flex-col overflow-hidden ${
+        p.isMobile
+          ? 'left-3 right-3 bottom-[calc(max(10px,env(safe-area-inset-bottom))+66px)] max-h-[56dvh]'
+          : 'top-[76px] right-3 w-[360px] max-h-[calc(100vh-180px)]'
+      }`}
     >
       <div className="flex items-center justify-between pl-5 pr-2 py-2 shrink-0">
         <h2 className="text-lg font-semibold">{copy.title}</h2>
@@ -157,7 +161,7 @@ export function MotionClipsDialog(p: Props) {
           aria-label={t.closePanel} onClick={p.onClose}><X size={19} /></button>
       </div>
 
-      <div className="overflow-y-auto overscroll-contain px-4 pb-5">
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-5">
         <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{copy.hint}</p>
 
         <div className="mt-3 flex items-center gap-2">
@@ -243,6 +247,6 @@ export function MotionClipsDialog(p: Props) {
           </ul>
         )}
       </div>
-    </dialog>
+    </section>
   );
 }

@@ -103,7 +103,7 @@ import {
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
-import { motionClipPlaybackKey, type LocalMotionClip } from './engine/motionClipIo';
+import { MAX_SESSION_MOTION_CLIPS, motionClipPlaybackKey, type LocalMotionClip } from './engine/motionClipIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
 import type { HoloCardFrameInput } from './components/HoloCardStage';
 
@@ -231,6 +231,9 @@ import {
 import { wheelZoomNotches } from './utils/wheelZoom';
 const LazyStageCastPanel = lazy(() =>
   import('./stage/StageCastPanel').then((m) => ({ default: m.StageCastPanel }))
+);
+const LazyMotionClipsDialog = lazy(() =>
+  import('./components/MotionClipsDialog').then((m) => ({ default: m.MotionClipsDialog }))
 );
 import { getKeyframesDurationSec } from './engine/agentTimeline';
 import {
@@ -592,6 +595,7 @@ export function App() {
     setToolsOpen(true);
     setCastPanelOpen(false);
     setAccessoryPanelOpen(false);
+    setMotionClipsOpen(false);
   }, []);
   const [tourOpen, setTourOpen] = useState(false);
   const backgroundLoadRef = useRef(0);
@@ -797,6 +801,7 @@ export function App() {
   const [guestRetries, setGuestRetries] = useState<Record<string, number>>({});
   const [castPanelOpen, setCastPanelOpen] = useState(false);
   const [accessoryPanelOpen, setAccessoryPanelOpen] = useState(false);
+  const [motionClipsOpen, setMotionClipsOpen] = useState(false);
   const [activeAccessoryRepo, setActiveAccessoryRepo] = useState<string>(() => {
     if (initialQueryRef.current.accessoriesRepo) return initialQueryRef.current.accessoriesRepo;
     try {
@@ -825,7 +830,7 @@ export function App() {
   const [motionClips, setMotionClips] = useState<LocalMotionClip[]>([]);
   const getMotionClipParams = useCallback(() => liveParamsRef.current, []);
   const handleAddMotionClip = useCallback((clip: LocalMotionClip) => {
-    setMotionClips((prev) => [...prev, clip].slice(-32));
+    setMotionClips((prev) => (prev.length >= MAX_SESSION_MOTION_CLIPS ? prev : [...prev, clip]));
   }, []);
   const handleRemoveMotionClip = useCallback((id: string) => {
     setMotionClips((prev) => prev.filter((c) => c.id !== id));
@@ -942,6 +947,7 @@ export function App() {
   const dismissStageOverlays = useCallback(() => {
     setCastPanelOpen(false);
     setAccessoryPanelOpen(false);
+    setMotionClipsOpen(false);
     regionFeedbackOpenRef.current = false;
     setRegionFeedbackOpen(false);
     setMobileSheet(null);
@@ -5210,15 +5216,24 @@ export function App() {
   const handleToggleCastPanel = useCallback(() => {
     setMobileSheet(null);
     setAccessoryPanelOpen(false);
+    setMotionClipsOpen(false);
     setCastPanelOpen((v) => !v);
   }, []);
   const handleCloseCastPanel = useCallback(() => setCastPanelOpen(false), []);
   const handleToggleAccessoryPanel = useCallback(() => {
     setMobileSheet(null);
     setCastPanelOpen(false);
+    setMotionClipsOpen(false);
     setAccessoryPanelOpen((v) => !v);
   }, []);
   const handleCloseAccessoryPanel = useCallback(() => setAccessoryPanelOpen(false), []);
+  const handleOpenMotionClips = useCallback(() => {
+    setMobileSheet(null);
+    setCastPanelOpen(false);
+    setAccessoryPanelOpen(false);
+    setMotionClipsOpen(true);
+  }, []);
+  const handleCloseMotionClips = useCallback(() => setMotionClipsOpen(false), []);
   const handleGuestLoadError = useCallback((key: string, id: CharacterId) => {
     const pack = findCharacterPack(id);
     const name = pack ? resolvePackCopy(pack, locale).name : id;
@@ -5376,10 +5391,11 @@ export function App() {
       if (e.key === 'Escape') {
         if (chromeHidden) {
           setChromeHidden(false);
-        } else if (castPanelOpen || accessoryPanelOpen) {
-          const trigger = castPanelOpen ? '[data-stage-cast-toggle]' : '[data-accessory-library-toggle]';
+        } else if (castPanelOpen || accessoryPanelOpen || motionClipsOpen) {
+          const trigger = castPanelOpen ? '[data-stage-cast-toggle]' : accessoryPanelOpen ? '[data-accessory-library-toggle]' : '[data-motion-clips-toggle]';
           setCastPanelOpen(false);
           setAccessoryPanelOpen(false);
+          setMotionClipsOpen(false);
           document.querySelector<HTMLElement>(trigger + ', .studio-more')?.focus({ preventScroll: true });
         } else if (mobileSheet) {
           setMobileSheet(null);
@@ -5450,6 +5466,7 @@ export function App() {
     mobileFeedback,
     castPanelOpen,
     accessoryPanelOpen,
+    motionClipsOpen,
     mobileSheet,
     handleCalibrate,
     handleChangeMode,
@@ -5689,7 +5706,7 @@ export function App() {
           onToggleAllProps={handleToggleAllProps}
           outfitAccessoryIds={outfitAccessoryIds}
           onToggleOutfitAccessories={handleToggleOutfitAccessories}
-          auxiliaryOpen={castPanelOpen || accessoryPanelOpen}
+          auxiliaryOpen={castPanelOpen || accessoryPanelOpen || motionClipsOpen}
           activeSheet={mobileSheet}
           onChangeSheet={setMobileSheet}
           trackingMode={trackingMode}
@@ -5761,7 +5778,7 @@ export function App() {
       <main
         data-tour="stage"
         data-mobile-feedback={mobileFeedback || undefined}
-        data-mobile-sheet={isMobile && !chromeHidden && (mobileSheet || castPanelOpen || accessoryPanelOpen) ? true : undefined}
+        data-mobile-sheet={isMobile && !chromeHidden && (mobileSheet || castPanelOpen || accessoryPanelOpen || motionClipsOpen) ? true : undefined}
         ref={stageRef}
         className={`${safariBleed.active ? 'absolute inset-0' : 'fixed inset-0'} z-0 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing ${stageBgClass}`}
         style={stageBgStyle}
@@ -6305,6 +6322,23 @@ export function App() {
         </Suspense>
       )}
 
+      {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && motionClipsOpen && (
+        <Suspense fallback={null}>
+          <LazyMotionClipsDialog
+            isMobile={isMobile}
+            clips={motionClips}
+            activeMotionKey={activeMotionKey}
+            getParams={getMotionClipParams}
+            onAddClip={handleAddMotionClip}
+            onRemoveClip={handleRemoveMotionClip}
+            onToggleLoop={handleToggleMotionClipLoop}
+            onPlayClip={handlePlayMotionClip}
+            onStopMotion={handleStopMotionClip}
+            onClose={handleCloseMotionClips}
+          />
+        </Suspense>
+      )}
+
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && accessoryPanelOpen && (
         <Suspense fallback={null}>
           <LazyExtensionHubPanel
@@ -6571,10 +6605,7 @@ export function App() {
             onCast={handleToggleCastPanel} onAccessories={handleToggleAccessoryPanel}
             onShare={handleCopyShareUrl} onSnapshot={handleSnapshot}
             onExport={handleExportLook} onImport={handleImportLook}
-            motionClips={motionClips} activeMotionKey={activeMotionKey} getParams={getMotionClipParams}
-            onAddMotionClip={handleAddMotionClip} onRemoveMotionClip={handleRemoveMotionClip}
-            onToggleMotionClipLoop={handleToggleMotionClipLoop}
-            onPlayMotionClip={handlePlayMotionClip} onStopMotionClip={handleStopMotionClip}
+            onMotionClips={handleOpenMotionClips}
             onTheme={handleToggleTheme} onHide={handleToggleChrome}
             onTour={handleReplayTour}
             onClose={() => setToolsOpen(false)}

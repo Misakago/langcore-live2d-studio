@@ -10,6 +10,7 @@ export const MOTION_CLIP_SAMPLE_HZ = 20;
 export const MAX_RECORDED_MOTION_DURATION_SEC = 30;
 export const MIN_MOTION_DURATION_SEC = 0.2;
 export const MAX_MOTION_KEYFRAMES = PACKAGE_LIMITS.maxMotionKeyframes;
+export const MAX_SESSION_MOTION_CLIPS = 32;
 const MAX_CLIP_DURATION_SEC = PACKAGE_LIMITS.maxMotionDurationSec;
 const MAX_LABEL_LENGTH = 48;
 
@@ -93,11 +94,12 @@ export function appendMotionSample(
 function chordError(prev: ParamPatch, cur: ParamPatch, next: ParamPatch, dtSpan: number, dtPrev: number): number {
   const alpha = dtSpan > 1e-6 ? dtPrev / dtSpan : 0;
   let worst = 0;
-  for (const key of Object.keys(cur)) {
+  const keys = new Set([...Object.keys(prev), ...Object.keys(cur), ...Object.keys(next)]);
+  for (const key of keys) {
     const a = prev[key as ParamId];
     const b = next[key as ParamId];
     const c = cur[key as ParamId];
-    if (typeof a !== 'number' || typeof b !== 'number' || typeof c !== 'number') continue;
+    if (typeof a !== 'number' || typeof b !== 'number' || typeof c !== 'number') return Infinity;
     const range = PARAM_RANGE.get(key as ParamId) ?? 10;
     const interp = a + (b - a) * alpha;
     worst = Math.max(worst, Math.abs(c - interp) / range);
@@ -126,7 +128,7 @@ export function decimateMotionSamples<T extends { t: number; params: ParamPatch 
     let bestIdx = -1;
     let bestErr = Infinity;
     for (let i = 1; i < pts.length - 1; i++) {
-      if (alive[i] && errors[i] < bestErr) {
+      if (alive[i] && (bestIdx < 0 || errors[i] < bestErr)) {
         bestErr = errors[i];
         bestIdx = i;
       }
@@ -176,13 +178,17 @@ export function buildMotionClipData(
     samples.push(finalSample);
   }
 
-  const picked = decimateMotionSamples(samples, MAX_MOTION_KEYFRAMES);
+  const picked = decimateMotionSamples(samples, MAX_MOTION_KEYFRAMES).map((s) => ({
+    t: round3(s.t),
+    params: roundParams(s.params),
+  }));
   const keyframes: AgentKeyframe[] = [];
-  for (const sample of picked) {
-    const params = roundParams(sample.params);
-    const prev = keyframes[keyframes.length - 1];
-    if (prev && sameParams(prev.params, params)) continue;
-    keyframes.push({ t: round3(sample.t), ease: 'linear', params });
+  for (let i = 0; i < picked.length; i++) {
+    const prev = picked[i - 1];
+    const cur = picked[i];
+    const next = picked[i + 1];
+    if (prev && next && sameParams(prev.params, cur.params) && sameParams(cur.params, next.params)) continue;
+    keyframes.push({ t: cur.t, ease: 'linear', params: cur.params });
   }
   if (keyframes.length === 1 || (keyframes.length >= 2 && keyframes[0].t === keyframes[keyframes.length - 1].t)) {
     keyframes.length = 0;

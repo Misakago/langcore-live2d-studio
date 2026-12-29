@@ -109,3 +109,26 @@ test('parseMotionClip rejects oversized, malformed or out-of-bounds payloads saf
   assert.equal(parsed.keyframes[1].params.ParamAngleX, 20);
   assert.equal(parsed.keyframes[1].ease, 'linear');
 });
+
+test('buildMotionClipData preserves hold plateaus and drops only interior duplicates', () => {
+  const rec = createMotionRecording();
+  appendMotionSample(rec, 0, pose(0));
+  appendMotionSample(rec, 1, pose(20));
+  appendMotionSample(rec, 1.5, pose(20));
+  appendMotionSample(rec, 2, pose(20));
+  const clip = buildMotionClipData(rec, pose(0), 3);
+  assert.ok(clip);
+  assert.deepEqual(clip.keyframes.map((k) => k.t), [0, 1, 2, 3]);
+  assert.equal(evaluateAgentKeyframes(clip.keyframes, 1.5).ParamAngleX, 20);
+});
+
+test('sparse per-channel keyframes survive decimation over redundant frames', () => {
+  const keyframes = Array.from({ length: 200 }, (_, i) => ({
+    t: i * 0.05,
+    params: i === 40 || i === 41 ? { ParamAngleX: 0, ParamMouthOpenY: 0.8 } : { ParamAngleX: 0 },
+  }));
+  const parsed = parseMotionClip(JSON.stringify({ version: 1, label: 'sparse', durationSec: 10, keyframes }));
+  assert.equal(parsed.keyframes.length, MAX_MOTION_KEYFRAMES);
+  const sparseTs = parsed.keyframes.filter((k) => k.params.ParamMouthOpenY === 0.8).map((k) => k.t);
+  assert.ok(sparseTs.includes(2) && sparseTs.includes(2.05), `missing sparse timestamps in ${sparseTs}`);
+});
