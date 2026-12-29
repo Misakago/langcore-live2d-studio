@@ -509,6 +509,23 @@ export async function fetchSandboxPluginSource(
   return source;
 }
 
+const MAX_CONCURRENT_MANIFEST_FETCHES = 6;
+
+/** Files that langcore.json lists for its characters, declarative plugins and SAR cards, within the package limits. */
+function listManifestPaths(langcore: Record<string, unknown>): string[] {
+  const firstOf = (list: unknown, limit: number): unknown[] => (Array.isArray(list) ? list.slice(0, limit) : []);
+  const paths = [
+    ...firstOf(langcore.characters, PACKAGE_LIMITS.maxCharactersPerRepo).map((e) => (isRecord(e) ? e.pack : e)),
+    ...firstOf(langcore.plugins, PACKAGE_LIMITS.maxPluginsPerRepo).map((e) =>
+      isRecord(e) && e.kind !== 'sandbox' ? e.entry : null
+    ),
+    ...firstOf(langcore.sarCards, PACKAGE_LIMITS.maxSarCardsPerRepo).map((e) => (isRecord(e) ? e.file : e)),
+  ]
+    .filter((path) => isSafeRepoRelativePath(path, ['.json']))
+    .map((path) => path.trim().replace(/^\.\//, ''));
+  return [...new Set(paths)];
+}
+
 /**
  * Fetches and parses a GitHub repository as a unified LangCore package.
  * Discovery order:
@@ -556,6 +573,29 @@ export async function fetchGitHubPackage(
     const author = cleanText(obj.author, 48) || repo.owner;
     const license = cleanText(obj.license, 48) || '';
 
+    const manifests = new Map<string, Awaited<ReturnType<typeof fetchJsonWithFallback>>>();
+    const loadManifest = async (path: string) => {
+      let res = manifests.get(path);
+      if (res === undefined) {
+        res = await fetchJsonWithFallback(
+          preferredBases.map((b) => `${b}/${path}`),
+          fetchImpl,
+          signal,
+          manifestCacheMode
+        );
+        manifests.set(path, res);
+      }
+      return res;
+    };
+    // Download the listed files side by side. The loops below still read them in list order, and fetch
+    // later entries themselves when a failed one leaves a slot free.
+    const queue = listManifestPaths(obj);
+    const runLane = async (): Promise<void> => {
+      for (let path = queue.shift(); path; path = queue.shift()) await loadManifest(path);
+    };
+    await Promise.all(Array.from({ length: MAX_CONCURRENT_MANIFEST_FETCHES }, runLane));
+    throwIfAborted(signal);
+
     // Parse characters[]
     const characters: CharacterPack[] = [];
     const seenCharIds = new Set<string>();
@@ -567,12 +607,7 @@ export async function fetchGitHubPackage(
         const rawPackPath = isRecord(entry) ? entry.pack : entry;
         if (!isSafeRepoRelativePath(rawPackPath, ['.json'])) continue;
         const packPath = rawPackPath.trim().replace(/^\.\//, '');
-        const packRes = await fetchJsonWithFallback(
-          preferredBases.map((b) => `${b}/${packPath}`),
-          fetchImpl,
-          signal,
-          manifestCacheMode
-        );
+        const packRes = await loadManifest(packPath);
         throwIfAborted(signal);
         if (!packRes) continue;
         const packOrigin = selectOriginPair(preferredBases, packRes.baseIndex);
@@ -647,12 +682,7 @@ export async function fetchGitHubPackage(
           throwIfAborted(signal);
           if (!isSafeRepoRelativePath(entry.entry, ['.json'])) continue;
           const entryPath = entry.entry.trim().replace(/^\.\//, '');
-          const pluginRes = await fetchJsonWithFallback(
-            preferredBases.map((b) => `${b}/${entryPath}`),
-            fetchImpl,
-            signal,
-            manifestCacheMode
-          );
+          const pluginRes = await loadManifest(entryPath);
           throwIfAborted(signal);
           if (!pluginRes) continue;
           const pluginOrigin = selectOriginPair(preferredBases, pluginRes.baseIndex);
@@ -733,12 +763,7 @@ export async function fetchGitHubPackage(
         const file = rawPath.trim().replace(/^\.\//, '');
         if (seenFiles.has(file)) continue;
         seenFiles.add(file);
-        const cardRes = await fetchJsonWithFallback(
-          preferredBases.map((b) => `${b}/${file}`),
-          fetchImpl,
-          signal,
-          manifestCacheMode
-        );
+        const cardRes = await loadManifest(file);
         throwIfAborted(signal);
         if (!cardRes) continue;
         const cardOrigin = selectOriginPair(preferredBases, cardRes.baseIndex);

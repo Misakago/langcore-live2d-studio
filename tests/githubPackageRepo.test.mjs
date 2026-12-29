@@ -683,6 +683,94 @@ test('fetchGitHubPackage sanitizes extraOutfitAccessoryIds on remote packs', asy
   assert.equal(noExtrasPkg.characters[0].extraOutfitAccessoryIds, undefined);
 });
 
+test('fetchGitHubPackage downloads listed manifests in parallel and keeps their order, limits and failures', async () => {
+  const copy = (name) => ({ name, studioTitle: name, tagline: 'Test', featureHint: '', keywords: name });
+  const range = (n) => Array.from({ length: n }, (_, i) => i);
+  const files = {
+    'langcore.json': {
+      schema: 1,
+      name: 'Big Pack',
+      characters: range(3).map((i) => ({ pack: `characters/c${i}/pack.json` })),
+      plugins: [
+        { id: 'p0', kind: 'declarative', name: 'P0', entry: 'plugins/p0.json' },
+        { id: 'widget', kind: 'sandbox', name: 'Widget', entry: 'plugins/widget.html' },
+        { id: 'p1', kind: 'declarative', name: 'P1', entry: 'plugins/p1.json' },
+      ],
+      // 30 cards for 24 slots, with one repeated path and two that cannot be loaded.
+      sarCards: ['./cards/0.json', ...range(30).map((i) => `cards/${i}.json`)],
+    },
+  };
+  for (const i of range(3)) {
+    files[`characters/c${i}/pack.json`] = {
+      schema: 1,
+      id: `c${i}`,
+      assetBase: '.',
+      avatar: { candidates: ['avatar.png'] },
+      i18n: { 'zh-CN': copy(`c${i}`), en: copy(`c${i}`) },
+    };
+  }
+  for (const i of range(2)) {
+    files[`plugins/p${i}.json`] = {
+      schema: 1,
+      expressions: [{ id: 'smile', label: 'Smile', params: { ParamMouthForm: 1 } }],
+    };
+  }
+  for (const i of range(30)) {
+    files[`cards/${i}.json`] = { format: 'langcore-sar-card', version: 1, kind: 'effect', name: `Card ${i}`, effect: {} };
+  }
+  delete files['cards/3.json'];
+  files['cards/5.json'] = { format: 'something-else' };
+
+  const requested = [];
+  let active = 0;
+  let peak = 0;
+  const pkg = await fetchGitHubPackage('alice/big-pack@v1.0.0', async (url) => {
+    const { hostname, pathname } = new URL(url);
+    const path = pathname.split(/\/big-pack[@/]v1\.0\.0\//)[1];
+    requested.push(`${hostname}/${path}`);
+    peak = Math.max(peak, ++active);
+    // Later requests answer first, so the result order cannot come from the response order.
+    await new Promise((resolve) => setTimeout(resolve, Math.max(1, 20 - requested.length)));
+    active--;
+    return files[path] ? { ok: true, status: 200, json: async () => files[path] } : { ok: false, status: 404 };
+  });
+
+  assert.deepEqual(pkg.characters.map((c) => c.id), range(3).map((i) => `gh:alice/big-pack@v1.0.0:c${i}`));
+  assert.deepEqual(pkg.plugins.map((p) => p.id), ['p0', 'widget', 'p1']);
+  assert.deepEqual(
+    pkg.sarCards.map((c) => c.name),
+    range(26).filter((i) => i !== 3 && i !== 5).map((i) => `Card ${i}`)
+  );
+  assert.equal(new Set(requested).size, requested.length, 'no manifest is downloaded twice');
+  assert.ok(!requested.some((r) => r.endsWith('cards/26.json')), 'cards past the limit are not downloaded');
+  assert.equal(peak, 6);
+});
+
+test('fetchGitHubPackage stops queued manifest downloads when it is aborted', async () => {
+  const controller = new AbortController();
+  const requested = [];
+  await assert.rejects(
+    fetchGitHubPackage(
+      'alice/big-pack@v1.0.0',
+      async (url) => {
+        requested.push(String(url));
+        if (String(url).endsWith('/langcore.json')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ schema: 1, name: 'Big Pack', sarCards: Array.from({ length: 20 }, (_, i) => `cards/${i}.json`) }),
+          };
+        }
+        controller.abort();
+        throw new Error('aborted');
+      },
+      controller.signal
+    ),
+    { name: 'AbortError' }
+  );
+  assert.equal(requested.length, 2);
+});
+
 test('fetchGitHubPackage loads characters whose langcore.json path starts with ./', async () => {
   const copy = { name: 'Hero', studioTitle: 'Hero', tagline: 'Test', featureHint: '', keywords: 'hero' };
   const loadHero = async (entry) => {
