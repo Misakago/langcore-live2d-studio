@@ -14,6 +14,10 @@ export const PACKAGE_LIMITS = {
   maxAccessoriesPerRepo: 48,
   maxPluginsPerRepo: 8,
   maxSarCardsPerRepo: 24,
+  /** One JSON file of a repo. SAR cards embed pictures and use the size limit of the card importer instead. */
+  maxManifestBytes: 2 * 1024 * 1024,
+  /** All JSON files of one repo together, the same total as for a local character pack (`LOCAL_PACK_LIMITS`). */
+  maxTotalManifestBytes: 192 * 1024 * 1024,
   maxRemoteRigParts: 128,
   maxRemoteCanvasDim: 4096,
   maxDeclarativeExpressions: 24,

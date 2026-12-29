@@ -37,7 +37,7 @@ function mockFetch(files) {
     seen.push(url);
     const body = files[url];
     if (!body) return { ok: false, status: 404 };
-    return { ok: true, status: 200, json: async () => body };
+    return Response.json(body);
   };
   return { impl, seen };
 }
