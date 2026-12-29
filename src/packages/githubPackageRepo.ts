@@ -511,14 +511,24 @@ export async function fetchSandboxPluginSource(
 
 const MAX_CONCURRENT_MANIFEST_FETCHES = 6;
 
+function parsePluginId(entry: Record<string, unknown>): string | null {
+  const id = cleanText(entry.id, 48);
+  return /^[A-Za-z0-9._-]+$/.test(id) ? id : null;
+}
+
 /** Files that langcore.json lists for its characters, declarative plugins and SAR cards, within the package limits. */
 function listManifestPaths(langcore: Record<string, unknown>): string[] {
   const firstOf = (list: unknown, limit: number): unknown[] => (Array.isArray(list) ? list.slice(0, limit) : []);
+  const pluginIds = new Set<string>();
   const paths = [
     ...firstOf(langcore.characters, PACKAGE_LIMITS.maxCharactersPerRepo).map((e) => (isRecord(e) ? e.pack : e)),
-    ...firstOf(langcore.plugins, PACKAGE_LIMITS.maxPluginsPerRepo).map((e) =>
-      isRecord(e) && e.kind !== 'sandbox' ? e.entry : null
-    ),
+    ...firstOf(langcore.plugins, PACKAGE_LIMITS.maxPluginsPerRepo).map((e) => {
+      const id = isRecord(e) ? parsePluginId(e) : null;
+      // A repeated id is only needed when the earlier entry fails, so parsing fetches it on demand.
+      if (!isRecord(e) || !id || pluginIds.has(id)) return null;
+      pluginIds.add(id);
+      return e.kind === 'sandbox' ? null : e.entry;
+    }),
     ...firstOf(langcore.sarCards, PACKAGE_LIMITS.maxSarCardsPerRepo).map((e) => (isRecord(e) ? e.file : e)),
   ]
     .filter((path) => isSafeRepoRelativePath(path, ['.json']))
@@ -672,8 +682,8 @@ export async function fetchGitHubPackage(
       for (const entry of obj.plugins) {
         if (plugins.length >= PACKAGE_LIMITS.maxPluginsPerRepo) break;
         if (!isRecord(entry)) continue;
-        const pluginId = cleanText(entry.id, 48);
-        if (!pluginId || !/^[A-Za-z0-9._-]+$/.test(pluginId) || seenPluginIds.has(pluginId)) continue;
+        const pluginId = parsePluginId(entry);
+        if (!pluginId || seenPluginIds.has(pluginId)) continue;
         const kind = entry.kind === 'sandbox' ? 'sandbox' : 'declarative';
         const fallbackName = parseLocalizedField(entry.name, 40) ?? { fallback: pluginId, localized: {} };
         const fallbackDesc = cleanText(entry.description, 160);

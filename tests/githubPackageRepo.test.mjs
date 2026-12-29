@@ -746,6 +746,49 @@ test('fetchGitHubPackage downloads listed manifests in parallel and keeps their 
   assert.equal(peak, 6);
 });
 
+test('fetchGitHubPackage never downloads manifests of entries that parsing skips', async () => {
+  const plugin = { schema: 1, expressions: [{ id: 'smile', label: 'Smile', params: { ParamMouthForm: 1 } }] };
+  const load = async (langcore, files) => {
+    const requested = [];
+    const pkg = await fetchGitHubPackage('alice/skip-pack@v1.0.0', async (url) => {
+      const path = new URL(url).pathname.split(/\/skip-pack[@/]v1\.0\.0\//)[1];
+      if (path === 'langcore.json') return { ok: true, status: 200, json: async () => ({ schema: 1, name: 'Skip', ...langcore }) };
+      if (!requested.includes(path)) requested.push(path);
+      return files[path] ? { ok: true, status: 200, json: async () => files[path] } : { ok: false, status: 404 };
+    });
+    return { requested, plugins: pkg.plugins.map((p) => [p.id, p.kind]) };
+  };
+
+  assert.deepEqual(
+    await load(
+      {
+        characters: [null, 7, {}, { pack: 'characters/hero.txt' }, '../pack.json'],
+        plugins: [
+          null,
+          { entry: 'plugins/no-id.json' },
+          { id: 'bad id!', entry: 'plugins/bad-id.json' },
+          { id: 'ok', entry: 'plugins/ok.json' },
+          { id: 'ok', entry: 'plugins/repeated-id.json' },
+          { id: 'widget', kind: 'sandbox', entry: 'plugins/widget.html' },
+          { id: 'widget', entry: 'plugins/repeated-widget.json' },
+        ],
+        sarCards: [null, 7, {}, { file: 'cards/a.png' }, '../card.json'],
+      },
+      { 'plugins/ok.json': plugin }
+    ),
+    { requested: ['plugins/ok.json'], plugins: [['ok', 'declarative'], ['widget', 'sandbox']] }
+  );
+
+  // A repeated id still replaces an earlier entry that could not be loaded.
+  assert.deepEqual(
+    await load(
+      { plugins: [{ id: 'ok', entry: 'plugins/missing.json' }, { id: 'ok', entry: 'plugins/second.json' }] },
+      { 'plugins/second.json': plugin }
+    ),
+    { requested: ['plugins/missing.json', 'plugins/second.json'], plugins: [['ok', 'declarative']] }
+  );
+});
+
 test('fetchGitHubPackage stops queued manifest downloads when it is aborted', async () => {
   const controller = new AbortController();
   const requested = [];
