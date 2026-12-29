@@ -155,7 +155,9 @@ test('workflows preserve required concurrency, job name, and deploy runtime asse
   const deploy = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'deploy.yml'), 'utf8');
   assert.match(deploy, /cancel-in-progress:\s*false/);
   assert.match(deploy, /ELECTRON_SKIP_BINARY_DOWNLOAD:\s*'1'/);
-  assert.match(deploy, /release:\s*\n\s*types:\s*\[published\]/);
+  assert.match(deploy, /^  push:\r?\n    branches: \[main\]$/m);
+  assert.match(deploy, /^    if: github\.ref == 'refs\/heads\/main' && github\.ref_type == 'branch'$/m);
+  assert.match(deploy, /^    environment: production$/m);
   assert.match(deploy, /workflow_dispatch:/);
   for (const bundled of ['docs/SOURCE_ZIP.txt', 'docs/ASSETS_LICENSE.md', 'docs/workshop', 'docs/qq-group.png', 'docs/nano-banana.svg', "'tests/**'", "'scripts/qa/**'", "'scripts/rigkit/**'", "'scripts/texture-viewer/**'"]) {
     assert.ok(!deploy.includes(bundled), `deploy.yml paths-ignore must not exclude ${bundled}`);
