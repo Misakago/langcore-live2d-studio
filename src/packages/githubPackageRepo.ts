@@ -405,14 +405,14 @@ async function readBoundedText(
   url: string,
   maxBytes: number,
   budget: ManifestByteBudget,
-  signal: AbortSignal
+  attempt: { readonly signal: AbortSignal; received: number }
 ): Promise<string> {
+  const { signal } = attempt;
   const tooLarge = () => new ManifestSizeError(`${url} exceeds ${maxBytes / (1024 * 1024)} MiB`);
   const reader = res.body?.getReader();
   const cancel = () => void reader?.cancel().catch(() => undefined);
   // Aborting a fetch does not settle a pending read in every runtime, so the reader is cancelled too.
   signal.addEventListener('abort', cancel, { once: true });
-  let size = 0;
   try {
     signal.throwIfAborted();
     if (Number(res.headers.get('content-length')) > maxBytes) throw tooLarge();
@@ -421,22 +421,18 @@ async function readBoundedText(
     while (reader) {
       const { done, value } = await reader.read();
       if (done) break;
-      size += value.length;
+      attempt.received += value.length;
       budget.received += value.length;
       if (budget.received > PACKAGE_LIMITS.maxTotalManifestBytes) {
         budget.exceeded.abort();
         throw packageSizeError();
       }
-      if (size > maxBytes) throw tooLarge();
+      if (attempt.received > maxBytes) throw tooLarge();
       text += decoder.decode(value, { stream: true });
     }
     // A cancelled reader reports `done`, so the text may be incomplete here.
     signal.throwIfAborted();
     return text + decoder.decode();
-  } catch (err) {
-    // The other host sends the file again after a dropped connection or a timeout, so it is counted once.
-    if (!(err instanceof ManifestSizeError)) budget.received -= size;
-    throw err;
   } finally {
     cancel();
   }
@@ -454,10 +450,14 @@ async function fetchJsonWithFallback(
   signal?: AbortSignal,
   cacheMode?: RequestCache
 ): Promise<{ text: string; baseIndex: number } | null> {
+  let discarded = 0;
   for (let i = 0; i < urls.length; i++) {
     if (signal?.aborted) return null;
     if (budget.exceeded.signal.aborted) throw packageSizeError();
-    const attempt = createAttemptSignal([signal, budget.exceeded.signal], PACKAGE_FETCH_TIMEOUT_MS);
+    const attempt = {
+      ...createAttemptSignal([signal, budget.exceeded.signal], PACKAGE_FETCH_TIMEOUT_MS),
+      received: 0,
+    };
     try {
       const init: RequestInit = { signal: attempt.signal };
       if (cacheMode) init.cache = cacheMode;
@@ -466,19 +466,26 @@ async function fetchJsonWithFallback(
         void res.body?.cancel?.().catch(() => undefined);
         continue;
       }
-      const text = await readBoundedText(res, urls[i], maxBytes, budget, attempt.signal);
+      const text = await readBoundedText(res, urls[i], maxBytes, budget, attempt);
       // Invalid JSON is retried on the next CDN
       JSON.parse(text);
       return { text, baseIndex: i };
     } catch (err) {
       if (signal?.aborted) return null;
       if (budget.exceeded.signal.aborted) throw packageSizeError();
-      if (err instanceof ManifestSizeError) throw err;
-      // Try next CDN
+      if (err instanceof ManifestSizeError) {
+        budget.received += Math.max(0, discarded - attempt.received);
+        throw err;
+      }
+      // Try next CDN. It sends the whole file again, so the discarded bytes do not count twice.
+      budget.received -= attempt.received;
+      discarded = Math.max(discarded, attempt.received);
     } finally {
       attempt.cleanup();
     }
   }
+  // Without a usable copy the file still counts once, so a list of broken files cannot get around the limit.
+  budget.received += discarded;
   return null;
 }
 
@@ -661,10 +668,18 @@ export async function fetchGitHubPackage(
     const license = cleanText(obj.license, 48) || '';
 
     const packAndPluginPaths = [...new Set(entryPaths(obj.characters, 'pack')), ...entryPaths(obj.plugins, 'entry')];
-    const smallFiles = new Set(packAndPluginPaths);
+    const cardPaths = new Set(entryPaths(obj.sarCards, 'file'));
+    // Files that get the SAR card limit. Characters and plugins past their list limit do not lower it.
+    const largeFiles = new Set(cardPaths);
+    for (const path of [
+      ...entryPaths(obj.characters, 'pack', PACKAGE_LIMITS.maxCharactersPerRepo),
+      ...entryPaths(obj.plugins, 'entry', PACKAGE_LIMITS.maxPluginsPerRepo),
+    ]) {
+      largeFiles.delete(path);
+    }
     // Entries that still refer to each file, so that a file listed twice is not downloaded twice.
     const pendingUses = new Map<string, number>();
-    for (const path of [...packAndPluginPaths, ...new Set(entryPaths(obj.sarCards, 'file'))]) {
+    for (const path of [...packAndPluginPaths, ...cardPaths]) {
       pendingUses.set(path, (pendingUses.get(path) ?? 0) + 1);
     }
     // Holds the text, because parsed JSON can take many times the memory of the bytes that the limits count.
@@ -676,7 +691,7 @@ export async function fetchGitHubPackage(
           res = await fetchJsonWithFallback(
             preferredBases.map((b) => `${b}/${path}`),
             fetchImpl,
-            smallFiles.has(path) ? PACKAGE_LIMITS.maxManifestBytes : SAR_CARD_LIMITS.file,
+            largeFiles.has(path) ? SAR_CARD_LIMITS.file : PACKAGE_LIMITS.maxManifestBytes,
             budget,
             signal,
             manifestCacheMode

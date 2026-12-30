@@ -910,6 +910,49 @@ test('fetchGitHubPackage counts a file once when its download fails midway and t
   assert.deepEqual((await repo.load()).sarCards.map((c) => c.name), names);
 });
 
+test('fetchGitHubPackage counts a file once when the first host answers with invalid JSON', async () => {
+  // The invalid answers (only spaces) add up to 240 MiB, more than the package limit.
+  const names = Array.from({ length: 8 }, (_, i) => `cards/${i}.json`);
+  const repo = streamingRepo({ sarCards: names }, (path, request) =>
+    request.startsWith('jsd:') ? { bytes: 30 * MIB } : effectCard(path)
+  );
+  assert.deepEqual((await repo.load()).sarCards.map((c) => c.name), names);
+});
+
+test('fetchGitHubPackage still stops at the package limit when no host has a usable file', async () => {
+  const invalid = { bytes: 30 * MIB };
+  const dropped = { bytes: 30 * MIB, drops: true };
+  const oversized = { bytes: Infinity, headers: { 'content-length': String(41 * MIB) } };
+  for (const [first, second] of [[invalid, invalid], [invalid, undefined], [invalid, oversized], [dropped, dropped]]) {
+    const repo = streamingRepo({ sarCards: Array.from({ length: 40 }, (_, i) => `cards/${i}.json`) }, (_path, request) =>
+      request.startsWith('jsd:') ? first : second
+    );
+    await assert.rejects(repo.load(), /JSON files of this package exceed 192 MiB in total/);
+    // Six failed files use up 180 MiB, and up to six more are running when the limit is crossed.
+    assert.ok(repo.streams.size <= 12, `${repo.streams.size} files were requested`);
+  }
+});
+
+test('fetchGitHubPackage keeps the SAR card limit for a path that characters or plugins list past their limit', async () => {
+  const early = Array.from({ length: 8 }, (_, i) => `early/${i}.json`);
+  const bigCard = { ...effectCard('Big'), padding: 'x'.repeat(3 * MIB) };
+  const asCharacters = (paths) => ({ characters: paths });
+  const asPlugins = (paths) => ({ plugins: paths.map((entry, i) => ({ id: `p${i}`, entry })) });
+  for (const list of [asCharacters, asPlugins]) {
+    const load = async (path, sarCards, answer) => {
+      const repo = streamingRepo({ ...list([...early, path]), sarCards }, (p) => (early.includes(p) ? { schema: 2 } : answer));
+      return { pkg: await repo.load(), repo };
+    };
+    const shared = await load('shared.json', ['shared.json'], bigCard);
+    assert.deepEqual(shared.pkg.sarCards.map((c) => c.name), ['Big']);
+    assert.equal(shared.repo.requested.filter((r) => r.endsWith(':shared.json')).length, 1);
+
+    // The ninth entry is loaded because the earlier ones are broken, and is limited to 2 MiB itself.
+    const late = await load('late.json', [], { bytes: Infinity });
+    assert.ok(late.repo.streams.get('late.json').sent <= 5 * MIB);
+  }
+});
+
 test('fetchGitHubPackage reports an oversized entry manifest', async () => {
   for (const name of ['langcore.json', 'accessories.json', 'pack.json']) {
     const repo = streamingRepo(null, (path) => (path === name ? { bytes: Infinity } : undefined));
