@@ -7,6 +7,7 @@
 
 <p>
   <a href="../README.md">简体中文</a> ·
+  <a href="./README.zh-TW.md">繁體中文</a> ·
   <a href="../README.en.md">English</a> ·
   <a href="./README.ja.md">日本語</a> ·
   <strong>한국어</strong>
@@ -47,7 +48,6 @@
 <p align="center">
 <a name="langcore-캐릭터-설정화"></a>
 <a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="LangCore 캐릭터 설정화"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="어핵과기 공식 위챗 인터뷰" width="37.48%" /></a>
 <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
 
