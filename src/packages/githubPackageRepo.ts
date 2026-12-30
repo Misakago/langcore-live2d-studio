@@ -400,14 +400,29 @@ function packageSizeError(): ManifestSizeError {
   );
 }
 
+/**
+ * The only place that adds to the package total, so every increase is checked. A file counts once, by its largest
+ * download: when another host sends it again, only bytes beyond `file.counted` are added. Nothing is ever taken
+ * off the total, so files that fail on every host still count.
+ */
+function countReceivedBytes(budget: ManifestByteBudget, file: { counted: number }, size: number): void {
+  if (size <= file.counted) return;
+  budget.received += size - file.counted;
+  file.counted = size;
+  if (budget.received > PACKAGE_LIMITS.maxTotalManifestBytes) {
+    budget.exceeded.abort();
+    throw packageSizeError();
+  }
+}
+
 async function readBoundedText(
   res: Response,
   url: string,
   maxBytes: number,
   budget: ManifestByteBudget,
-  attempt: { readonly signal: AbortSignal; received: number }
+  file: { counted: number },
+  signal: AbortSignal
 ): Promise<string> {
-  const { signal } = attempt;
   const tooLarge = () => new ManifestSizeError(`${url} exceeds ${maxBytes / (1024 * 1024)} MiB`);
   const reader = res.body?.getReader();
   const cancel = () => void reader?.cancel().catch(() => undefined);
@@ -418,16 +433,13 @@ async function readBoundedText(
     if (Number(res.headers.get('content-length')) > maxBytes) throw tooLarge();
     const decoder = new TextDecoder();
     let text = '';
+    let size = 0;
     while (reader) {
       const { done, value } = await reader.read();
       if (done) break;
-      attempt.received += value.length;
-      budget.received += value.length;
-      if (budget.received > PACKAGE_LIMITS.maxTotalManifestBytes) {
-        budget.exceeded.abort();
-        throw packageSizeError();
-      }
-      if (attempt.received > maxBytes) throw tooLarge();
+      size += value.length;
+      countReceivedBytes(budget, file, size);
+      if (size > maxBytes) throw tooLarge();
       text += decoder.decode(value, { stream: true });
     }
     // A cancelled reader reports `done`, so the text may be incomplete here.
@@ -450,14 +462,11 @@ async function fetchJsonWithFallback(
   signal?: AbortSignal,
   cacheMode?: RequestCache
 ): Promise<{ text: string; baseIndex: number } | null> {
-  let discarded = 0;
+  const file = { counted: 0 };
   for (let i = 0; i < urls.length; i++) {
     if (signal?.aborted) return null;
     if (budget.exceeded.signal.aborted) throw packageSizeError();
-    const attempt = {
-      ...createAttemptSignal([signal, budget.exceeded.signal], PACKAGE_FETCH_TIMEOUT_MS),
-      received: 0,
-    };
+    const attempt = createAttemptSignal([signal, budget.exceeded.signal], PACKAGE_FETCH_TIMEOUT_MS);
     try {
       const init: RequestInit = { signal: attempt.signal };
       if (cacheMode) init.cache = cacheMode;
@@ -466,26 +475,19 @@ async function fetchJsonWithFallback(
         void res.body?.cancel?.().catch(() => undefined);
         continue;
       }
-      const text = await readBoundedText(res, urls[i], maxBytes, budget, attempt);
+      const text = await readBoundedText(res, urls[i], maxBytes, budget, file, attempt.signal);
       // Invalid JSON is retried on the next CDN
       JSON.parse(text);
       return { text, baseIndex: i };
     } catch (err) {
       if (signal?.aborted) return null;
       if (budget.exceeded.signal.aborted) throw packageSizeError();
-      if (err instanceof ManifestSizeError) {
-        budget.received += Math.max(0, discarded - attempt.received);
-        throw err;
-      }
-      // Try next CDN. It sends the whole file again, so the discarded bytes do not count twice.
-      budget.received -= attempt.received;
-      discarded = Math.max(discarded, attempt.received);
+      if (err instanceof ManifestSizeError) throw err;
+      // Try next CDN
     } finally {
       attempt.cleanup();
     }
   }
-  // Without a usable copy the file still counts once, so a list of broken files cannot get around the limit.
-  budget.received += discarded;
   return null;
 }
 

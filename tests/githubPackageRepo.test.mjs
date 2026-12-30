@@ -809,18 +809,20 @@ test('fetchGitHubPackage stops queued manifest downloads when it is aborted', as
 const MIB = 1024 * 1024;
 
 /**
- * Serves `langcore` and answers other paths with `respond(path)`: a JSON value, or a byte count that is streamed
- * in 1 MiB chunks. After these bytes the stream closes, fails (`drops`) or stays open until it is cancelled (`hangs`).
+ * Serves `langcore` and answers other paths with `respond(path, request, signal)`: a JSON value, or a byte count
+ * that is streamed in 1 MiB chunks. After these bytes the stream closes, fails (`drops`) or stays open until it is cancelled (`hangs`).
  */
 function streamingRepo(langcore, respond) {
   const requested = [];
   const streams = new Map();
-  const fetchImpl = async (url) => {
+  const fetchImpl = async (url, init) => {
     const { hostname, pathname } = new URL(url);
     const path = pathname.split(/\/bounds[@/]v1\.0\.0\//)[1];
     requested.push(`${hostname === 'cdn.jsdelivr.net' ? 'jsd' : 'raw'}:${path}`);
     const answer =
-      path === 'langcore.json' && langcore ? { schema: 1, name: 'Bounds', ...langcore } : respond(path, requested.at(-1));
+      path === 'langcore.json' && langcore
+        ? { schema: 1, name: 'Bounds', ...langcore }
+        : await respond(path, requested.at(-1), init.signal);
     if (answer === undefined) return new Response(null, { status: 404 });
     if (typeof answer.bytes !== 'number') return Response.json(answer);
     const stream = { sent: 0, cancelled: false };
@@ -901,22 +903,17 @@ test('fetchGitHubPackage cancels every running download once the package limit i
   assert.ok([...repo.streams.values()].reduce((sum, s) => sum + s.sent, 0) <= (192 + 2 * 6 + 1) * MIB);
 });
 
-test('fetchGitHubPackage counts a file once when its download fails midway and the fallback host serves it', async () => {
-  // The lost downloads add up to 240 MiB, more than the package limit.
-  const names = Array.from({ length: 8 }, (_, i) => `cards/${i}.json`);
-  const repo = streamingRepo({ sarCards: names }, (path, request) =>
-    request.startsWith('jsd:') ? { bytes: 30 * MIB, drops: true } : effectCard(path)
-  );
-  assert.deepEqual((await repo.load()).sarCards.map((c) => c.name), names);
-});
-
-test('fetchGitHubPackage counts a file once when the first host answers with invalid JSON', async () => {
-  // The invalid answers (only spaces) add up to 240 MiB, more than the package limit.
-  const names = Array.from({ length: 8 }, (_, i) => `cards/${i}.json`);
-  const repo = streamingRepo({ sarCards: names }, (path, request) =>
-    request.startsWith('jsd:') ? { bytes: 30 * MIB } : effectCard(path)
-  );
-  assert.deepEqual((await repo.load()).sarCards.map((c) => c.name), names);
+test('fetchGitHubPackage counts a file once when the fallback host sends it again', async () => {
+  // Four cards of 30 MiB are 120 MiB, but both downloads together are 240 MiB, more than the package limit.
+  const names = Array.from({ length: 4 }, (_, i) => `cards/${i}.json`);
+  const padding = 'x'.repeat(30 * MIB);
+  // The first host loses the connection near the end, or answers with invalid JSON (only spaces).
+  for (const failure of [{ bytes: 30 * MIB, drops: true }, { bytes: 30 * MIB }]) {
+    const repo = streamingRepo({ sarCards: names }, (path, request) =>
+      request.startsWith('jsd:') ? failure : { ...effectCard(path), padding }
+    );
+    assert.deepEqual((await repo.load()).sarCards.map((c) => c.name), names);
+  }
 });
 
 test('fetchGitHubPackage still stops at the package limit when no host has a usable file', async () => {
@@ -930,6 +927,33 @@ test('fetchGitHubPackage still stops at the package limit when no host has a usa
     await assert.rejects(repo.load(), /JSON files of this package exceed 192 MiB in total/);
     // Six failed files use up 180 MiB, and up to six more are running when the limit is crossed.
     assert.ok(repo.streams.size <= 12, `${repo.streams.size} files were requested`);
+  }
+});
+
+test('fetchGitHubPackage rejects a package whose last files cross the limit while only fallback answers are pending', async () => {
+  // Six invalid 39 MiB files arrive one after another. The fallback host answers only after the last of them,
+  // so nothing is read any more when the final files run out of hosts.
+  const names = Array.from({ length: 6 }, (_, i) => `cards/${i}.json`);
+  const declaredOversized = { bytes: MIB, headers: { 'content-length': String(41 * MIB) } };
+  for (const fallbackAnswer of [undefined, declaredOversized]) {
+    const fallbackAsked = names.map(() => Promise.withResolvers());
+    const waiting = new Set();
+    const repo = streamingRepo({ sarCards: names }, async (path, request, signal) => {
+      const index = names.indexOf(path);
+      const isFallback = request.startsWith('raw:');
+      if (isFallback) fallbackAsked[index].resolve();
+      const turn = isFallback ? Promise.all(fallbackAsked.map((asked) => asked.promise)) : fallbackAsked[index - 1]?.promise;
+      const aborted = Promise.withResolvers();
+      signal.addEventListener('abort', () => aborted.reject(signal.reason), { once: true });
+      waiting.add(request);
+      await Promise.race([turn, aborted.promise]);
+      waiting.delete(request);
+      return isFallback ? fallbackAnswer : { bytes: 39 * MIB };
+    });
+    await assert.rejects(repo.load(), /JSON files of this package exceed 192 MiB in total/);
+    // The limit is crossed by the fifth file: the sixth and all pending fallback requests are aborted.
+    assert.deepEqual([...waiting].sort(), ['jsd:cards/5.json', ...names.slice(0, 4).map((name) => `raw:${name}`)].sort());
+    assert.ok(repo.streams.get('cards/4.json').cancelled);
   }
 });
 
