@@ -1,3 +1,4 @@
+import { traditionalPartLabel } from './partLabels.zh-TW';
 import type { CommandTab } from '../components/commandMenu';
 import type { Md3Backdrop } from '../stage/md3Backdrops';
 import type { PetMenuLabels } from '../types/petBridge';
@@ -38,7 +39,9 @@ export function detectInitialLocale(): Locale {
     // ignore storage errors
   }
   const nav = (navigator.language || 'zh-CN').toLowerCase();
-  if (nav.startsWith('zh-tw') || nav.startsWith('zh-hk') || nav.startsWith('zh-hant')) return 'zh-TW';
+  // Script takes priority over region (e.g. zh-Hans-HK is Simplified).
+  if (/^zh(?:-[a-z]{3})?-hans(?:-|$)/.test(nav)) return 'zh-CN';
+  if (/^zh(?:-[a-z]{3})?-hant(?:-|$)/.test(nav) || /^zh-(?:tw|hk|mo)(?:-|$)/.test(nav)) return 'zh-TW';
   if (nav.startsWith('zh')) return 'zh-CN';
   if (nav.startsWith('ja')) return 'ja';
   if (nav.startsWith('ko')) return 'ko';
@@ -301,6 +304,7 @@ export interface TranslationDict {
   importLook: string;
   toastLookExported: string;
   toastLookImported: string;
+  lookUnchanged: string;
   toastImportFailed: string;
   toastGyroOn: string;
   toastGyroOff: string;
@@ -427,6 +431,8 @@ export interface TranslationDict {
   miniStageBgDark: string;
   miniStageBgChroma: string;
   miniStageResetView: string;
+  miniStageAutoExpressionOn: string;
+  miniStageAutoExpressionOff: string;
   toastMiniStageOpened: string;
   toastMiniStageClosed: string;
   toastMiniStageFailed: string;
@@ -694,6 +700,7 @@ const ZH_CN: TranslationDict = {
   importLook: '导入造型',
   toastLookExported: '造型已导出',
   toastLookImported: '造型已恢复',
+  lookUnchanged: '当前造型没有变化。',
   toastImportFailed: '导入失败：文件格式无效',
   toastGyroOn: '陀螺仪重力感应已开启（双击居中校准）',
   toastGyroOff: '已关闭陀螺仪重力感应',
@@ -802,6 +809,7 @@ const ZH_CN: TranslationDict = {
     webcam: '摄像头面捕',
     calibrate: '校准面捕直视',
     microphone: '麦克风口型',
+    autoExpression: '自动表情切换',
     switchCharacter: '切换角色',
     clickThrough: '鼠标穿透 (Ctrl + 左键)',
     captureProtection: '录屏/共享时隐藏桌宠',
@@ -826,6 +834,8 @@ const ZH_CN: TranslationDict = {
   miniStageBgDark: '暗夜',
   miniStageBgChroma: '绿幕',
   miniStageResetView: '居中视角（双击画布）',
+  miniStageAutoExpressionOn: '自动表情切换：开启',
+  miniStageAutoExpressionOff: '自动表情切换：关闭',
   toastMiniStageOpened: '置顶小窗已弹出',
   toastMiniStageClosed: '置顶小窗已召回主舞台',
   toastMiniStageFailed: '无法打开置顶小窗',
@@ -1172,6 +1182,7 @@ const ZH_TW: TranslationDict = {
   importLook: '匯入造型',
   toastLookExported: '造型已匯出',
   toastLookImported: '造型已還原',
+  lookUnchanged: '目前造型沒有變化。',
   toastImportFailed: '匯入失敗：檔案格式無效',
   toastGyroOn: '陀螺儀重力感應已開啟（雙擊置中校準）',
   toastGyroOff: '已關閉陀螺儀重力感應',
@@ -1280,6 +1291,7 @@ const ZH_TW: TranslationDict = {
     webcam: '攝影機面捕',
     calibrate: '校準面捕直視',
     microphone: '麥克風口型',
+    autoExpression: '自動表情切換',
     switchCharacter: '切換角色',
     clickThrough: '滑鼠穿透 (Ctrl + 左鍵)',
     captureProtection: '錄影/共享時隱藏桌寵',
@@ -1304,6 +1316,8 @@ const ZH_TW: TranslationDict = {
   miniStageBgDark: '暗夜',
   miniStageBgChroma: '綠幕',
   miniStageResetView: '置中視角（連點畫布）',
+  miniStageAutoExpressionOn: '自動表情切換：開啟',
+  miniStageAutoExpressionOff: '自動表情切換：關閉',
   toastMiniStageOpened: '置頂小窗已彈出',
   toastMiniStageClosed: '置頂小窗已召回主舞台',
   toastMiniStageFailed: '無法開啟置頂小窗',
@@ -1650,6 +1664,7 @@ const EN: TranslationDict = {
   importLook: 'Import look',
   toastLookExported: 'Look exported',
   toastLookImported: 'Look restored',
+  lookUnchanged: 'No changes to the current look.',
   toastImportFailed: 'Import failed: invalid file format',
   toastGyroOn: 'Gyroscope & gravity enabled (double-tap to recenter)',
   toastGyroOff: 'Gyroscope & gravity disabled',
@@ -1758,6 +1773,7 @@ const EN: TranslationDict = {
     webcam: 'Webcam Face Tracking',
     calibrate: 'Calibrate Forward Gaze',
     microphone: 'Microphone Lip-Sync',
+    autoExpression: 'Auto Expressions',
     switchCharacter: 'Switch Character',
     clickThrough: 'Click-Through (Ctrl + Click)',
     captureProtection: 'Hide Pet in Recordings & Screen Share',
@@ -1782,6 +1798,8 @@ const EN: TranslationDict = {
   miniStageBgDark: 'Dark',
   miniStageBgChroma: 'Chroma',
   miniStageResetView: 'Recenter view (double-click)',
+  miniStageAutoExpressionOn: 'Auto Expressions: On',
+  miniStageAutoExpressionOff: 'Auto Expressions: Off',
   toastMiniStageOpened: 'Mini Stage opened',
   toastMiniStageClosed: 'Mini Stage recalled to Studio',
   toastMiniStageFailed: 'Failed to open Mini Stage',
@@ -2128,6 +2146,7 @@ const JA: TranslationDict = {
   importLook: 'ルックを読み込み',
   toastLookExported: 'ルックを書き出しました',
   toastLookImported: 'ルックを復元しました',
+  lookUnchanged: '現在のルックに変更はありません。',
   toastImportFailed: '読み込み失敗：ファイル形式が無効です',
   toastGyroOn: 'ジャイロ・重力センサーを有効にしました（ダブルタップで再調整）',
   toastGyroOff: 'ジャイロ・重力センサーを無効にしました',
@@ -2236,6 +2255,7 @@ const JA: TranslationDict = {
     webcam: 'カメラトラッキング',
     calibrate: '正面の基準を補正',
     microphone: 'マイクリップシンク',
+    autoExpression: '自動表情切替',
     switchCharacter: 'キャラ切替',
     clickThrough: 'クリックスルー (Ctrl + クリック)',
     captureProtection: '録画・画面共有時にペットを隠す',
@@ -2260,6 +2280,8 @@ const JA: TranslationDict = {
   miniStageBgDark: 'ダーク',
   miniStageBgChroma: 'クロマ',
   miniStageResetView: '中央に戻す（ダブルクリック）',
+  miniStageAutoExpressionOn: '自動表情切替：オン',
+  miniStageAutoExpressionOff: '自動表情切替：オフ',
   toastMiniStageOpened: 'ミニ小窓を開きました',
   toastMiniStageClosed: 'ミニ小窓をスタジオに戻しました',
   toastMiniStageFailed: 'ミニ小窓を開けませんでした',
@@ -2606,6 +2628,7 @@ const KO: TranslationDict = {
   importLook: '룩 가져오기',
   toastLookExported: '룩을 내보냈습니다',
   toastLookImported: '룩을 복원했습니다',
+  lookUnchanged: '현재 룩에 변경 사항이 없어요.',
   toastImportFailed: '가져오기 실패: 파일 형식이 올바르지 않습니다',
   toastGyroOn: '자이로·중력 센서가 켜졌습니다 (두 번 탭하여 재보정)',
   toastGyroOff: '자이로·중력 센서가 꺼졌습니다',
@@ -2714,6 +2737,7 @@ const KO: TranslationDict = {
     webcam: '카메라 얼굴 트래킹',
     calibrate: '정면 시선 보정',
     microphone: '마이크 립싱크',
+    autoExpression: '자동 표정 전환',
     switchCharacter: '캐릭터 전환',
     clickThrough: '클릭 투과 (Ctrl + 클릭)',
     captureProtection: '녹화/화면 공유 시 펫 숨기기',
@@ -2738,6 +2762,8 @@ const KO: TranslationDict = {
   miniStageBgDark: '다크',
   miniStageBgChroma: '크로마',
   miniStageResetView: '중앙 정렬 (더블클릭)',
+  miniStageAutoExpressionOn: '자동 표정 전환: 켜짐',
+  miniStageAutoExpressionOff: '자동 표정 전환: 꺼짐',
   toastMiniStageOpened: '미니 소창이 열렸습니다',
   toastMiniStageClosed: '미니 소창을 스튜디오로 복귀했습니다',
   toastMiniStageFailed: '미니 소창을 열지 못했습니다',
@@ -2889,7 +2915,8 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       getPartLabel: (part) => {
         if (locale === 'zh-CN' || locale === 'zh-TW') {
-          return part.nameZh.replace(/（[^）]*）/g, '').trim();
+          const name = part.nameZh.replace(/（[^）]*）/g, '').trim();
+          return locale === 'zh-TW' ? traditionalPartLabel(name) : name;
         }
         return part.name;
       },
