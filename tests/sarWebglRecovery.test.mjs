@@ -684,10 +684,51 @@ test('SarCardStage wires dual-canvas context recovery, error-path disposal, and 
   assert.match(stageSrc, /sar\.isContextLost\(\)/);
   assert.match(stageSrc, /recovery\.shouldUploadChar\(art\.fresh\)/);
   assert.match(stageSrc, /recovery\?\.markCharUploaded\(\)/);
-  assert.match(stageSrc, /buildEffectCoverConfig\(DEFAULTS,\s*e\)/);
+  assert.match(stageSrc, /buildEffectCoverConfig\(base,\s*e\)/);
+  assert.match(stageSrc, /prepareSwatches\(DEFAULTS\)/);
   // Both init failure (.catch) and unmount cleanup must release the offscreen actor WebGL2 context.
   const releaseCalls = stageSrc.match(/disposeOffscreenActorRenderer\(renderer\)/g) ?? [];
   assert.equal(releaseCalls.length, 2, 'both init failure catch and unmount cleanup must release actor WebGL2 context');
   assert.match(stageSrc, /actor\.width\s*=\s*0;\s*\n\s*actor\.height\s*=\s*0;/);
   assert.match(stageSrc, /canvas\.width\s*=\s*0;\s*\n\s*canvas\.height\s*=\s*0;/);
+});
+
+test('createSarRenderer.draw applies flipped-Y scissor rect for crop and always disables SCISSOR_TEST', () => {
+  const ops = [];
+  let throwOnDraw = false;
+  const mock = createMockWebGLContext();
+  const gl = {
+    ...mock.gl,
+    SCISSOR_TEST: 0x0c11,
+    enable: (cap) => ops.push(['enable', cap]),
+    disable: (cap) => ops.push(['disable', cap]),
+    scissor: (...args) => ops.push(['scissor', ...args]),
+    drawArrays: (...args) => {
+      ops.push(['drawArrays']);
+      if (throwOnDraw) throw new Error('draw failure');
+      mock.gl.drawArrays(...args);
+    },
+  };
+  const canvas = createEventTargetCanvas(() => gl);
+  const renderer = createSarRenderer(canvas, SAMPLE_LOOK);
+
+  renderer.draw(SAMPLE_FRAME, [150, 210, 700, 980]);
+  assert.deepEqual(ops, [
+    ['enable', gl.SCISSOR_TEST],
+    ['scissor', 150, 1400 - 210 - 980, 700, 980],
+    ['drawArrays'],
+    ['disable', gl.SCISSOR_TEST],
+  ]);
+
+  ops.length = 0;
+  throwOnDraw = true;
+  assert.throws(() => renderer.draw(SAMPLE_FRAME, [190, 440, 170, 170]), /draw failure/);
+  assert.deepEqual(ops, [
+    ['enable', gl.SCISSOR_TEST],
+    ['scissor', 190, 1400 - 440 - 170, 170, 170],
+    ['drawArrays'],
+    ['disable', gl.SCISSOR_TEST],
+  ]);
+
+  renderer.dispose();
 });

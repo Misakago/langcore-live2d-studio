@@ -540,7 +540,8 @@ test('SarCardStage and App wire pointer cancel, blur reset, nested dialog & stal
   assert.match(stageSrc, /resolveSarKeyAction\(/);
   assert.match(stageSrc, /hasNestedDialog:\s*Boolean\(dialog\.current\?\.querySelector\('dialog\[open\]'\)\)/);
   assert.match(stageSrc, /isStageKeyTarget:\s*e\.target === dialog\.current \|\| e\.target === document\.body/);
-  assert.match(stageSrc, /buildEffectCoverConfig\(DEFAULTS,\s*it\.effect\)/);
+  assert.match(stageSrc, /buildEffectCoverConfig\(base,\s*e\)/);
+  assert.match(stageSrc, /prepareSwatches\(DEFAULTS\)/);
   assert.match(stageSrc, /canGenerateSarCovers\(/);
   assert.match(stageSrc, /collectMissingEffectCovers\(\[\.\.\.items,\s*\.\.\.rawRemote\],\s*genCovers\)/);
   assert.match(stageSrc, /effectCoverSignature\(/);
