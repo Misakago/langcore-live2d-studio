@@ -44,12 +44,17 @@ test('the workshop gallery shows the scaled-down cover copies and falls back to 
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   });
   t.after(() => server.close());
-  const { WorkshopDrawer } = await server.ssrLoadModule('/src/components/WorkshopDrawer.tsx');
+  const { WorkshopDrawer, resolveGalleryCover } = await server.ssrLoadModule('/src/components/WorkshopDrawer.tsx');
   const { I18nProvider } = await server.ssrLoadModule('/src/i18n/translations.tsx');
   const html = renderToStaticMarkup(createElement(I18nProvider, null, createElement(WorkshopDrawer, {
     placement: 'desktop', panelRef: { current: null }, panelStyle: {}, copy: {}, promptOpen: false,
   })));
 
+  assert.equal(
+    new Set(pieces.map(p => p.cover.replace(/\.\w+$/, ''))).size,
+    pieces.length,
+    'gallery WebP stems must be unique'
+  );
   const covers = [...html.matchAll(/<img src="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(covers, pieces.map(({ cover }) => {
     const copy = `docs/workshop/gallery/${cover.replace(/\.\w+$/, '')}.webp`;
@@ -61,6 +66,16 @@ test('the workshop gallery shows the scaled-down cover copies and falls back to 
     assert.ok(covers.includes('/docs/workshop/gallery/' + name), `${name} has no listed cover`);
     assert.ok(statSync(file('docs/workshop/gallery/' + name)).size <= 64 * 1024, `${name} exceeds 64 KB`);
   }
+
+  // Explicitly exercise the gallery-hit, full-cover fallback, and missing branches.
+  const mockGallery = { '../../docs/workshop/gallery/sample.webp': '/gallery/sample.webp' };
+  const mockCovers = {
+    '../../docs/workshop/sample.jpg': '/full/sample.jpg',
+    '../../docs/workshop/only-full.png': '/full/only-full.png',
+  };
+  assert.equal(resolveGalleryCover('sample.jpg', mockGallery, mockCovers), '/gallery/sample.webp');
+  assert.equal(resolveGalleryCover('only-full.png', mockGallery, mockCovers), '/full/only-full.png');
+  assert.equal(resolveGalleryCover('missing.jpg', mockGallery, mockCovers), '');
 });
 
 test('all four README indexes follow the same workshop order and attribution as Studio', () => {

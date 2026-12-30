@@ -19,10 +19,18 @@ const GALLERY_COVER_MODULES = import.meta.glob<string>('../../docs/workshop/gall
   import: 'default',
 });
 
-function resolveCover(filename: string): string {
-  return GALLERY_COVER_MODULES[`../../docs/workshop/gallery/${filename.replace(/\.\w+$/, '')}.webp`]
-    ?? COVER_MODULES[`../../docs/workshop/${filename}`]
+export function resolveGalleryCover(
+  filename: string,
+  galleryModules: Readonly<Record<string, string>> = GALLERY_COVER_MODULES,
+  coverModules: Readonly<Record<string, string>> = COVER_MODULES,
+): string {
+  return galleryModules[`../../docs/workshop/gallery/${filename.replace(/\.\w+$/, '')}.webp`]
+    ?? coverModules[`../../docs/workshop/${filename}`]
     ?? '';
+}
+
+function resolveCover(filename: string): string {
+  return resolveGalleryCover(filename);
 }
 
 type Platform = 'all' | 'bilibili' | 'x' | 'github';
