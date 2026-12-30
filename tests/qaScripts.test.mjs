@@ -46,6 +46,18 @@ test('30 Hz step distinguishes settling hair from sustained and growing motion',
   assert.equal(hasSustainedMotion(settling), false);
   assert.equal(hasSustainedMotion(settling.toReversed()), true);
   assert.equal(hasSustainedMotion(response(0)), true);
+
+  // Decay detection must be independent of oscillation phase on slow 3-second recordings.
+  for (const phase of [-Math.PI / 4, 0, Math.PI / 4, Math.PI / 2]) {
+    const damped = Array.from({ length: 91 }, (_, i) => {
+      const t = i / 30;
+      return Math.exp(-0.1 * t) * Math.sin(Math.PI * t + phase);
+    });
+    const undamped = Array.from({ length: 91 }, (_, i) => Math.sin(Math.PI * (i / 30) + phase));
+    assert.equal(hasSustainedMotion(damped), false, `damped wave should settle for phase=${phase}`);
+    assert.equal(hasSustainedMotion(undamped), true, `undamped wave should fail for phase=${phase}`);
+  }
+  assert.equal(hasSustainedMotion(Array.from({ length: 91 }, () => 12.5)), false);
 });
 
 test('check-physics --json reports every gate condition and exits with its verdict', () => {

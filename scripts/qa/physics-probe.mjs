@@ -17,12 +17,38 @@ export async function loadPhysics(root) {
   return { Live2DPhysicsEngine, createDefaultParams };
 }
 
-// A damped step must lose at least 5% of its peak-to-peak excursion over
-// equal halves of the recording. The range ignores a nonzero resting pose.
+// A damped step must lose at least 5% of its peak-to-trough swing across turning points.
+// Comparing consecutive turning-point swings is independent of both nonzero resting pose
+// and arbitrary recording-half phase boundaries.
 export function hasSustainedMotion(samples) {
+  if (!samples || samples.length < 3) return false;
+  if (!samples.every(Number.isFinite)) return true;
+
+  const turns = [];
+  let dir = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const diff = samples[i] - samples[i - 1];
+    if (Math.abs(diff) <= 1e-12) continue;
+    const nextDir = diff > 0 ? 1 : -1;
+    if (dir !== 0 && nextDir !== dir) {
+      turns.push(samples[i - 1]);
+    }
+    dir = nextDir;
+  }
+
+  if (turns.length >= 3) {
+    const swings = [];
+    for (let i = 1; i < turns.length; i++) {
+      swings.push(Math.abs(turns[i] - turns[i - 1]));
+    }
+    const peakSwing = Math.max(...swings.slice(0, -1));
+    const lastSwing = swings[swings.length - 1];
+    return peakSwing > 1e-9 && lastSwing > 0.95 * peakSwing;
+  }
+
   const half = Math.ceil(samples.length / 2);
   const range = (window) => Math.max(...window) - Math.min(...window);
   const early = range(samples.slice(0, half));
   const late = range(samples.slice(-half));
-  return late > 0.95 * early;
+  return early > 1e-9 && late > 0.95 * early;
 }
