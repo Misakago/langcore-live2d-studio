@@ -698,8 +698,8 @@ export async function fetchGitHubPackage(
             signal,
             manifestCacheMode
           );
-        } catch (err) {
-          if (budget.exceeded.signal.aborted) throw err;
+        } catch {
+          if (budget.exceeded.signal.aborted) throw packageSizeError();
           // Skip a single oversized file like any other broken entry
           res = null;
         }
