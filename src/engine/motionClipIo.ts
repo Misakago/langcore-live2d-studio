@@ -160,9 +160,10 @@ export function buildMotionClipData(
 ): MotionClipData | null {
   if (rec.samples.length === 0) return null;
   const samples = rec.samples.map((s) => ({ t: s.t, params: s.params }));
+  const lastSampleT = samples[samples.length - 1].t;
   const lastT = explicitEndSec !== undefined && Number.isFinite(explicitEndSec)
-    ? explicitEndSec
-    : samples[samples.length - 1].t;
+    ? Math.max(lastSampleT, explicitEndSec)
+    : lastSampleT;
   const durationSec = round3(Math.min(
     MAX_RECORDED_MOTION_DURATION_SEC,
     Math.max(MIN_MOTION_DURATION_SEC, lastT)

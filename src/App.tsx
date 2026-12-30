@@ -831,6 +831,7 @@ export function App() {
   const [castPanelOpen, setCastPanelOpen] = useState(false);
   const [accessoryPanelOpen, setAccessoryPanelOpen] = useState(false);
   const [motionClipsOpen, setMotionClipsOpen] = useState(false);
+  const [motionClipsRecording, setMotionClipsRecording] = useState(false);
   const [activeAccessoryRepo, setActiveAccessoryRepo] = useState<string>(() => {
     if (initialQueryRef.current.accessoriesRepo) return initialQueryRef.current.accessoriesRepo;
     try {
@@ -969,6 +970,7 @@ export function App() {
     setMobileSheet(null);
     setCastPanelOpen(false);
     setAccessoryPanelOpen(false);
+    setMotionClipsOpen(false);
     setChromeHidden(false);
     regionFeedbackOpenRef.current = true;
     setRegionFeedbackOpen(true);
@@ -5831,9 +5833,9 @@ export function App() {
           onToggleAllProps={handleToggleAllProps}
           outfitAccessoryIds={outfitAccessoryIds}
           onToggleOutfitAccessories={handleToggleOutfitAccessories}
-          auxiliaryOpen={castPanelOpen || accessoryPanelOpen || motionClipsOpen}
+          auxiliaryOpen={castPanelOpen || accessoryPanelOpen || (motionClipsOpen && !motionClipsRecording)}
           activeSheet={mobileSheet}
-          onChangeSheet={setMobileSheet}
+          onChangeSheet={(sheet) => { setMobileSheet(sheet); if (sheet && !motionClipsRecording) setMotionClipsOpen(false); }}
           trackingMode={trackingMode}
           onChangeMode={handleChangeMode}
           cursorEyesOnly={cursorEyesOnly}
@@ -6459,6 +6461,7 @@ export function App() {
             onToggleLoop={handleToggleMotionClipLoop}
             onPlayClip={handlePlayMotionClip}
             onStopMotion={handleStopMotionClip}
+            onRecordingChange={setMotionClipsRecording}
             onClose={handleCloseMotionClips}
           />
         </Suspense>

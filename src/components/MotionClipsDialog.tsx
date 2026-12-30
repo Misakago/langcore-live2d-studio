@@ -28,6 +28,7 @@ interface Props {
   onToggleLoop: (id: string) => void;
   onPlayClip: (clip: LocalMotionClip) => void;
   onStopMotion: () => void;
+  onRecordingChange?: (recording: boolean) => void;
   onClose: () => void;
 }
 
@@ -89,6 +90,14 @@ export function MotionClipsDialog(p: Props) {
   finishRef.current = finishRecording;
 
   useEffect(() => {
+    p.onRecordingChange?.(recording);
+  }, [p.onRecordingChange, recording]);
+
+  useEffect(() => () => {
+    p.onRecordingChange?.(false);
+  }, [p.onRecordingChange]);
+
+  useEffect(() => {
     if (!recording) return;
     const timer = window.setInterval(() => {
       const rec = recRef.current;
@@ -148,6 +157,25 @@ export function MotionClipsDialog(p: Props) {
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
+  if (p.isMobile && recording) {
+    return (
+      <section
+        aria-label={copy.title}
+        data-motion-clips-panel=""
+        onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}
+        className="fixed z-30 left-3 right-3 top-[68px] rounded-full px-4 py-2.5 hig-material-elevated flex items-center justify-between gap-3"
+      >
+        <span className="text-xs font-medium text-[var(--md-sys-color-primary)]" role="status">
+          ● {copy.recording} · {elapsed.toFixed(1)}s
+        </span>
+        <button type="button" className="md3-interactive min-h-9 shrink-0 rounded-full px-4 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+          onClick={finishRecording}>
+          <Square size={12} />{copy.stopRecord}
+        </button>
+      </section>
+    );
+  }
+
   return (
     <section
       aria-label={copy.title}
@@ -156,7 +184,7 @@ export function MotionClipsDialog(p: Props) {
       className={`fixed z-30 rounded-[20px] hig-material-elevated flex flex-col overflow-hidden ${
         p.isMobile
           ? 'left-3 right-3 bottom-[calc(max(10px,env(safe-area-inset-bottom))+66px)] max-h-[56dvh]'
-          : 'top-[76px] right-3 w-[360px] max-h-[calc(100vh-180px)]'
+          : 'top-[76px] right-[332px] w-[360px] max-h-[calc(100vh-180px)]'
       }`}
     >
       <div className="flex items-center justify-between pl-5 pr-2 py-2 shrink-0">

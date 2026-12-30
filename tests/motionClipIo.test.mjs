@@ -57,6 +57,21 @@ test('still-pose recording yields a two-keyframe hold clip and survives round-tr
   assert.equal(mid.ParamAngleX, 5);
 });
 
+test('explicit end before last sample keeps final keyframe timestamps monotonic', () => {
+  const rec = createMotionRecording();
+  appendMotionSample(rec, 0, pose(0));
+  appendMotionSample(rec, 1.5, pose(20));
+  const clip = buildMotionClipData(rec, pose(25), 1.2);
+  assert.ok(clip);
+  assert.equal(clip.durationSec, 1.5);
+  assert.equal(clip.keyframes.at(-1).t, 1.5);
+  for (let i = 1; i < clip.keyframes.length; i++) {
+    assert.ok(clip.keyframes[i].t >= clip.keyframes[i - 1].t);
+  }
+  const roundTrip = parseMotionClip(serializeMotionClip(clip));
+  assert.equal(roundTrip.durationSec, 1.5);
+});
+
 test('chord decimation preserves gesture fidelity within max keyframe budget', () => {
   const rec = createMotionRecording();
   const sampleParams = (t) => pose(Math.sin(t * 4) * 25, Math.cos(t * 3) * 15);
