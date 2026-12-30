@@ -658,6 +658,82 @@ test('acquireMediaAudioGraph resets resume cooldown after running and throttles 
   }
 });
 
+test('suspendMediaAudioGraph suspends running contexts and closeMediaAudioGraph closes open contexts once', async () => {
+  const {
+    acquireMediaAudioGraph,
+    suspendMediaAudioGraph,
+    closeMediaAudioGraph,
+  } = await import('../src/engine/mediaAudioGraph.ts');
+  const prevAudioContext = globalThis.AudioContext;
+  let suspendCalls = 0;
+  let closeCalls = 0;
+
+  class LifecycleAudioContext {
+    constructor() {
+      this.state = 'running';
+      this.destination = { kind: 'destination' };
+    }
+    createAnalyser() {
+      return {
+        fftSize: 2048,
+        frequencyBinCount: 1024,
+        smoothingTimeConstant: 0,
+        minDecibels: -85,
+        maxDecibels: -18,
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createMediaElementSource() {
+      return { connect() {}, disconnect() {} };
+    }
+    addEventListener() {}
+    suspend() {
+      suspendCalls++;
+      this.state = 'suspended';
+      return Promise.resolve();
+    }
+    close() {
+      closeCalls++;
+      this.state = 'closed';
+      return Promise.resolve();
+    }
+  }
+
+  globalThis.AudioContext = LifecycleAudioContext;
+  try {
+    const unbound = {};
+    suspendMediaAudioGraph(unbound);
+    closeMediaAudioGraph(unbound);
+    assert.equal(suspendCalls, 0);
+    assert.equal(closeCalls, 0);
+
+    const audioEl = { paused: false, ended: false, error: null };
+    const graph = acquireMediaAudioGraph(audioEl);
+    assert.ok(graph);
+
+    suspendMediaAudioGraph(audioEl);
+    assert.equal(suspendCalls, 1);
+    assert.equal(graph.ctx.state, 'suspended');
+
+    // Already suspended -> no duplicate suspend call
+    suspendMediaAudioGraph(audioEl);
+    assert.equal(suspendCalls, 1);
+
+    closeMediaAudioGraph(audioEl);
+    assert.equal(closeCalls, 1);
+    assert.equal(graph.ctx.state, 'closed');
+
+    // Already closed -> no duplicate close or suspend call
+    closeMediaAudioGraph(audioEl);
+    suspendMediaAudioGraph(audioEl);
+    assert.equal(closeCalls, 1);
+    assert.equal(suspendCalls, 1);
+  } finally {
+    globalThis.AudioContext = prevAudioContext;
+  }
+});
+
 test('BeatGrooveProcessor guards invalid sampleRate/fftSize and non-finite clamp inputs', () => {
   const proc = new BeatGrooveProcessor();
   const spec = createSyntheticSpectrum(0.9, 0.5, 0.3);
