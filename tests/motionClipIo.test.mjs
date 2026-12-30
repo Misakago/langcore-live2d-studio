@@ -11,6 +11,7 @@ import {
   serializeMotionClip,
 } from '../src/engine/motionClipIo.ts';
 import { evaluateAgentKeyframes } from '../src/engine/agentTimeline.ts';
+import { MOTION_CLIP_COPY } from '../src/components/motionClipCopy.ts';
 
 const pose = (x, y = 0, mouth = 0) => ({
   ParamAngleX: x,
@@ -131,4 +132,19 @@ test('sparse per-channel keyframes survive decimation over redundant frames', ()
   assert.equal(parsed.keyframes.length, MAX_MOTION_KEYFRAMES);
   const sparseTs = parsed.keyframes.filter((k) => k.params.ParamMouthOpenY === 0.8).map((k) => k.t);
   assert.ok(sparseTs.includes(2) && sparseTs.includes(2.05), `missing sparse timestamps in ${sparseTs}`);
+});
+
+test('MOTION_CLIP_COPY keeps all 5 locales in exact non-empty key parity', () => {
+  const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'];
+  assert.deepEqual(Object.keys(MOTION_CLIP_COPY).sort(), [...locales].sort());
+  const baselineKeys = Object.keys(MOTION_CLIP_COPY['zh-CN']).sort();
+  assert.ok(baselineKeys.length > 0);
+  for (const locale of locales) {
+    const dict = MOTION_CLIP_COPY[locale];
+    assert.deepEqual(Object.keys(dict).sort(), baselineKeys, locale);
+    for (const key of baselineKeys) {
+      assert.equal(typeof dict[key], 'string', `${locale}.${key}`);
+      assert.ok(dict[key].trim().length > 0, `${locale}.${key} is empty`);
+    }
+  }
 });

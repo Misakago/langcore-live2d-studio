@@ -127,7 +127,11 @@ export function MotionClipsDialog(p: Props) {
     try {
       if (file.size > MAX_MOTION_CLIP_BYTES) throw new Error('Oversized');
       const parsed = parseMotionClip(await file.text());
-      p.onAddClip({ ...parsed, id: createClipId(), loop: false });
+      if (clipsLenRef.current >= MAX_SESSION_MOTION_CLIPS) {
+        setStatus(copy.limitReached);
+        return;
+      }
+      onAddRef.current({ ...parsed, id: createClipId(), loop: false });
       setStatus(copy.importDone);
     } catch {
       setStatus(copy.importFailed);
