@@ -1,22 +1,16 @@
 import React, { Suspense, lazy, useLayoutEffect, useRef, useState } from 'react';
 import {
   Compass,
-  Crosshair,
   Ellipsis,
   Eye,
-  FlipHorizontal2,
   Gem,
   WandSparkles,
   Hand,
   Layers,
   Maximize2,
-  Mic,
-  MicOff,
   RotateCcw,
   Undo2,
   Redo2,
-  Shield,
-  Shirt,
   Sliders,
   SlidersHorizontal,
   Smile,
@@ -31,34 +25,21 @@ import {
 } from 'lucide-react';
 import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
 import {
-  VOWEL_PRESETS,
   type CharacterId,
-  type FaceTrackingConfig,
   type ParamGroupId,
   type ParamId,
   type PhysicsConfig,
   type RigCapabilities,
   type RigManifest,
   type TrackingMode,
-  type TrackingTelemetry,
-  type VowelPreset,
 } from '../types/live2d';
-import type {
-  CharacterExpressionSpec,
-  CharacterPropSpec,
-  CharacterTransformSpec,
-} from '../characters/types';
-import { resolvePropLabel, resolveTransformLabel } from '../characters/registry';
-import { formatExpressionLabel, listExpressionPresets } from '../characters/expressions';
-import { countWornOutfitAccessories } from '../characters/outfitAccessories';
+import { ExpressionControls, type ExpressionControlsProps } from './ExpressionControls';
+import { TrackingActions, TrackingAngles, TrackingSliders, type TrackingPanelProps } from './TrackingControls';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { useStudioExtras } from './studioI18nExtras';
 import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
-import { HoldPoseToggle } from './HoldPoseToggle';
-import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
 import { MicDeviceSelect } from './MicDeviceSelect';
-import type { MicDevice } from '../engine/micDevice';
 import type { LiveParamStore } from '../engine/liveParamStore';
 import { TRACKING_SLIDER_DEFAULTS } from '../engine/trackingConfigStorage';
 import type { HeadAngles } from './headDirections';
@@ -87,7 +68,7 @@ export type MobileSheetId =
   | 'physics'
   | null;
 
-interface MobileStudioChromeProps {
+interface MobileStudioChromeProps extends ExpressionControlsProps, TrackingPanelProps {
   activeCharacterId: CharacterId;
   onSelectCharacter: (id: CharacterId) => void;
   characterLoading?: boolean;
@@ -95,11 +76,6 @@ interface MobileStudioChromeProps {
   head9AxisEnabled: boolean;
   onToggleHead9Axis: () => void;
   revealGroup?: ParamGroupId;
-  characterProps: readonly CharacterPropSpec[];
-  onToggleProp: (propId: string) => void;
-  onToggleAllProps: (visible: boolean) => void;
-  outfitAccessoryIds: readonly string[];
-  onToggleOutfitAccessories: () => void;
   auxiliaryOpen: boolean;
   activeSheet: MobileSheetId;
   onChangeSheet: (sheet: MobileSheetId) => void;
@@ -115,32 +91,6 @@ interface MobileStudioChromeProps {
   onToggleHoloCard?: () => void;
   sarCardOpen?: boolean;
   onToggleSarCard?: () => void;
-  // Expressions & vowels
-  activeExpressionId: string;
-  onSelectExpression: (id: string) => void;
-  extraExpressions?: readonly CharacterExpressionSpec[];
-  transformSpec?: CharacterTransformSpec;
-  onTransform?: () => void;
-  activeVowelId: VowelPreset['id'] | null;
-  onSelectVowel: (vowel: VowelPreset) => void;
-  // Face tracking
-  trackingConfig: FaceTrackingConfig;
-  onChangeTrackingConfig: (patch: Partial<FaceTrackingConfig>) => void;
-  holdLastPose: boolean;
-  onToggleHoldLastPose: () => void;
-  telemetry: TrackingTelemetry;
-  webcamActive?: boolean;
-  cameraStarting: boolean;
-  onToggleCamera: () => void;
-  onCalibrate: () => void;
-  onToggleAudioLipSync: () => void;
-  audioActive: boolean;
-  audioStarting: boolean;
-  micDevices: readonly MicDevice[];
-  micDeviceId: string;
-  onSelectMicDevice: (id: string) => void;
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  overlayCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   // Inspector (params / parts / physics)
   paramStore: LiveParamStore;
   paramsActive?: boolean;
@@ -155,7 +105,6 @@ interface MobileStudioChromeProps {
   onUndo: () => void;
   onRedo: () => void;
   manifest: RigManifest | null;
-  partStates: Record<string, { visible: boolean; opacity: number }>;
   onChangePartState: (id: string, patch: { visible?: boolean; opacity?: number }) => void;
   physicsConfig: PhysicsConfig;
   onChangePhysics: (patch: Partial<PhysicsConfig>) => void;
@@ -199,11 +148,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   head9AxisEnabled,
   onToggleHead9Axis,
   revealGroup,
-  characterProps,
-  onToggleProp,
-  onToggleAllProps,
-  outfitAccessoryIds,
-  onToggleOutfitAccessories,
   auxiliaryOpen,
   activeSheet,
   onChangeSheet,
@@ -219,30 +163,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onToggleHoloCard,
   sarCardOpen = false,
   onToggleSarCard,
-  activeExpressionId,
-  onSelectExpression,
-  extraExpressions,
-  transformSpec,
-  onTransform,
-  activeVowelId,
-  onSelectVowel,
-  trackingConfig,
-  onChangeTrackingConfig,
-  holdLastPose,
-  onToggleHoldLastPose,
-  telemetry,
-  webcamActive,
-  cameraStarting,
-  onToggleCamera,
-  onCalibrate,
-  onToggleAudioLipSync,
-  audioActive,
-  audioStarting,
-  micDevices,
-  micDeviceId,
-  onSelectMicDevice,
-  videoRef,
-  overlayCanvasRef,
   paramStore,
   paramsActive = true,
   onChangeHead,
@@ -256,15 +176,20 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onUndo,
   onRedo,
   manifest,
-  partStates,
   onChangePartState,
   physicsConfig,
   onChangePhysics,
   onExportRigJson,
   onExportCubism,
   cubismExportBusy,
+  ...controls
 }) => {
   const { locale, t, getModeLabel } = useI18n();
+  const {
+    trackingConfig, onChangeTrackingConfig, telemetry, webcamActive, cameraStarting,
+    onToggleCamera, micDevices, micDeviceId, onSelectMicDevice, videoRef, overlayCanvasRef,
+    ...expressions
+  } = controls;
   const speechDict = SPEECH_LABELS[locale];
   const extras = useStudioExtras(locale);
   const [paramGroup, setParamGroup] = useState<ParamGroupId>('head');
@@ -614,181 +539,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             {/* TAB: Expressions & AIUEO */}
             {activeSheet === 'expr' && (
               <div className="@container flex flex-col gap-3">
-                {transformSpec && onTransform && (
-                  <button
-                    type="button"
-                    data-testid="mobile-character-transform-btn"
-                    onClick={onTransform}
-                    className="md3-interactive h-10 px-3 rounded-[12px] text-[12.5px] font-semibold cursor-pointer flex items-center justify-center gap-1.5 truncate"
-                    style={{
-                      background: 'var(--md-sys-color-primary-container)',
-                      color: 'var(--md-sys-color-on-primary-container)',
-                      border: '1px solid var(--md-sys-color-primary)',
-                    }}
-                  >
-                    <span>{transformSpec.icon}</span>
-                    <span className="truncate">{resolveTransformLabel(transformSpec, locale)}</span>
-                  </button>
-                )}
-                {/* Leave room for longer names in portrait. The 47vw side sheet can use
-                    a denser grid in landscape, with labels wrapping on touch screens. */}
-                <div className="grid grid-cols-2 @[17rem]:grid-cols-3 @[29rem]:grid-cols-4 landscape:@[23rem]:grid-cols-4 gap-1.5">
-                  {listExpressionPresets(
-                    extraExpressions ? { expressions: extraExpressions } : null
-                  ).map((preset) => {
-                    const active = activeExpressionId === preset.id;
-                    const label = formatExpressionLabel(preset, locale, t.exprNames);
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        aria-pressed={active}
-                        data-expr-id={preset.id}
-                        aria-label={label}
-                        data-tooltip={label}
-                        onClick={() => onSelectExpression(preset.id)}
-                        className="md3-interactive min-h-10 px-1.5 py-1 rounded-[12px] text-[12px] font-medium cursor-pointer flex items-center justify-center min-w-0"
-                        style={{
-                          background: active
-                            ? 'var(--md-sys-color-primary-container)'
-                            : 'var(--md-sys-color-surface-container)',
-                          color: active
-                            ? 'var(--md-sys-color-on-primary-container)'
-                            : 'var(--md-sys-color-on-surface)',
-                          border: active
-                            ? '1px solid var(--md-sys-color-primary)'
-                            : '1px solid var(--md-sys-color-outline-variant)',
-                        }}
-                      >
-                        <span className="min-w-0 text-center text-balance wrap-anywhere leading-tight">{label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
-                    {t.vowelsAiueo}
-                  </span>
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {VOWEL_PRESETS.map((v) => {
-                      const active = activeVowelId === v.id;
-                      return (
-                        <button
-                          key={v.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => onSelectVowel(v)}
-                          className="md3-interactive h-10 rounded-[11px] text-[11.5px] font-semibold flex items-center justify-center cursor-pointer truncate px-0.5"
-                          style={{
-                            background: active
-                              ? 'var(--md-sys-color-secondary-container)'
-                              : 'var(--md-sys-color-surface-container)',
-                            color: active
-                              ? 'var(--md-sys-color-on-secondary-container)'
-                              : 'var(--md-sys-color-on-surface)',
-                            border: active
-                              ? '1px solid var(--md-sys-color-secondary)'
-                              : '1px solid var(--md-sys-color-outline-variant)',
-                          }}
-                        >
-                          {v.id === 'REST' ? t.vowelRest : v.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {outfitAccessoryIds.length > 0 && (() => {
-                  const wornCount = countWornOutfitAccessories(outfitAccessoryIds, partStates);
-                  const anyWorn = wornCount > 0;
-                  return (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] truncate">
-                        {extras.outfitAccessoriesTitle} ({wornCount}/{outfitAccessoryIds.length})
-                      </span>
-                      <button
-                        type="button"
-                        data-testid="outfit-accessories-toggle"
-                        aria-pressed={!anyWorn}
-                        onClick={onToggleOutfitAccessories}
-                        className="md3-interactive h-9 px-3.5 rounded-full text-[11.5px] font-semibold cursor-pointer flex items-center gap-1.5 shrink-0"
-                        style={{
-                          background: anyWorn
-                            ? 'var(--md-sys-color-primary-container)'
-                            : 'var(--md-sys-color-secondary-container)',
-                          color: anyWorn
-                            ? 'var(--md-sys-color-on-primary-container)'
-                            : 'var(--md-sys-color-on-secondary-container)',
-                        }}
-                      >
-                        <Shirt className="w-3.5 h-3.5" />
-                        <span>{anyWorn ? extras.outfitAccessoriesOff : extras.outfitAccessoriesOn}</span>
-                      </button>
-                    </div>
-                  );
-                })()}
-
-                {characterProps.length > 0 && (() => {
-                  const activeCount = characterProps.filter((p) => partStates[p.id]?.visible).length;
-                  const allOn = activeCount === characterProps.length;
-                  return (
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
-                          {extras.propsTitle}
-                          {activeCount > 0 ? ` (${activeCount}/${characterProps.length})` : ''}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onToggleAllProps(!allOn)}
-                          className="md3-interactive px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer"
-                          style={{
-                            background: allOn
-                              ? 'var(--md-sys-color-secondary-container)'
-                              : 'var(--md-sys-color-primary-container)',
-                            color: allOn
-                              ? 'var(--md-sys-color-on-secondary-container)'
-                              : 'var(--md-sys-color-on-primary-container)',
-                          }}
-                        >
-                          {allOn ? extras.propsAllOff : extras.propsAllOn}
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {characterProps.map((prop) => {
-                          const active = !!partStates[prop.id]?.visible;
-                          const label = resolvePropLabel(prop, locale);
-                          return (
-                            <button
-                              key={prop.id}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => onToggleProp(prop.id)}
-                              className="md3-interactive h-9 px-2.5 rounded-[11px] text-[11.5px] font-medium cursor-pointer flex items-center gap-1.5 truncate"
-                              style={{
-                                background: active
-                                  ? 'var(--md-sys-color-tertiary-container)'
-                                  : 'var(--md-sys-color-surface-container)',
-                                color: active
-                                  ? 'var(--md-sys-color-on-tertiary-container)'
-                                  : 'var(--md-sys-color-on-surface)',
-                                border: active
-                                  ? '1px solid var(--md-sys-color-tertiary)'
-                                  : '1px solid var(--md-sys-color-outline-variant)',
-                              }}
-                            >
-                              <span className="text-[13px] leading-none shrink-0" aria-hidden="true">
-                                {prop.icon}
-                              </span>
-                              <span className="truncate">{label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })()}
+                <ExpressionControls {...expressions} mobile />
               </div>
             )}
 
@@ -838,111 +589,10 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   cameraFps={cameraActive ? telemetry.cameraFps : undefined}
                 />
 
-                <div className="grid grid-cols-4 gap-1.5">
-                  <button
-                    type="button"
-                    aria-pressed={trackingConfig.privacyMode}
-                    data-tooltip={t.privacyLandmarksOnly}
-                    onClick={() =>
-                      onChangeTrackingConfig({ privacyMode: !trackingConfig.privacyMode })
-                    }
-                    className="md3-interactive h-11 rounded-[12px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer"
-                    style={{
-                      background: trackingConfig.privacyMode
-                        ? 'var(--md-sys-color-primary-container)'
-                        : 'var(--md-sys-color-surface-container)',
-                      color: trackingConfig.privacyMode
-                        ? 'var(--md-sys-color-on-primary-container)'
-                        : 'var(--md-sys-color-on-surface)',
-                      border: '1px solid var(--md-sys-color-outline-variant)',
-                    }}
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    <span className="truncate max-w-full px-0.5">{t.privacy}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onCalibrate}
-                    disabled={!cameraActive}
-                    className="md3-interactive h-11 rounded-[12px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer disabled:opacity-40"
-                    style={{
-                      background: 'var(--md-sys-color-surface-container)',
-                      color: 'var(--md-sys-color-on-surface)',
-                      border: '1px solid var(--md-sys-color-outline-variant)',
-                    }}
-                  >
-                    <Crosshair className="w-3.5 h-3.5" />
-                    <span className="truncate max-w-full px-0.5">{t.calibrate}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={trackingConfig.mirror}
-                    onClick={() => onChangeTrackingConfig({ mirror: !trackingConfig.mirror })}
-                    className="md3-interactive h-11 rounded-[12px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer"
-                    style={{
-                      background: trackingConfig.mirror
-                        ? 'var(--md-sys-color-secondary-container)'
-                        : 'var(--md-sys-color-surface-container)',
-                      color: trackingConfig.mirror
-                        ? 'var(--md-sys-color-on-secondary-container)'
-                        : 'var(--md-sys-color-on-surface)',
-                      border: '1px solid var(--md-sys-color-outline-variant)',
-                    }}
-                  >
-                    <FlipHorizontal2 className="w-3.5 h-3.5" />
-                    <span className="truncate max-w-full px-0.5">{t.mirror}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={audioActive}
-                    aria-busy={audioStarting}
-                    onClick={onToggleAudioLipSync}
-                    className="md3-interactive h-11 rounded-[12px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer"
-                    style={{
-                      background: audioActive
-                        ? 'var(--md-sys-color-tertiary-container)'
-                        : 'var(--md-sys-color-surface-container)',
-                      color: audioActive
-                        ? 'var(--md-sys-color-on-tertiary-container)'
-                        : 'var(--md-sys-color-on-surface)',
-                      border: '1px solid var(--md-sys-color-outline-variant)',
-                    }}
-                  >
-                    {audioActive ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-                    <span className="truncate max-w-full px-0.5">{audioStarting ? t.cancelMic : t.audioLipSync}</span>
-                  </button>
-                </div>
-                <HoldPoseToggle enabled={holdLastPose} onToggle={onToggleHoldLastPose} />
+                <TrackingActions tracking={controls} active={cameraActive} mobile />
 
                 <MicDeviceSelect devices={micDevices} value={micDeviceId} onChange={onSelectMicDevice} />
-                {cameraActive && (
-                  <div
-                    className="grid grid-cols-3 gap-1 p-1.5 rounded-[12px] text-center"
-                    style={{ background: 'var(--md-sys-color-surface-container)' }}
-                  >
-                    <div>
-                      <div className="text-[9px] text-[var(--md-sys-color-on-surface-variant)]">YAW</div>
-                      <div className="font-mono-num text-[11px] font-semibold">
-                        {telemetry.headYaw.toFixed(1)}°
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] text-[var(--md-sys-color-on-surface-variant)]">PITCH</div>
-                      <div className="font-mono-num text-[11px] font-semibold">
-                        {telemetry.headPitch.toFixed(1)}°
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] text-[var(--md-sys-color-on-surface-variant)]">ROLL</div>
-                      <div className="font-mono-num text-[11px] font-semibold">
-                        {telemetry.headRoll.toFixed(1)}°
-                      </div>
-                    </div>
-                  </div>
-                )}
+                {cameraActive && <TrackingAngles telemetry={telemetry} mobile />}
 
                 <div className="flex flex-col gap-0.5">
                   <div className="flex items-center justify-between">
@@ -963,41 +613,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                       <span>{t.reset}</span>
                     </button>
                   </div>
-                  {audioActive && (
-                    <StudioSlider
-                      label={t.micLipSpeed}
-                      value={trackingConfig.micLipSpeed}
-                      min={0.3}
-                      max={1.5}
-                      step={0.05}
-                      unit="×"
-                      onChange={(v) => onChangeTrackingConfig({ micLipSpeed: v })}
-                    />
-                  )}
-                  <StudioSlider
-                    label={t.smoothing}
-                    value={trackingConfig.smoothing}
-                    min={0.05}
-                    max={0.85}
-                    step={0.02}
-                    onChange={(v) => onChangeTrackingConfig({ smoothing: v })}
-                  />
-                  <StudioSlider
-                    label={t.headGain}
-                    value={trackingConfig.headSensitivity}
-                    min={0.5}
-                    max={2.0}
-                    step={0.05}
-                    onChange={(v) => onChangeTrackingConfig({ headSensitivity: v })}
-                  />
-                  <StudioSlider
-                    label={t.exprGain}
-                    value={trackingConfig.mouthSensitivity}
-                    min={0.5}
-                    max={2.0}
-                    step={0.05}
-                    onChange={(v) => onChangeTrackingConfig({ mouthSensitivity: v, eyeSensitivity: v })}
-                  />
+                  <TrackingSliders tracking={controls} />
                 </div>
               </div>
             )}
@@ -1072,7 +688,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             {activeSheet === 'parts' && (
               <LayerEditor
                 manifest={manifest}
-                partStates={partStates}
+                partStates={expressions.partStates}
                 onChangePartState={onChangePartState}
                 onTogglePartGroup={onTogglePartGroup}
                 onResetParts={onResetParts}

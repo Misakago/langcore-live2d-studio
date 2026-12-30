@@ -5604,6 +5604,42 @@ export function App() {
     () => new Set(activeSandboxPlugins.map((i) => i.plugin.key)),
     [activeSandboxPlugins]
   );
+
+  const panelProps = {
+    activeExpressionId,
+    onSelectExpression: handleSelectExpression,
+    extraExpressions: activePack.expressions,
+    transformSpec: activePack.transform && findCharacterPack(activePack.transform.target)
+      ? activePack.transform
+      : undefined,
+    onTransform: handleTransformCharacter,
+    activeVowelId,
+    onSelectVowel: handleSelectVowel,
+    characterProps: activePack.props,
+    partStates: effectivePartStates,
+    onToggleProp: handleToggleProp,
+    onToggleAllProps: handleToggleAllProps,
+    outfitAccessoryIds,
+    onToggleOutfitAccessories: handleToggleOutfitAccessories,
+    trackingConfig,
+    onChangeTrackingConfig: handleChangeTrackingConfig,
+    holdLastPose,
+    onToggleHoldLastPose: handleToggleHoldLastPose,
+    telemetry,
+    webcamActive,
+    cameraStarting,
+    onToggleCamera: handleToggleCamera,
+    onCalibrate: handleCalibrate,
+    onToggleAudioLipSync: handleToggleAudioLipSync,
+    audioActive: petStatus.open ? petStatus.audioActive : audioActive,
+    audioStarting,
+    micDevices: petStatus.open ? NO_MIC_DEVICES : micDevices,
+    micDeviceId: selectedMicId,
+    onSelectMicDevice: handleSelectMicDevice,
+    videoRef,
+    overlayCanvasRef,
+  };
+
   return (
     <div
       className={
@@ -5671,40 +5707,7 @@ export function App() {
           {!holoCardOpen && (
             <>
               <TrackingDock
-                activeExpressionId={activeExpressionId}
-                onSelectExpression={handleSelectExpression}
-                extraExpressions={activePack.expressions}
-                transformSpec={
-                  activePack.transform && findCharacterPack(activePack.transform.target)
-                    ? activePack.transform
-                    : undefined
-                }
-                onTransform={handleTransformCharacter}
-                activeVowelId={activeVowelId}
-                onSelectVowel={handleSelectVowel}
-                characterProps={activePack.props}
-                partStates={effectivePartStates}
-                onToggleProp={handleToggleProp}
-                onToggleAllProps={handleToggleAllProps}
-                outfitAccessoryIds={outfitAccessoryIds}
-                onToggleOutfitAccessories={handleToggleOutfitAccessories}
-                trackingConfig={trackingConfig}
-                onChangeTrackingConfig={handleChangeTrackingConfig}
-                holdLastPose={holdLastPose}
-                onToggleHoldLastPose={handleToggleHoldLastPose}
-                telemetry={telemetry}
-                webcamActive={webcamActive}
-                cameraStarting={cameraStarting}
-                onToggleCamera={handleToggleCamera}
-                onCalibrate={handleCalibrate}
-                onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
-                audioActive={petStatus.open ? petStatus.audioActive : audioActive}
-                audioStarting={audioStarting}
-                micDevices={petStatus.open ? NO_MIC_DEVICES : micDevices}
-                micDeviceId={selectedMicId}
-                onSelectMicDevice={handleSelectMicDevice}
-                videoRef={videoRef}
-                overlayCanvasRef={overlayCanvasRef}
+                {...panelProps}
                 trackingSource={trackingSource}
                 onChangeTrackingSource={handleChangeTrackingSource}
                 iphoneBridgeAvailable={iphoneBridgeAvailable}
@@ -5776,11 +5779,6 @@ export function App() {
           capabilities={capabilities}
           head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
           onToggleHead9Axis={handleToggleHead9Axis}
-          characterProps={activePack.props}
-          onToggleProp={handleToggleProp}
-          onToggleAllProps={handleToggleAllProps}
-          outfitAccessoryIds={outfitAccessoryIds}
-          onToggleOutfitAccessories={handleToggleOutfitAccessories}
           auxiliaryOpen={castPanelOpen || accessoryPanelOpen}
           activeSheet={mobileSheet}
           onChangeSheet={setMobileSheet}
@@ -5795,34 +5793,7 @@ export function App() {
           onToggleHoloCard={handleToggleHoloCard}
           sarCardOpen={sarCardOpen}
           onToggleSarCard={handleToggleSarCard}
-          activeExpressionId={activeExpressionId}
-          onSelectExpression={handleSelectExpression}
-          extraExpressions={activePack.expressions}
-          transformSpec={
-            activePack.transform && findCharacterPack(activePack.transform.target)
-              ? activePack.transform
-              : undefined
-          }
-          onTransform={handleTransformCharacter}
-          activeVowelId={activeVowelId}
-          onSelectVowel={handleSelectVowel}
-          trackingConfig={trackingConfig}
-          onChangeTrackingConfig={handleChangeTrackingConfig}
-          holdLastPose={holdLastPose}
-          onToggleHoldLastPose={handleToggleHoldLastPose}
-          telemetry={telemetry}
-          webcamActive={webcamActive}
-          cameraStarting={cameraStarting}
-          onToggleCamera={handleToggleCamera}
-          onCalibrate={handleCalibrate}
-          onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
-          audioActive={petStatus.open ? petStatus.audioActive : audioActive}
-          audioStarting={audioStarting}
-          micDevices={petStatus.open ? NO_MIC_DEVICES : micDevices}
-          micDeviceId={selectedMicId}
-          onSelectMicDevice={handleSelectMicDevice}
-          videoRef={videoRef}
-          overlayCanvasRef={overlayCanvasRef}
+          {...panelProps}
           paramStore={liveParamStoreRef.current}
           paramsActive={!mobileChromeOff}
           onChangeParam={handleChangeParam}
@@ -5836,7 +5807,6 @@ export function App() {
           onUndo={handleUndo}
           onRedo={handleRedo}
           manifest={manifest}
-          partStates={effectivePartStates}
           onChangePartState={handleChangePartState}
           physicsConfig={physicsConfig}
           onChangePhysics={handleChangePhysics}

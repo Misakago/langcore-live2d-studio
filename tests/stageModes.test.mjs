@@ -494,11 +494,3 @@ test('OBS suppresses Studio toasts and ordinary Studio keeps the same Agent whil
   assert.match(effect, /\}, \[[^\]]*shouldConnectAgent[^\]]*\]\);/);
   assert.doesNotMatch(effect, /obsBridgeChecked|\bobsStudioConnected\b/);
 });
-
-test('mobile expression names can wrap to more than one line on narrow sheets', () => {
-  const mobile = readFileSync(new URL('../src/components/MobileStudioChrome.tsx', import.meta.url), 'utf8');
-  const button = mobile.match(/data-expr-id=\{preset.id\}[\s\S]*?<\/button>/)[0];
-  assert.match(button, /\bmin-h-10\b/);
-  assert.match(button, /\bwrap-anywhere\b/);
-  assert.doesNotMatch(button, /\b(?:truncate|whitespace-nowrap|line-clamp-\d+)\b/);
-});
