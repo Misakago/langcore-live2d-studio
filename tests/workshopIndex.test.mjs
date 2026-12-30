@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
 
 const file = path => new URL('../' + path, import.meta.url);
 const pieces = JSON.parse(readFileSync(file('src/workshop/pieces.json'), 'utf8'));
@@ -27,6 +31,35 @@ test('the closed workshop pill loads small crops of listed covers instead of ful
     const name = path.match(/^docs\/workshop\/pill\/([\w.-]+)$/)?.[1];
     assert.ok(pieces.some(p => p.cover === name), path);
     assert.ok(statSync(file(path)).size <= 8 * 1024, path);
+  }
+});
+
+test('the workshop gallery shows the scaled-down cover copies and falls back to the full cover', async (t) => {
+  const server = await createServer({
+    root: fileURLToPath(file('')),
+    configFile: false,
+    logLevel: 'error',
+    appType: 'custom',
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+  });
+  t.after(() => server.close());
+  const { WorkshopDrawer } = await server.ssrLoadModule('/src/components/WorkshopDrawer.tsx');
+  const { I18nProvider } = await server.ssrLoadModule('/src/i18n/translations.tsx');
+  const html = renderToStaticMarkup(createElement(I18nProvider, null, createElement(WorkshopDrawer, {
+    placement: 'desktop', panelRef: { current: null }, panelStyle: {}, copy: {}, promptOpen: false,
+  })));
+
+  const covers = [...html.matchAll(/<img src="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(covers, pieces.map(({ cover }) => {
+    const copy = `docs/workshop/gallery/${cover.replace(/\.\w+$/, '')}.webp`;
+    return '/' + (existsSync(file(copy)) ? copy : 'docs/workshop/' + cover);
+  }));
+  const copies = readdirSync(file('docs/workshop/gallery/'));
+  assert.ok(copies.length > 0);
+  for (const name of copies) {
+    assert.ok(covers.includes('/docs/workshop/gallery/' + name), `${name} has no listed cover`);
+    assert.ok(statSync(file('docs/workshop/gallery/' + name)).size <= 64 * 1024, `${name} exceeds 64 KB`);
   }
 });
 
