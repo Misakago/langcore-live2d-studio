@@ -5514,6 +5514,12 @@ export function App() {
       }
       if (mod || e.altKey) return;
       if (e.key === ' ' && e.target instanceof Element && e.target.closest('button, [role="button"], a, summary, input')) return;
+      // Holding a single-key shortcut must not repeat the action, while still
+      // suppressing default Space scroll on repeat.
+      if (e.repeat) {
+        if (e.key === ' ') e.preventDefault();
+        return;
+      }
 
       const lower = e.key.toLowerCase();
       if (e.key === '?') {
@@ -5522,10 +5528,10 @@ export function App() {
       } else if (lower === 'm' && CHARACTER_PACKS.length > 1) {
         e.preventDefault();
         handleSelectCharacter(getNextCharacterId(targetCharacterId));
-      } else if (lower === 'r' && !e.repeat) {
+      } else if (lower === 'r') {
         e.preventDefault();
         handleResetParams();
-      } else if (lower === 'c' && !e.repeat) {
+      } else if (lower === 'c') {
         e.preventDefault();
         handleCalibrate();
       } else if (lower === 'w') {
@@ -5546,13 +5552,13 @@ export function App() {
         handleToggleChrome();
       } else if (lower === 'a' && outfitAccessoryIds.length > 0) {
         e.preventDefault();
-        if (!e.repeat) handleToggleOutfitAccessories();
+        handleToggleOutfitAccessories();
       } else if (e.key === '0') {
         e.preventDefault();
         handleResetView();
       } else if (e.key === ' ') {
         e.preventDefault();
-        if (!e.repeat) handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
+        handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
       } else {
         const idx = parseInt(e.key, 10);
         const presets = listExpressionPresets(activePackRef.current);
