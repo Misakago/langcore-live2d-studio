@@ -1067,7 +1067,8 @@ export function App() {
     startPanY: number;
     startDist: number;
     startZoom: number;
-    lastTapTime: number;
+    tapStart: number | null;
+    lastTap: { time: number; x: number; y: number } | null;
   }>({
     mode: 'none',
     startX: 0,
@@ -1076,7 +1077,8 @@ export function App() {
     startPanY: 0,
     startDist: 1,
     startZoom: 1,
-    lastTapTime: 0,
+    tapStart: null,
+    lastTap: null,
   });
 
   const mockTrackingRef = useRef<MockTrackingState | null>(null);
@@ -1325,19 +1327,28 @@ export function App() {
     pushSharedControl({ trackingConfig: next });
   }, [pushSharedControl]);
 
-  // Capture one undo step per drag or held arrow key, independent of event rate.
-  const rangeEditRef = useRef<{ input: string | number; rangeKey?: string } | null>(null);
+  // Overlapping slider drags edit one pose. Only fingers on sliders keep that edit open.
+  const rangeEditRef = useRef<{ input: string | Set<number>; rangeKey?: string } | null>(null);
   useEffect(() => {
     const begin = (event: PointerEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent && !isSliderKeyboardKey(event.key)) return;
-      const input = event instanceof KeyboardEvent ? event.key : event.pointerId;
-      if (event instanceof KeyboardEvent && event.repeat && rangeEditRef.current?.input === input) return;
-      rangeEditRef.current = event.target instanceof HTMLInputElement && event.target.type === 'range' ? { input } : null;
+      const active = rangeEditRef.current?.input;
+      const slider = event.target instanceof HTMLInputElement && event.target.type === 'range';
+      if (event instanceof KeyboardEvent) {
+        if (!isSliderKeyboardKey(event.key) || (event.repeat && active === event.key)) return;
+        rangeEditRef.current = slider ? { input: event.key } : null;
+      } else if (active instanceof Set && !active.has(event.pointerId)) {
+        if (slider) active.add(event.pointerId);
+      } else {
+        rangeEditRef.current = slider ? { input: new Set([event.pointerId]) } : null;
+      }
     };
     const end = (event: Event) => {
       // A modifier key can be released in the middle of a drag or held arrow.
-      if (event instanceof KeyboardEvent && event.key !== rangeEditRef.current?.input) return;
-      if (event instanceof PointerEvent && event.pointerId !== rangeEditRef.current?.input) return;
+      const active = rangeEditRef.current?.input;
+      if (event instanceof KeyboardEvent && event.key !== active) return;
+      if (event instanceof PointerEvent) {
+        if (!(active instanceof Set) || !active.delete(event.pointerId) || active.size) return;
+      }
       rangeEditRef.current = null;
     };
     window.addEventListener('pointerdown', begin, true);
@@ -1378,9 +1389,10 @@ export function App() {
 
   const pushHistory = useCallback(
     (label: string, rangeKey?: string) => {
-      if (rangeKey && rangeEditRef.current !== null) {
-        if (rangeEditRef.current.rangeKey === rangeKey) return;
-        rangeEditRef.current.rangeKey = rangeKey;
+      const edit = rangeEditRef.current;
+      if (rangeKey && edit) {
+        if (edit.rangeKey && (edit.input instanceof Set || edit.rangeKey === rangeKey)) return;
+        edit.rangeKey = rangeKey;
       } else {
         rangeEditRef.current = null;
       }
@@ -5277,6 +5289,11 @@ export function App() {
 
   const handleStageDoubleClick = (e: React.MouseEvent) => {
     if (e.target !== canvasRef.current) return;
+    // Some browsers also emit a mouse double-click for taps already handled on touchend.
+    const { sourceCapabilities } = e.nativeEvent as MouseEvent & {
+      sourceCapabilities?: { firesTouchEvents: boolean } | null;
+    };
+    if (sourceCapabilities?.firesTouchEvents) return;
     handleResetView();
   };
 
@@ -5284,16 +5301,11 @@ export function App() {
   const handleStageTouchStart = (e: React.TouchEvent) => {
     if (e.target !== canvasRef.current) return;
     const g = touchGestureRef.current;
-    if (e.touches.length === 1) {
-      const touch = e.touches[0];
-      const now = Date.now();
-      if (now - g.lastTapTime < 280 && Math.hypot(touch.clientX - g.startX, touch.clientY - g.startY) < 24) {
-        handleResetView();
-        g.lastTapTime = 0;
-        g.mode = 'none';
-        return;
-      }
-      g.lastTapTime = now;
+    // A second finger on the editor belongs to the editor, not to a stage pinch.
+    const touches = e.targetTouches;
+    if (touches.length === 1) {
+      const touch = touches[0];
+      g.tapStart = e.touches.length === 1 ? e.timeStamp : null;
       g.mode = 'single';
       g.startX = touch.clientX;
       g.startY = touch.clientY;
@@ -5309,10 +5321,9 @@ export function App() {
           y: Math.max(-1, Math.min(1, ny)),
         };
       }
-    } else if (e.touches.length === 2) {
-      const [t0, t1] = [e.touches[0], e.touches[1]];
+    } else if (touches.length === 2) {
+      const [t0, t1] = [touches[0], touches[1]];
       const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-      g.lastTapTime = 0;
       g.mode = 'pinch';
       g.startDist = Math.max(10, dist);
       g.startZoom = renderOptionsRef.current.zoom;
@@ -5324,10 +5335,12 @@ export function App() {
   };
 
   const handleStageTouchMove = (e: React.TouchEvent) => {
+    if (e.target !== canvasRef.current) return;
     const g = touchGestureRef.current;
-    if (g.mode === 'single' && e.touches.length === 1) {
-      const touch = e.touches[0];
-      if (Math.hypot(touch.clientX - g.startX, touch.clientY - g.startY) > 12) g.lastTapTime = 0;
+    const touches = e.targetTouches;
+    if (g.mode === 'single' && touches.length === 1) {
+      const touch = touches[0];
+      if (Math.hypot(touch.clientX - g.startX, touch.clientY - g.startY) > 12) g.tapStart = null;
       if (trackingModeRef.current === 'cursor') {
         pointerClientRef.current = { x: touch.clientX, y: touch.clientY, active: true };
         const nx = (touch.clientX / window.innerWidth) * 2 - 1;
@@ -5338,15 +5351,15 @@ export function App() {
         };
       } else {
         const dx = ((touch.clientX - g.startX) / (canvasRef.current?.clientWidth || window.innerWidth)) * 2;
-        const dy = -((touch.clientY - g.startY) / window.innerHeight) * 2;
+        const dy = -((touch.clientY - g.startY) / (canvasRef.current?.clientHeight || window.innerHeight)) * 2;
         setRenderOptions((prev) => ({
           ...prev,
           panX: clampPan(g.startPanX + dx, prev.zoom),
           panY: clampPan(g.startPanY + dy, prev.zoom),
         }));
       }
-    } else if (g.mode === 'pinch' && e.touches.length === 2) {
-      const [t0, t1] = [e.touches[0], e.touches[1]];
+    } else if (g.mode === 'pinch' && touches.length === 2) {
+      const [t0, t1] = [touches[0], touches[1]];
       const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
       const midX = (t0.clientX + t1.clientX) * 0.5;
       const midY = (t0.clientY + t1.clientY) * 0.5;
@@ -5365,9 +5378,21 @@ export function App() {
   };
 
   const handleStageTouchEnd = (e: React.TouchEvent) => {
-    if (e.touches.length === 0) {
-      touchGestureRef.current.mode = 'none';
+    if (e.target !== canvasRef.current || e.targetTouches.length > 0) return;
+    const g = touchGestureRef.current;
+    // Wait for release. A second contact can still turn into a drag, pinch or cancellation.
+    const previous = g.lastTap;
+    g.lastTap = null;
+    if (g.mode === 'single' && e.type === 'touchend' && !e.touches.length &&
+        g.tapStart !== null && e.timeStamp - g.tapStart < 280) {
+      if (previous && g.tapStart - previous.time < 280 &&
+          Math.hypot(g.startX - previous.x, g.startY - previous.y) < 24) {
+        handleResetView();
+      } else {
+        g.lastTap = { time: g.tapStart, x: g.startX, y: g.startY };
+      }
     }
+    g.mode = 'none';
   };
 
   const stageCopy = STAGE_COPY[locale];
