@@ -52,6 +52,8 @@ export interface AgentDriverCoreOptions {
   maxExportBytes?: number;
   /** Maximum JSON request body size in bytes (default 16 MB). */
   maxJsonBytes?: number;
+  /** Grace window in ms for completed recordings awaiting upload/export retirement (default `UPLOAD_EXPORT_TIMEOUT_MS`). */
+  uploadGraceMs?: number;
   /** Optional stream factories (defaults to `node:fs`; injectable for deterministic error tests). */
   createReadStream?: typeof fsCreateReadStream;
   createWriteStream?: typeof fsCreateWriteStream;
@@ -372,6 +374,8 @@ interface Playback {
   state?: AgentSemanticState;
   outputPath?: string;
   committed?: boolean;
+  disconnected?: boolean;
+  inFlightUploads?: number;
   expiry?: NodeJS.Timeout;
 }
 
@@ -428,6 +432,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   const allowLan = Boolean(options.allowLan);
   const maxExportBytes = options.maxExportBytes ?? DEFAULT_MAX_EXPORT_BYTES;
   const maxJsonBytes = options.maxJsonBytes ?? DEFAULT_MAX_JSON_BYTES;
+  const uploadGraceMs = options.uploadGraceMs ?? UPLOAD_EXPORT_TIMEOUT_MS;
   const openReadStream = options.createReadStream ?? fsCreateReadStream;
   const openWriteStream = options.createWriteStream ?? fsCreateWriteStream;
 
@@ -448,6 +453,15 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   function forgetPlayback(id: string): void {
     clearTimeout(playbacks.get(id)?.expiry);
     playbacks.delete(id);
+  }
+
+  function armUploadExpiry(id: string, p: Playback): void {
+    clearTimeout(p.expiry);
+    p.expiry = setTimeout(() => {
+      const current = playbacks.get(id);
+      if (!current || current !== p || (current.inFlightUploads ?? 0) > 0) return;
+      forgetPlayback(id);
+    }, uploadGraceMs).unref();
   }
 
   function nextRequestId(prefix: string, explicit?: unknown): string {
@@ -636,6 +650,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
             if (msg.state && VALID_SEMANTIC_STATES.has(msg.state)) p.state = msg.state;
           } else if (msg.event === 'done' && p.outputPath) {
             p.phase = 'uploading';
+            if ((p.inFlightUploads ?? 0) === 0) armUploadExpiry(playbackId, p);
           } else if (msg.event === 'error' && msg.component && p.phase !== 'uploading') {
             if (msg.component === 'recording') p.outputPath = undefined;
           } else {
@@ -670,7 +685,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       for (const [id, p] of Array.from(playbacks).reverse()) {
         if (p.owner === entry) {
           if (p.phase === 'uploading' && p.outputPath && !p.committed && !newerPaths.has(p.outputPath)) {
-            p.expiry = setTimeout(() => forgetPlayback(id), UPLOAD_EXPORT_TIMEOUT_MS).unref();
+            p.disconnected = true;
+            if (!p.expiry && (p.inFlightUploads ?? 0) === 0) armUploadExpiry(id, p);
           } else {
             forgetPlayback(id);
           }
@@ -733,6 +749,12 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     let reqEnded = false;
     let finalized = false;
 
+    const managed = playbackId !== null ? playbacks.get(playbackId) : undefined;
+    if (managed) {
+      managed.inFlightUploads = (managed.inFlightUploads ?? 0) + 1;
+      clearTimeout(managed.expiry);
+      managed.expiry = undefined;
+    }
     if (playbackId === null) directUploads.set(absTarget, req);
     await new Promise<void>((resolve) => {
       const wsStream = openWriteStream(tmpTarget);
@@ -847,7 +869,16 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       });
     }).finally(() => {
       if (directUploads.get(absTarget) === req) directUploads.delete(absTarget);
-      if (playbackId && playbacks.get(playbackId)?.expiry) forgetPlayback(playbackId);
+      if (managed && playbackId !== null) {
+        managed.inFlightUploads = Math.max(0, (managed.inFlightUploads ?? 1) - 1);
+        if (playbacks.get(playbackId) === managed && managed.inFlightUploads === 0) {
+          if (managed.disconnected) {
+            forgetPlayback(playbackId);
+          } else if (managed.phase === 'uploading') {
+            armUploadExpiry(playbackId, managed);
+          }
+        }
+      }
     });
   }
 
@@ -1039,13 +1070,19 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       }
       const capacity = AGENT_QUEUE_CAPACITY + 1;
       let pending = 0;
+      let uploading = 0;
       // A responsive renderer can hold one active clip and a full FIFO while
       // it accepts a replacement. Credit only that many identified receipts.
       let acknowledgedSlots = owner.capabilities.supportsPlaybackId ? capacity : 0;
       for (const p of playbacks.values()) {
-        if (p.owner === owner && p.phase !== 'uploading') {
-          if (acknowledgedSlots > 0 && (p.phase === 'started' || p.phase === 'queued')) acknowledgedSlots--;
-          else pending++;
+        if (p.owner === owner) {
+          if (p.phase === 'uploading') {
+            uploading++;
+          } else if (acknowledgedSlots > 0 && (p.phase === 'started' || p.phase === 'queued')) {
+            acknowledgedSlots--;
+          } else {
+            pending++;
+          }
         }
         if (!p.owner.capabilities.supportsPlaybackId && p.requestId === requestId && targets.includes(p.owner)) {
           sendJson(res, 409, { ok: false, error: 'REQUEST_ID_IN_USE', requestId, deliveredTo: 0 });
@@ -1053,7 +1090,9 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         }
       }
       // Both newly sent clips and interrupts awaiting retirement use the same window.
-      if (pending >= capacity) {
+      // Completed recordings awaiting upload/export use a separate bounded window so
+      // a connected done-without-upload owner cannot grow claims without bound.
+      if (pending >= capacity || (outputPath && uploading >= capacity)) {
         sendJson(res, 429, { ok: false, error: 'CLIENT_QUEUE_FULL', requestId, deliveredTo: 0 });
         return true;
       }
@@ -1076,7 +1115,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           if (outputPath) {
             directUploads.delete(outputPath);
             for (const [id, p] of playbacks) {
-              if (p.expiry && p.outputPath === outputPath) forgetPlayback(id);
+              if (p.disconnected && p.outputPath === outputPath) forgetPlayback(id);
             }
           }
           playbacks.set(playbackId, { owner: client, requestId, target, phase: 'sent', outputPath });

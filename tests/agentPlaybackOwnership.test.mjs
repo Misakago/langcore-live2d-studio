@@ -22,9 +22,9 @@ async function until(predicate) {
   }
 }
 
-async function bridge(t) {
+async function bridge(t, coreOptions = {}) {
   const root = mkdtempSync(join(tmpdir(), 'agent-ownership-'));
-  const core = createAgentDriverCore({ projectRoot: root });
+  const core = createAgentDriverCore({ projectRoot: root, ...coreOptions });
   const server = createServer((req, res) => core.handleHttpRequest(req, res));
   const sockets = new WebSocketServer({ server, path: AGENT_WS_PATH });
   sockets.on('connection', (ws, req) => {
@@ -372,4 +372,75 @@ test('a disconnected owner may finish only a completed recording with no newer c
   assert.deepEqual(readdirSync(join(root, 'exports')).sort(), ['finished.webm', 'retry.webm']);
   assert.deepEqual(readFileSync(join(root, 'exports', 'finished.webm')), clips.original);
   assert.deepEqual(readFileSync(join(root, 'exports', 'retry.webm')), clips.newer);
+});
+
+test('connected done-without-upload claims are bounded and expire without breaking in-flight uploads', { timeout: 10000 }, async (t) => {
+  const uploadGraceMs = 450;
+  const { base, url, server, root, post, status } = await bridge(t, { uploadGraceMs });
+  const ws = await recordingClient(url, status);
+
+  const dispatchAndDone = async (outputPath, waitForDone = true) => {
+    const incoming = once(ws, 'message', { signal: t.signal });
+    await post('perform', { record: { outputPath } });
+    const { requestId, playbackId } = JSON.parse((await incoming)[0]);
+    const report = (event) => ws.send(JSON.stringify({ type: 'event', requestId, playbackId, event, ts: Date.now() }));
+    report('started');
+    report('done');
+    if (waitForDone) {
+      await until(() => status().lastEvent?.requestId === requestId && status().lastEvent.event === 'done');
+    }
+    return {
+      requestId,
+      playbackId,
+      report,
+      uploadUrl: base + 'upload-export?' + new URLSearchParams({ path: outputPath, playbackId }),
+    };
+  };
+
+  // Start one real in-flight upload whose body will stay open longer than uploadGraceMs.
+  const inflight = await dispatchAndDone('inflight.webm');
+  const inflightPayload = Buffer.from('inflight-recording-payload');
+  const finishInflight = await beginUpload(t, server, inflight.uploadUrl, inflightPayload);
+
+  // Fill the remaining upload window with connected done-without-upload claims.
+  const abandoned = [];
+  for (let i = 0; i < AGENT_QUEUE_CAPACITY; i++) {
+    abandoned.push(await dispatchAndDone(`stale-${i}.webm`, i === AGENT_QUEUE_CAPACITY - 1));
+  }
+
+  // Upload window is now saturated: another recording is rejected with 429,
+  // while normal non-recording playback remains unaffected.
+  const capped = await fetch(base + 'perform', {
+    method: 'POST',
+    body: JSON.stringify({ record: { outputPath: 'overflow.webm' } }),
+  });
+  assert.equal(capped.status, 429);
+  assert.equal((await capped.json()).error, 'CLIENT_QUEUE_FULL');
+
+  const nonRecording = await post('perform', { requestId: 'non-rec' });
+  assert.equal(nonRecording.ok, true);
+  ws.send(JSON.stringify({ type: 'event', requestId: 'non-rec', event: 'done', ts: Date.now() }));
+
+  // Wait past uploadGraceMs so abandoned connected claims retire safely.
+  await wait(uploadGraceMs + 150);
+
+  // Retired claims can no longer publish, and the upload window has recovered.
+  const lateRes = await fetch(abandoned[0].uploadUrl, { method: 'POST', body: Buffer.from('too-late') });
+  assert.equal(lateRes.status, 409);
+  assert.equal((await lateRes.json()).error, 'EXPORT_SUPERSEDED');
+
+  const fresh = await dispatchAndDone('fresh.webm');
+  const freshPayload = Buffer.from('fresh-recording-payload');
+  assert.equal((await fetch(fresh.uploadUrl, { method: 'POST', body: freshPayload })).status, 200);
+  fresh.report('exported');
+  await until(() => status().lastEvent?.requestId === fresh.requestId && status().lastEvent.event === 'exported');
+
+  // Meanwhile, the long-running in-flight upload kept its grace across expiry and still commits cleanly.
+  assert.equal(await finishInflight(), 200);
+  inflight.report('exported');
+  await until(() => status().lastEvent?.requestId === inflight.requestId && status().lastEvent.event === 'exported');
+
+  assert.deepEqual(readdirSync(join(root, 'exports')).sort(), ['fresh.webm', 'inflight.webm']);
+  assert.deepEqual(readFileSync(join(root, 'exports', 'inflight.webm')), inflightPayload);
+  assert.deepEqual(readFileSync(join(root, 'exports', 'fresh.webm')), freshPayload);
 });
