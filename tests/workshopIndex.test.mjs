@@ -19,10 +19,21 @@ test('workshop entries have unique sources, creator credits, local covers and fi
   }
 });
 
-test('all four README indexes follow the same workshop order and attribution as Studio', () => {
+test('the closed workshop pill loads small crops of listed covers instead of full-size images', () => {
+  const shelf = readFileSync(file('src/components/WorkshopShelf.tsx'), 'utf8');
+  const paths = [...shelf.matchAll(/'\.\.\/\.\.\/(docs\/workshop\/[^']+)'/g)].map(m => m[1]);
+  assert.equal(paths.length, 6);
+  for (const path of paths) {
+    const name = path.match(/^docs\/workshop\/pill\/([\w.-]+)$/)?.[1];
+    assert.ok(pieces.some(p => p.cover === name), path);
+    assert.ok(statSync(file(path)).size <= 8 * 1024, path);
+  }
+});
+
+test('all five README indexes follow the same workshop order and attribution as Studio', () => {
   const escape = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   for (const [lang, path] of Object.entries({
-    'zh-CN': 'README.md', en: 'README.en.md', ja: 'docs/README.ja.md', ko: 'docs/README.ko.md',
+    'zh-CN': 'README.md', 'zh-TW': 'docs/README.zh-TW.md', en: 'README.en.md', ja: 'docs/README.ja.md', ko: 'docs/README.ko.md',
   })) {
     const text = readFileSync(file(path), 'utf8');
     const grid = text.split('<!-- WORKSHOP_GRID_START -->')[1].split('<!-- WORKSHOP_GRID_END -->')[0];
