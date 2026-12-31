@@ -5504,9 +5504,13 @@ export function App() {
         return;
       }
       if (mod || e.altKey) return;
-      // Holding a single-key shortcut must not repeat the action.
-      if (e.repeat) return;
       if (e.key === ' ' && e.target instanceof Element && e.target.closest('button, [role="button"], a, summary, input')) return;
+      // Holding a single-key shortcut must not repeat the action, while still
+      // suppressing default Space scroll on repeat.
+      if (e.repeat) {
+        if (e.key === ' ') e.preventDefault();
+        return;
+      }
 
       const lower = e.key.toLowerCase();
       if (e.key === '?') {
