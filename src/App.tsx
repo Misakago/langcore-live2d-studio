@@ -5136,13 +5136,38 @@ export function App() {
     setEditorTarget(parameter ?? (fromSearch ? tab : null));
   }, []);
 
-  // Wait for the actual editor, including the lazy mobile sheet, before scheduling focus.
+  // Wait for the actual editor, including lazy tabs and the mobile sheet, before scheduling focus.
   const revealEditor = useCallback((editor: HTMLDivElement | null) => {
     if (!editorTarget || !editor) return;
     if (typeof editorTarget === 'string') {
+      const editableSelector = 'input[type="search"]:not(:disabled), textarea:not(:disabled)';
+      const focusEditable = () => {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && editor.contains(active) && active.matches(editableSelector)) {
+          return true;
+        }
+        const target = editor.querySelector<HTMLElement>(editableSelector);
+        if (!target) return false;
+        editor.scrollTop = 0;
+        target.focus({ preventScroll: true });
+        return true;
+      };
+      if (focusEditable()) {
+        setEditorTarget(null);
+        return;
+      }
+      if (editorTarget === 'speech') {
+        const observer = new MutationObserver(() => {
+          if (focusEditable()) {
+            observer.disconnect();
+            setEditorTarget(null);
+          }
+        });
+        observer.observe(editor, { childList: true, subtree: true });
+        return () => observer.disconnect();
+      }
       editor.scrollTop = 0;
-      const search = editor.querySelector<HTMLInputElement>('input[type="search"]');
-      (search ?? editor).focus({ preventScroll: true });
+      editor.focus({ preventScroll: true });
       setEditorTarget(null);
       return;
     }
@@ -5513,8 +5538,6 @@ export function App() {
           setAccessoryPanelOpen(false);
           document.querySelector<HTMLElement>(trigger + ', .studio-more')?.focus({ preventScroll: true });
         } else if (mobileSheet) {
-          // Let the browser clear a search before closing its sheet.
-          if (e.target instanceof HTMLInputElement && e.target.type === 'search' && e.target.value) return;
           if (e.target instanceof Element && e.target.closest('.studio-sheet')) {
             document.querySelector<HTMLButtonElement>('[data-tour="tabs"] button[aria-expanded="true"]')
               ?.focus({ preventScroll: true });

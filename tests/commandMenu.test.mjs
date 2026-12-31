@@ -49,8 +49,11 @@ test('command-opened editors, RegionFeedback, mobile search Escape, and TourInvi
   assert.match(palette, /onOpenEditor\(tab,\s*undefined,\s*document\.activeElement === inputRef\.current\)/);
 
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /editor\.querySelector<HTMLInputElement>\('input\[type="search"\]'\)/);
-  assert.match(app, /e\.target instanceof HTMLInputElement && e\.target\.type === 'search' && e\.target\.value/);
+  assert.match(app, /input\[type="search"\]:not\(:disabled\), textarea:not\(:disabled\)/);
+  assert.match(app, /editorTarget === 'speech'[\s\S]*new MutationObserver/);
+
+  const editors = readFileSync(new URL('../src/components/StudioEditors.tsx', import.meta.url), 'utf8');
+  assert.match(editors, /e\.key === 'Escape'[\s\S]*partQuery[\s\S]*filterLayerView\(layerView,\s*partFilter,\s*''\)/);
 
   const feedback = readFileSync(new URL('../src/components/RegionFeedback.tsx', import.meta.url), 'utf8');
   assert.match(feedback, /document\.addEventListener\('keydown',\s*onKey\)/);
