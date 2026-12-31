@@ -85,6 +85,7 @@ import {
   type StudioUiSyncAction,
   type StudioUiSyncState,
 } from './renderLoopCore';
+import { applySimulatedSpeechParams } from '../engine/simulatedSpeech';
 import { useStudioRenderLoop } from './useStudioRenderLoop';
 
 export interface MockTrackingState {
@@ -171,6 +172,8 @@ export interface UseMainStageRenderLoopOptions {
   setActiveMotionKey: (key: string | null) => void;
   setTelemetry: React.Dispatch<React.SetStateAction<TrackingTelemetry>>;
   onPipWindowClosed?: () => void;
+  stagePausedRef?: React.MutableRefObject<boolean>;
+  simulatedSpeechRef?: React.MutableRefObject<boolean>;
 }
 
 interface MainStageScratch {
@@ -570,6 +573,13 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         }
       }
 
+      if (!isObsMode && opts.stagePausedRef?.current && !petOpenRef.current) {
+        if (loopPolicy.renderMainStage && !holoCardOpenRef.current) {
+          rendererRef.current?.render(liveParamsRef.current, renderOptionsRef.current);
+        }
+        return;
+      }
+
       if (targetExprRef.current) {
         if (stepExpressionTarget(manualParamsRef.current, targetExprRef.current, dt)) {
           targetExprRef.current = null;
@@ -766,6 +776,11 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           statusOut.yieldedTo = null;
           syncSingingStatus(statusOut);
         }
+      }
+
+      // Optional procedural simulated speech lip-sync when TTS and live mic are idle
+      if (!ttsActive && !audioActiveRef.current && opts.simulatedSpeechRef?.current) {
+        applySimulatedSpeechParams(working, now);
       }
 
       // Speech synthesis viseme override takes priority over face/audio/manual/singing mouth values

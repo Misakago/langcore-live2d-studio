@@ -190,6 +190,17 @@ import {
   parseMd3BackdropParam,
 } from './stage/md3Backdrops';
 import {
+  findScenicBackdrop,
+  getScenicBackdropUrl,
+  type ScenicBackdropId,
+} from './stage/scenicBackdrops';
+import {
+  LIVE_STUDIO_EXPRESSIONS,
+  findLiveStudioExpression,
+} from './engine/liveStudioExpressions';
+import { captureExpressionThumbnails } from './engine/expressionThumbnails';
+import { LiveStudioLayout } from './components/LiveStudioLayout';
+import {
   clampStudioPan as clampPan,
   clampStudioZoom as clampZoom,
   isHomeView,
@@ -641,6 +652,24 @@ export function App() {
     panX: initialQueryRef.current.panX ?? 0,
     panY: initialQueryRef.current.panY ?? homeView().panY,
   }));
+
+  const [stagePaused, setStagePaused] = useState(false);
+  const stagePausedRef = useRef(false);
+  stagePausedRef.current = stagePaused;
+  const [simulatedSpeech, setSimulatedSpeech] = useState(false);
+  const simulatedSpeechRef = useRef(false);
+  simulatedSpeechRef.current = simulatedSpeech;
+  const [scenicBackdrop, setScenicBackdrop] = useState<ScenicBackdropId | 'custom'>(() => {
+    if (initialQueryRef.current.obsMode) return 'transparent';
+    if (initialQueryRef.current.backgroundStyle === 'transparent') return 'transparent';
+    return 'sunlit-town';
+  });
+  const [expressionThumbnails, setExpressionThumbnails] = useState<Record<string, string>>({});
+  const expressionThumbCacheRef = useRef<Map<string, Record<string, string>>>(new Map());
+  const classicUi = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('ui') === 'classic';
+  }, []);
 
   const [physicsConfig, setPhysicsConfig] = useState<PhysicsConfig>(() => ({
     ...DEFAULT_PHYSICS_CONFIG,
@@ -2314,6 +2343,8 @@ export function App() {
     setActiveMotionKey,
     setTelemetry,
     onPipWindowClosed: () => handleRecallMiniStageRef.current(),
+    stagePausedRef,
+    simulatedSpeechRef,
   });
 
   const clearCamera = useCallback(() => {
@@ -3080,7 +3111,7 @@ export function App() {
   const handleSelectExpression = useCallback(
     (id: string) => {
       const pack = activePackRef.current;
-      const preset = resolveExpressionPreset(id, pack);
+      const preset = findLiveStudioExpression(id) ?? resolveExpressionPreset(id, pack);
       const label = preset
         ? formatExpressionLabel(preset, localeRef.current, t.exprNames)
         : (t.exprNames[id] ?? id);
@@ -3092,9 +3123,14 @@ export function App() {
       setActiveVowelId(null);
       if (preset) {
         targetExprRef.current = { ...preset.params };
-        if (petOpenRef.current) {
+        if (petOpenRef.current || stagePausedRef.current) {
           for (const [k, v] of Object.entries(preset.params)) {
-            if (typeof v === 'number') manualParamsRef.current[k as ParamId] = v;
+            if (typeof v === 'number') {
+              manualParamsRef.current[k as ParamId] = v;
+              if (stagePausedRef.current) {
+                liveParamsRef.current[k as ParamId] = v;
+              }
+            }
           }
         }
       }
@@ -4413,9 +4449,15 @@ export function App() {
       a.click();
       showToast(t.toastSnapshotSaved);
     };
+    const scenicUrl =
+      !isObsMode && !classicUi && scenicBackdrop !== 'transparent' && scenicBackdrop !== 'custom'
+        ? getScenicBackdropUrl(scenicBackdrop)
+        : null;
     const backdropUrl = visibleStageTheme
       ? visibleStageTheme.backgroundImageUrl
-      : renderOptions.backgroundStyle === 'image' ? renderOptions.backgroundImageUrl : null;
+      : renderOptions.backgroundStyle === 'image'
+        ? renderOptions.backgroundImageUrl
+        : scenicUrl;
     const guests = stageCast.guests;
     const solid = visibleStageTheme
       ? visibleStageTheme.backgroundCss?.startsWith('#') ? visibleStageTheme.backgroundCss : undefined
@@ -4981,6 +5023,8 @@ export function App() {
     [renderOptions, stageCast.guests.length, stageCast.main]
   );
 
+  const useLiveStudioUi = !isObsMode && !classicUi && !holoCardOpen && !sarCardOpen;
+
   const customBackgroundUrl =
     renderOptions.backgroundStyle === 'image' ? renderOptions.backgroundImageUrl : null;
   const md3Backdrop =
@@ -4988,19 +5032,128 @@ export function App() {
       ? findMd3Backdrop(renderOptions.backgroundColorId)
       : null;
 
+  const activeScenicUrl = useMemo(() => {
+    if (!useLiveStudioUi || scenicBackdrop === 'custom' || scenicBackdrop === 'transparent') {
+      return null;
+    }
+    return getScenicBackdropUrl(scenicBackdrop);
+  }, [scenicBackdrop, useLiveStudioUi]);
+
+  const activeScenicFallback =
+    useLiveStudioUi && scenicBackdrop !== 'custom' && scenicBackdrop !== 'transparent'
+      ? findScenicBackdrop(scenicBackdrop)?.fallbackCss ?? null
+      : null;
+
+  useEffect(() => {
+    if (renderOptions.backgroundStyle === 'image' && renderOptions.backgroundImageUrl) {
+      setScenicBackdrop('custom');
+    }
+  }, [renderOptions.backgroundImageUrl, renderOptions.backgroundStyle]);
+
+  useEffect(() => {
+    if (!useLiveStudioUi || !manifest) return;
+    const cacheKey = `${activePack.id}:${manifest.version ?? ''}`;
+    const cached = expressionThumbCacheRef.current.get(cacheKey);
+    if (cached && Object.keys(cached).length >= LIVE_STUDIO_EXPRESSIONS.length) {
+      setExpressionThumbnails(cached);
+      return;
+    }
+
+    let cancelled = false;
+    let rafId = 0;
+    let retryTimer = 0;
+
+    const runCapture = (attempt: number) => {
+      if (cancelled) return;
+      const renderer = rendererRef.current;
+      const canvas = canvasRef.current;
+      if (!renderer || !canvas || canvas.width < 16 || canvas.height < 16) {
+        if (attempt < 4) {
+          retryTimer = window.setTimeout(() => {
+            rafId = requestAnimationFrame(() => runCapture(attempt + 1));
+          }, 180);
+        }
+        return;
+      }
+      try {
+        const thumbs = captureExpressionThumbnails({
+          renderer,
+          webglCanvas: canvas,
+          manifest,
+          presets: LIVE_STUDIO_EXPRESSIONS,
+          restoreParams: liveParamsRef.current,
+          restoreRenderOptions: renderOptionsRef.current,
+        });
+        if (!cancelled && Object.keys(thumbs).length > 0) {
+          expressionThumbCacheRef.current.set(cacheKey, thumbs);
+          setExpressionThumbnails(thumbs);
+        }
+      } catch {
+        // Fallback to avatar thumbnails in LiveStudioLayout if capture fails
+      }
+    };
+
+    rafId = requestAnimationFrame(() => runCapture(0));
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(retryTimer);
+    };
+  }, [activePack.id, manifest, useLiveStudioUi]);
+
+  const handleSelectScenicBackdrop = useCallback((id: ScenicBackdropId) => {
+    setActiveStageTheme(null);
+    setScenicBackdrop(id);
+    setRenderOptions((prev) => ({
+      ...prev,
+      backgroundStyle: id === 'transparent' ? 'transparent' : 'studio',
+    }));
+  }, []);
+
+  const handleTogglePause = useCallback(() => {
+    setStagePaused((prev) => !prev);
+  }, []);
+
+  const handleToggleSimulatedSpeech = useCallback(() => {
+    setSimulatedSpeech((prev) => {
+      const next = !prev;
+      if (next) setActiveVowelId(null);
+      return next;
+    });
+  }, []);
+
+  const handleResetAll = useCallback(() => {
+    setStagePaused(false);
+    setSimulatedSpeech(false);
+    setActiveExpressionId('default');
+    handleResetParams();
+    handleResetView();
+  }, [handleResetParams, handleResetView]);
+
+  const handleChangeLiveZoom = useCallback((nextZoom: number) => {
+    setRenderOptions((prev) => zoomView(prev, nextZoom));
+  }, []);
+
+  const handleToggleWireframe = useCallback(() => {
+    setRenderOptions((prev) => ({ ...prev, showMeshWireframe: !prev.showMeshWireframe }));
+  }, []);
+
   const stageBgClass = isObsMode
     ? ''
     : activeStageTheme
       ? ''
-      : renderOptions.backgroundStyle === 'transparent'
-        ? 'checker-backdrop'
-        : renderOptions.backgroundStyle === 'studio'
-          ? 'studio-stage-grid'
-          : '';
+      : useLiveStudioUi
+        ? scenicBackdrop === 'transparent'
+          ? 'checker-backdrop'
+          : ''
+        : renderOptions.backgroundStyle === 'transparent'
+          ? 'checker-backdrop'
+          : renderOptions.backgroundStyle === 'studio'
+            ? 'studio-stage-grid'
+            : '';
 
   const stageBgStyle: React.CSSProperties = isObsMode
     ? { background: 'transparent' }
-    : md3Backdrop ? { background: md3Backdrop.color }
     : activeStageTheme?.backgroundImageUrl
       ? {
           backgroundColor: '#10141c',
@@ -5011,19 +5164,43 @@ export function App() {
         }
       : activeStageTheme?.backgroundCss
         ? { background: activeStageTheme.backgroundCss }
-        : customBackgroundUrl
-          ? {
-              backgroundColor: '#10141c',
-              backgroundImage: `url("${customBackgroundUrl}")`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-              backgroundRepeat: 'no-repeat',
-            }
-          : renderOptions.backgroundStyle === 'dark'
-            ? { background: 'radial-gradient(circle at 50% 40%, #17223a 0%, #090d16 100%)' }
-            : renderOptions.backgroundStyle === 'chroma'
-              ? { background: '#00b140' }
-              : {};
+        : useLiveStudioUi
+          ? scenicBackdrop === 'custom' && customBackgroundUrl
+            ? {
+                backgroundColor: '#10141c',
+                backgroundImage: `url("${customBackgroundUrl}")`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                backgroundRepeat: 'no-repeat',
+              }
+            : scenicBackdrop === 'transparent'
+              ? {}
+              : activeScenicUrl
+                ? {
+                    backgroundColor: '#dce6f5',
+                    backgroundImage: `url("${activeScenicUrl}")`,
+                    backgroundSize: 'cover',
+                    backgroundPosition: 'center',
+                    backgroundRepeat: 'no-repeat',
+                  }
+                : activeScenicFallback
+                  ? { background: activeScenicFallback }
+                  : {}
+          : md3Backdrop
+            ? { background: md3Backdrop.color }
+            : customBackgroundUrl
+              ? {
+                  backgroundColor: '#10141c',
+                  backgroundImage: `url("${customBackgroundUrl}")`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                  backgroundRepeat: 'no-repeat',
+                }
+              : renderOptions.backgroundStyle === 'dark'
+                ? { background: 'radial-gradient(circle at 50% 40%, #17223a 0%, #090d16 100%)' }
+                : renderOptions.backgroundStyle === 'chroma'
+                  ? { background: '#00b140' }
+                  : {};
 
   const miniStageAvailable = shouldShowMiniStageButton({
     petBridgeAvailable: petStatus.available,
@@ -5143,7 +5320,8 @@ export function App() {
         handleSelectCharacter(getNextCharacterId(targetCharacterId));
       } else if (lower === 'r' && !e.repeat) {
         e.preventDefault();
-        handleResetParams();
+        if (useLiveStudioUi) handleResetAll();
+        else handleResetParams();
       } else if (lower === 'w') {
         e.preventDefault();
         setRenderOptions((p) => ({ ...p, showMeshWireframe: !p.showMeshWireframe }));
@@ -5168,10 +5346,15 @@ export function App() {
         handleResetView();
       } else if (e.key === ' ') {
         e.preventDefault();
-        if (!e.repeat) handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
+        if (!e.repeat) {
+          if (useLiveStudioUi) handleTogglePause();
+          else handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
+        }
       } else {
         const idx = parseInt(e.key, 10);
-        const presets = listExpressionPresets(activePackRef.current);
+        const presets = useLiveStudioUi
+          ? LIVE_STUDIO_EXPRESSIONS
+          : listExpressionPresets(activePackRef.current);
         if (idx >= 1 && idx <= Math.min(9, presets.length)) {
           handleSelectExpression(presets[idx - 1].id);
         }
@@ -5188,6 +5371,7 @@ export function App() {
     mobileSheet,
     handleChangeMode,
     handleRedo,
+    handleResetAll,
     handleResetParams,
     handleResetView,
     handleSelectCharacter,
@@ -5196,6 +5380,7 @@ export function App() {
     handleToggleCursorEyesOnly,
     handleToggleInspector,
     handleToggleOutfitAccessories,
+    handleTogglePause,
     handleToggleTheme,
     handleUndo,
     isObsMode,
@@ -5204,6 +5389,7 @@ export function App() {
     sarCardOpen,
     shortcutsOpen,
     targetCharacterId,
+    useLiveStudioUi,
   ]);
 
   const desktopChromeOff = chromeHidden || (holoCardOpen && holoCardSettings.immersive);
@@ -5246,15 +5432,8 @@ export function App() {
     () => new Set(activeSandboxPlugins.map((i) => i.plugin.key)),
     [activeSandboxPlugins]
   );
-  return (
-    <div
-      className={
-        safariBleed.active
-          ? 'relative w-full select-none'
-          : 'fixed inset-0 overflow-hidden select-none'
-      }
-      style={safariBleed.active ? { height: safariBleed.bandH } : undefined}
-    >
+  const legacyChrome = (
+    <>
       {/* Preserve the camera stream while the card editor replaces the tracking panel. */}
       {(isObsMode || holoCardOpen) && (
         <video
@@ -5267,7 +5446,7 @@ export function App() {
       )}
 
       {/* Desktop Chrome (>= 1024px) */}
-      {!isObsMode && !isMobile && (
+      {!useLiveStudioUi && !isObsMode && !isMobile && (
         <div inert={desktopChromeOff} aria-hidden={desktopChromeOff} className={desktopChromeOff ? 'chrome-off' : 'contents'}>
         <>
           <TopToolbar
@@ -5395,7 +5574,7 @@ export function App() {
       )}
 
       {/* Mobile & Compact Tablet Chrome (< 1024px) */}
-      {!isObsMode && isMobile && !holoCardOpen && (
+      {!useLiveStudioUi && !isObsMode && isMobile && !holoCardOpen && (
         <div inert={mobileChromeOff} aria-hidden={mobileChromeOff} className={mobileChromeOff ? 'chrome-off' : 'contents'}>
         <MobileStudioChrome
           quickActions={quickActions}
@@ -5471,25 +5650,27 @@ export function App() {
         />
         </div>
       )}
+    </>
+  );
 
-      {/* Full-Bleed Live2D WebGL2 Stage (Mouse + Multi-Touch Pinch/Pan/Follow) */}
-      <main
-        data-tour="stage"
-        data-mobile-feedback={mobileFeedback || undefined}
-        data-mobile-sheet={isMobile && !chromeHidden && (mobileSheet || castPanelOpen || accessoryPanelOpen) ? true : undefined}
-        ref={stageRef}
-        className={`${safariBleed.active ? 'absolute inset-0' : 'fixed inset-0'} z-0 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing ${stageBgClass}`}
-        style={stageBgStyle}
-        onMouseDown={handleStageMouseDown}
-        onMouseMove={handleStageMouseMove}
-        onMouseUp={handleStageMouseUp}
-        onMouseLeave={handleStageMouseUp}
-        onDoubleClick={handleStageDoubleClick}
-        onTouchStart={handleStageTouchStart}
-        onTouchMove={handleStageTouchMove}
-        onTouchEnd={handleStageTouchEnd}
-        onTouchCancel={handleStageTouchEnd}
-      >
+  const stageMain = (
+    <main
+      data-tour="stage"
+      data-mobile-feedback={mobileFeedback || undefined}
+      data-mobile-sheet={isMobile && !chromeHidden && (mobileSheet || castPanelOpen || accessoryPanelOpen) ? true : undefined}
+      ref={stageRef}
+      className={`${useLiveStudioUi ? 'relative w-full h-full' : safariBleed.active ? 'absolute inset-0' : 'fixed inset-0'} z-0 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing ${stageBgClass}`}
+      style={stageBgStyle}
+      onMouseDown={handleStageMouseDown}
+      onMouseMove={handleStageMouseMove}
+      onMouseUp={handleStageMouseUp}
+      onMouseLeave={handleStageMouseUp}
+      onDoubleClick={handleStageDoubleClick}
+      onTouchStart={handleStageTouchStart}
+      onTouchMove={handleStageTouchMove}
+      onTouchEnd={handleStageTouchEnd}
+      onTouchCancel={handleStageTouchEnd}
+    >
         {stageCast.guests.map((guest) => (
           <GuestActorCanvas
             key={`${guest.key}:${guestRetries[guest.key] ?? 0}`}
@@ -5907,7 +6088,7 @@ export function App() {
         )}
 
         {/* Desktop Floating Bottom Stage HUD Pill */}
-        {!isObsMode && !isMobile && !holoCardOpen && (
+        {!useLiveStudioUi && !isObsMode && !isMobile && !holoCardOpen && (
           <div
             data-tour="hud"
             inert={chromeHidden}
@@ -6003,6 +6184,90 @@ export function App() {
           </div>
         )}
       </main>
+  );
+
+  return (
+    <div
+      className={
+        useLiveStudioUi
+          ? 'min-h-dvh w-full lg:fixed lg:inset-0 lg:overflow-hidden select-none'
+          : safariBleed.active
+            ? 'relative w-full select-none'
+            : 'fixed inset-0 overflow-hidden select-none'
+      }
+      style={!useLiveStudioUi && safariBleed.active ? { height: safariBleed.bandH } : undefined}
+    >
+      {legacyChrome}
+      {useLiveStudioUi ? (
+        <LiveStudioLayout
+          activeCharacterId={activePack.id}
+          activeCharacterAvatar={activePack.avatar.candidates[0]}
+          onSelectCharacter={handleSelectCharacter}
+          characterLoading={isSwitchingCharacter}
+          isDark={theme === 'dark'}
+          onToggleTheme={handleToggleTheme}
+          onOpenShortcuts={handleOpenShortcuts}
+          onResetAll={handleResetAll}
+          paused={stagePaused}
+          onTogglePause={handleTogglePause}
+          onSnapshot={handleSnapshot}
+          activeScenicBackdrop={scenicBackdrop}
+          onSelectScenicBackdrop={handleSelectScenicBackdrop}
+          onUploadBackground={handlePickBackground}
+          zoom={renderOptions.zoom}
+          onChangeZoom={handleChangeLiveZoom}
+          onResetView={handleResetView}
+          activeExpressionId={activeExpressionId}
+          onSelectExpression={handleSelectExpression}
+          extraExpressions={activePack.expressions}
+          expressionThumbnails={expressionThumbnails}
+          activeVowelId={activeVowelId}
+          onSelectVowel={handleSelectVowel}
+          characterProps={activePack.props}
+          partStates={effectivePartStates}
+          onToggleProp={handleToggleProp}
+          trackingMode={trackingMode}
+          onChangeTrackingMode={handleChangeMode}
+          gyroAvailable={isMobile || gyroActive}
+          physicsConfig={physicsConfig}
+          onChangePhysics={handleChangePhysics}
+          onResetPhysics={handleResetPhysics}
+          simulatedSpeech={simulatedSpeech}
+          onToggleSimulatedSpeech={handleToggleSimulatedSpeech}
+          audioActive={petStatus.open ? petStatus.audioActive : audioActive}
+          audioStarting={audioStarting}
+          onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
+          webcamActive={webcamActive}
+          cameraStarting={cameraStarting}
+          onToggleCamera={handleToggleCamera}
+          onCalibrate={handleCalibrate}
+          trackingConfig={trackingConfig}
+          onChangeTrackingConfig={handleChangeTrackingConfig}
+          telemetry={telemetry}
+          videoRef={videoRef}
+          overlayCanvasRef={overlayCanvasRef}
+          capabilities={capabilities}
+          renderOptions={renderOptions}
+          onToggleWireframe={handleToggleWireframe}
+          onToggleHead9Axis={handleToggleHead9Axis}
+          paramStore={liveParamStoreRef.current}
+          onChangeParam={handleChangeParam}
+          onChangeHead={handleChangeHead}
+          onResetParamGroup={handleResetParamGroup}
+          manifest={manifest}
+          onChangePartState={handleChangePartState}
+          onTogglePartGroup={handleTogglePartGroup}
+          onResetParts={handleResetParts}
+          onExportRigJson={handleExportRigJson}
+          onExportCubism={handleExportCubism}
+          cubismExportBusy={cubismExportBusy}
+          onOpenMoreTools={handleOpenTools}
+        >
+          {stageMain}
+        </LiveStudioLayout>
+      ) : (
+        stageMain
+      )}
 
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && castPanelOpen && (
         <Suspense fallback={null}>
@@ -6406,7 +6671,7 @@ export function App() {
         </Suspense>
       )}
 
-      {!isObsMode && !isInitialLoading && !loadError && !chromeHidden &&
+      {!useLiveStudioUi && !isObsMode && !isInitialLoading && !loadError && !chromeHidden &&
         !regionFeedbackOpen && !holoCardOpen && !sarCardOpen && !tourOpen && !window.location.search && (
           <TourInvite onStart={handleReplayTour} />
         )}
