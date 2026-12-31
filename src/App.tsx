@@ -121,11 +121,11 @@ import type { HoloCardFrameInput } from './components/HoloCardStage';
 
 // Loaded on demand so the WebGL2 Holo Card showcase, procedural textures, and offline exporter
 // add zero bytes to the initial Studio bundle.
-const LazyHoloCardStage = lazy(() =>
-  import('./components/HoloCardStage').then((m) => ({ default: m.HoloCardStage }))
-);
-const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
-const LazyLayerAssemblerModal = lazy(() => import('./components/LayerAssemblerModal'));
+const LazyHoloCardStage = lazyPanel(() => import('./components/HoloCardStage'), 'HoloCardStage');
+// Load these independently so the exporter never imports a failed stage URL for their shared shader.
+const loadHoloCardExporter = () => import('./engine/holoCardExport');
+const LazySarCardStage = lazyPanel(() => import('./sarCard/SarCardStage'), 'default');
+const LazyLayerAssemblerModal = lazyPanel(() => import('./components/LayerAssemblerModal'), 'default');
 import { requestMic, type MicDevice } from './engine/micDevice';
 import { useMicDevice } from './hooks/useMicDevice';
 import { useLazyRef, useStudioMusic } from './hooks/useStudioMusic';
@@ -144,11 +144,9 @@ const LazyMusicPlayerBar = lazy(() =>
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
 import type { HeadAngles } from './components/headDirections';
-const LazyMiniStagePipView = lazy(() =>
-  import('./components/MiniStagePipView').then((m) => ({ default: m.MiniStagePipView }))
-);
+const LazyMiniStagePipView = lazyPanel(() => import('./components/MiniStagePipView'), 'MiniStagePipView');
 import type { MobileSheetId } from './components/MobileStudioChrome';
-import { LazyChunkBoundary } from './components/LazyChunkBoundary';
+import { LazyChunkBoundary, lazyPanel } from './components/LazyChunkBoundary';
 import { createRetryableLazy, LAZY_CHUNK_COPY } from './components/lazyChunkLoader';
 const mobileStudioChromeLoader = createRetryableLazy(
   () => import('./components/MobileStudioChrome').then((m) => ({ default: m.MobileStudioChrome })),
@@ -156,9 +154,7 @@ const mobileStudioChromeLoader = createRetryableLazy(
 );
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { itemSlug } from './sarCard/sarPresets';
-const LazyCommandPalette = lazy(() =>
-  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
-);
+const LazyCommandPalette = lazyPanel(() => import('./components/CommandPalette'), 'CommandPalette');
 import type { CubismExportSummary } from './components/CubismExportDialog';
 const cubismExportDialogLoader = createRetryableLazy(
   () => import('./components/CubismExportDialog').then((m) => ({ default: m.CubismExportDialog })),
@@ -180,13 +176,14 @@ const LazyRegionFeedback = lazy(() =>
 import { StudioQuickActions } from './components/StudioQuickActions';
 import { isSliderKeyboardKey } from './components/sliderCoalescer';
 const loadStudioTools = () => import('./components/StudioTools');
-const LazyQQGroupDialog = lazy(() => loadStudioTools().then((m) => ({ default: m.QQGroupDialog })));
-const LazySourceNotice = lazy(() => loadStudioTools().then((m) => ({ default: m.SourceNotice })));
-const LazyStudioTools = lazy(() => loadStudioTools().then((m) => ({ default: m.StudioTools })));
+const LazyQQGroupDialog = lazyPanel(loadStudioTools, 'QQGroupDialog');
+const LazySourceNotice = lazyPanel(loadStudioTools, 'SourceNotice');
+const LazyStudioTools = lazyPanel(loadStudioTools, 'StudioTools');
 const LazyShareFallback = lazy(() => loadStudioTools().then((m) => ({ default: m.ShareFallback })));
 import { TourInvite, TOUR_DONE_KEY } from './components/StudioTourInvite';
-const LazyStudioTour = lazy(() =>
-  import('./components/StudioTour').then((m) => ({ default: m.StudioTour }))
+const studioTourLoader = createRetryableLazy(
+  () => import('./components/StudioTour').then((m) => ({ default: m.StudioTour })),
+  { exportName: 'StudioTour' }
 );
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
 import { useStudioExtras } from './components/studioI18nExtras';
@@ -241,9 +238,7 @@ import {
   shouldPauseStudioAgentDriver,
 } from './stage/stageModes';
 import { wheelZoomNotches } from './utils/wheelZoom';
-const LazyStageCastPanel = lazy(() =>
-  import('./stage/StageCastPanel').then((m) => ({ default: m.StageCastPanel }))
-);
+const LazyStageCastPanel = lazyPanel(() => import('./stage/StageCastPanel'), 'StageCastPanel');
 import { getKeyframesDurationSec } from './engine/agentTimeline';
 import {
   ACCESSORY_REPO_STORAGE_KEY,
@@ -265,9 +260,7 @@ import {
   wearAccessory,
   type WornAccessory,
 } from './accessories/userAccessories';
-const LazyExtensionHubPanel = lazy(() =>
-  import('./packages/ExtensionHubPanel').then((m) => ({ default: m.ExtensionHubPanel }))
-);
+const LazyExtensionHubPanel = lazyPanel(() => import('./packages/ExtensionHubPanel'), 'ExtensionHubPanel');
 import { loadLocalCharacterFolder, loadLocalCharacterZip, prepareRigExport } from './packages/localCharacterPack';
 import { LOCAL_PACK_TOAST_COPY } from './packages/packageToastCopy';
 import {
@@ -292,13 +285,9 @@ import {
   type LoadedGitHubPackage,
   type LoadedSandboxPlugin,
 } from './packages/packageProtocol';
-const LazyPluginConsentModal = lazy(() =>
-  import('./plugins/PluginConsentModal').then((m) => ({ default: m.PluginConsentModal }))
-);
+const LazyPluginConsentModal = lazyPanel(() => import('./plugins/PluginConsentModal'), 'PluginConsentModal');
 import type { ActiveSandboxPluginInstance } from './plugins/PluginWidgetDock';
-const LazyPluginWidgetDock = lazy(() =>
-  import('./plugins/PluginWidgetDock').then((m) => ({ default: m.PluginWidgetDock }))
-);
+const LazyPluginWidgetDock = lazyPanel(() => import('./plugins/PluginWidgetDock'), 'PluginWidgetDock');
 import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
@@ -631,22 +620,11 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [privacyConfirmOpen, setPrivacyConfirmOpen] = useState<boolean>(false);
   const [, setLazyChunkRetryTick] = useState(0);
-  const retryMobileChromeChunk = useCallback(() => {
-    mobileStudioChromeLoader.reset();
+  const retryPanel = (loader: { reset(): void }) => {
+    loader.reset();
     setLazyChunkRetryTick((n) => n + 1);
-  }, []);
-  const retryShortcutHelpChunk = useCallback(() => {
-    shortcutHelpModalLoader.reset();
-    setLazyChunkRetryTick((n) => n + 1);
-  }, []);
-  const retryCubismExportChunk = useCallback(() => {
-    cubismExportDialogLoader.reset();
-    setLazyChunkRetryTick((n) => n + 1);
-  }, []);
-  const retryPrivacyConfirmChunk = useCallback(() => {
-    privacyConfirmDialogLoader.reset();
-    setLazyChunkRetryTick((n) => n + 1);
-  }, []);
+  };
+  const LazyStudioTour = studioTourLoader.getComponent();
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -5782,7 +5760,7 @@ export function App() {
         <div inert={mobileChromeOff} aria-hidden={mobileChromeOff} className={mobileChromeOff ? 'chrome-off' : 'contents'}>
         <LazyChunkBoundary
           variant="chrome"
-          onRetry={retryMobileChromeChunk}
+          onRetry={() => retryPanel(mobileStudioChromeLoader)}
         >
         <MobileChrome
           key={mobileStudioChromeLoader.getAttempt()}
@@ -5944,45 +5922,40 @@ export function App() {
         )}
 
         {holoCardOpen && !isObsMode && !petStatus.open && !miniStageOpen && (
-          <Suspense fallback={null}>
-            <LazyHoloCardStage
-              characterName={activeCopy.name}
-              characterSubtitle={activeCopy.tagline}
-              characterId={activePack.id}
-              characterLoading={isSwitchingCharacter}
-              settings={holoCardSettings}
-              isMobile={isMobile}
-              chromeHidden={chromeHidden}
-              renderHookRef={holoCardRenderRef}
-              live2dCanvasRef={canvasRef}
-              onChangeSettings={handleChangeHoloCardSettings}
-              onShare={handleCopyShareUrl}
-              onExit={handleExitHoloCard}
-              onToast={showToast}
-            />
-          </Suspense>
+          <LazyHoloCardStage
+            loadExporter={loadHoloCardExporter}
+            characterName={activeCopy.name}
+            characterSubtitle={activeCopy.tagline}
+            characterId={activePack.id}
+            characterLoading={isSwitchingCharacter}
+            settings={holoCardSettings}
+            isMobile={isMobile}
+            chromeHidden={chromeHidden}
+            renderHookRef={holoCardRenderRef}
+            live2dCanvasRef={canvasRef}
+            onChangeSettings={handleChangeHoloCardSettings}
+            onShare={handleCopyShareUrl}
+            onClose={handleExitHoloCard}
+            onToast={showToast}
+          />
         )}
 
         {sarCardOpen && !isObsMode && (
-          <Suspense fallback={null}>
-            <LazySarCardStage
-              key={sarCardItem ?? 'new'}
-              openItemId={sarCardItem}
-              remoteItems={sarRemoteItems}
-              head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
-              onClose={handleCloseSarCard}
-            />
-          </Suspense>
+          <LazySarCardStage
+            key={sarCardItem ?? 'new'}
+            openItemId={sarCardItem}
+            remoteItems={sarRemoteItems}
+            head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+            onClose={handleCloseSarCard}
+          />
         )}
 
         {assemblerOpen && !isObsMode && (
-          <Suspense fallback={null}>
-            <LazyLayerAssemblerModal
-              onClose={() => setAssemblerOpen(false)}
-              onCommit={commitImportedLocalPacks}
-              reservedIds={assemblerReservedIds}
-            />
-          </Suspense>
+          <LazyLayerAssemblerModal
+            onClose={() => setAssemblerOpen(false)}
+            onCommit={commitImportedLocalPacks}
+            reservedIds={assemblerReservedIds}
+          />
         )}
 
         {!petStatus.open && !isObsMode && miniStageOpen && (
@@ -6400,179 +6373,172 @@ export function App() {
       </main>
 
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && castPanelOpen && (
-        <Suspense fallback={null}>
-          <LazyStageCastPanel
-            open={castPanelOpen}
-            onClose={handleCloseCastPanel}
-            cast={stageCast}
-            mainCharacterId={activePack.id}
-            onChangeCast={handleChangeCast}
-            failures={guestFailures}
-            onRetry={handleRetryGuest}
-            onFit={handleResetView}
-            isMobile={isMobile}
-          />
-        </Suspense>
+        <LazyStageCastPanel
+          open={castPanelOpen}
+          onClose={handleCloseCastPanel}
+          cast={stageCast}
+          mainCharacterId={activePack.id}
+          onChangeCast={handleChangeCast}
+          failures={guestFailures}
+          onRetry={handleRetryGuest}
+          onFit={handleResetView}
+          isMobile={isMobile}
+        />
       )}
 
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && accessoryPanelOpen && (
-        <Suspense fallback={null}>
-          <LazyExtensionHubPanel
-            open={accessoryPanelOpen}
-            onClose={handleCloseAccessoryPanel}
-            isMobile={isMobile}
-            packages={loadedPackages}
-            loadingRepo={loadingPackage}
-            repoError={packageError}
-            onLoadRepo={async (spec) => {
-              await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false, fromPanel: true });
-            }}
-            onUnloadRepo={handleUnloadPackageRepo}
-            localCharacterPacks={localCharacterPacks}
-            onImportLocalCharacterZip={handleImportLocalCharacterZip}
-            onImportLocalCharacterFolder={handleImportLocalCharacterFolder}
-            onOpenLayerAssembler={() => setAssemblerOpen(true)}
-            onUnloadLocalCharacterPack={handleUnloadLocalCharacterPack}
-            activeCharacterId={activePack.id}
-            onSelectCharacter={handleSelectCharacter}
-            onAddCharacterToStage={(id) => {
-              if (!findCharacterPack(id)) return;
-              if (stageCast.guests.length >= MAX_GUESTS) {
-                showToast(stageCopy.castFull.replace('{n}', String(MAX_GUESTS + 1)));
-                return;
-              }
-              pendingCastRef.current = null;
-              setStageCast((prev) => addGuest(prev, id));
-              setAccessoryPanelOpen(false);
-              setCastPanelOpen(true);
-            }}
-            worn={wornAccessories}
-            onChangeWorn={setWornAccessories}
-            activeMotionKey={activeMotionKey}
-            onPlayMotion={(motion: DeclarativeMotionPreset) => {
-              activePluginMotionRef.current = {
-                key: motion.key,
-                keyframes: motion.keyframes,
-                durationSec: motion.durationSec,
-                loop: motion.loop,
-                elapsed: 0,
-              };
-              setActiveMotionKey(motion.key);
-            }}
-            onStopMotion={() => {
-              activePluginMotionRef.current = null;
-              setActiveMotionKey(null);
-            }}
-            onTriggerDeclarativeExpression={(expr: DeclarativeExpressionPreset) => {
-              pushHistory(t.expressions);
-              targetExprRef.current = { ...expr.params };
-              setActiveExpressionId(expr.id);
-              noteManualPetExpression(miniStageAutoExprStateRef.current);
-              setActiveVowelId(null);
-            }}
-            activeThemeKey={visibleStageTheme?.key ?? null}
-            onApplyStageTheme={(theme) => {
-              pendingStageTheme.current = null;
-              handleRestoreBackground();
-              setActiveStageTheme(theme);
-            }}
-            runningSandboxKeys={runningSandboxKeys}
-            onRequestRunSandbox={(plugin) => {
-              pendingConsentPluginRef.current = plugin;
-              setPendingConsentPlugin(plugin);
-            }}
-            onStopSandbox={(pluginKey) => {
-              sandboxParamOverridesRef.current.delete(pluginKey);
-              clearPluginTimeline(pluginKey);
-              setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
-            }}
-            onNotify={showToast}
-          />
-        </Suspense>
+        <LazyExtensionHubPanel
+          open={accessoryPanelOpen}
+          onClose={handleCloseAccessoryPanel}
+          isMobile={isMobile}
+          packages={loadedPackages}
+          loadingRepo={loadingPackage}
+          repoError={packageError}
+          onLoadRepo={async (spec) => {
+            await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false, fromPanel: true });
+          }}
+          onUnloadRepo={handleUnloadPackageRepo}
+          localCharacterPacks={localCharacterPacks}
+          onImportLocalCharacterZip={handleImportLocalCharacterZip}
+          onImportLocalCharacterFolder={handleImportLocalCharacterFolder}
+          onOpenLayerAssembler={() => setAssemblerOpen(true)}
+          onUnloadLocalCharacterPack={handleUnloadLocalCharacterPack}
+          activeCharacterId={activePack.id}
+          onSelectCharacter={handleSelectCharacter}
+          onAddCharacterToStage={(id) => {
+            if (!findCharacterPack(id)) return;
+            if (stageCast.guests.length >= MAX_GUESTS) {
+              showToast(stageCopy.castFull.replace('{n}', String(MAX_GUESTS + 1)));
+              return;
+            }
+            pendingCastRef.current = null;
+            setStageCast((prev) => addGuest(prev, id));
+            setAccessoryPanelOpen(false);
+            setCastPanelOpen(true);
+          }}
+          worn={wornAccessories}
+          onChangeWorn={setWornAccessories}
+          activeMotionKey={activeMotionKey}
+          onPlayMotion={(motion: DeclarativeMotionPreset) => {
+            activePluginMotionRef.current = {
+              key: motion.key,
+              keyframes: motion.keyframes,
+              durationSec: motion.durationSec,
+              loop: motion.loop,
+              elapsed: 0,
+            };
+            setActiveMotionKey(motion.key);
+          }}
+          onStopMotion={() => {
+            activePluginMotionRef.current = null;
+            setActiveMotionKey(null);
+          }}
+          onTriggerDeclarativeExpression={(expr: DeclarativeExpressionPreset) => {
+            pushHistory(t.expressions);
+            targetExprRef.current = { ...expr.params };
+            setActiveExpressionId(expr.id);
+            noteManualPetExpression(miniStageAutoExprStateRef.current);
+            setActiveVowelId(null);
+          }}
+          activeThemeKey={visibleStageTheme?.key ?? null}
+          onApplyStageTheme={(theme) => {
+            pendingStageTheme.current = null;
+            handleRestoreBackground();
+            setActiveStageTheme(theme);
+          }}
+          runningSandboxKeys={runningSandboxKeys}
+          onRequestRunSandbox={(plugin) => {
+            pendingConsentPluginRef.current = plugin;
+            setPendingConsentPlugin(plugin);
+          }}
+          onStopSandbox={(pluginKey) => {
+            sandboxParamOverridesRef.current.delete(pluginKey);
+            clearPluginTimeline(pluginKey);
+            setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
+          }}
+          onNotify={showToast}
+        />
       )}
 
       {pendingConsentPlugin !== null && (
-        <Suspense fallback={null}>
-          <LazyPluginConsentModal
-            plugin={pendingConsentPlugin}
-            onCancel={() => {
+        <LazyPluginConsentModal
+          plugin={pendingConsentPlugin}
+          onClose={() => {
+            pendingConsentPluginRef.current = null;
+            setPendingConsentPlugin(null);
+          }}
+          onApprove={async (plugin, signal) => {
+            const sourceCode = await fetchSandboxPluginSource(plugin, fetch, signal);
+            signal.throwIfAborted();
+            if (pendingConsentPluginRef.current !== plugin) return;
+            if (!loadedPackagesRef.current.some((pkg) => pkg.plugins.includes(plugin))) {
               pendingConsentPluginRef.current = null;
               setPendingConsentPlugin(null);
-            }}
-            onApprove={async (plugin, signal) => {
-              const sourceCode = await fetchSandboxPluginSource(plugin, fetch, signal);
-              signal.throwIfAborted();
-              if (pendingConsentPluginRef.current !== plugin) return;
-              if (!loadedPackagesRef.current.some((pkg) => pkg.plugins.includes(plugin))) {
-                pendingConsentPluginRef.current = null;
-                setPendingConsentPlugin(null);
-                return;
-              }
-              setActiveSandboxPlugins((prev) => [
-                ...prev.filter((i) => i.plugin.key !== plugin.key),
-                { plugin, sourceCode },
-              ]);
-              pendingConsentPluginRef.current = null;
-              setPendingConsentPlugin(null);
-            }}
-          />
-        </Suspense>
+              return;
+            }
+            setActiveSandboxPlugins((prev) => [
+              ...prev.filter((i) => i.plugin.key !== plugin.key),
+              { plugin, sourceCode },
+            ]);
+            pendingConsentPluginRef.current = null;
+            setPendingConsentPlugin(null);
+          }}
+        />
       )}
 
       {!isObsMode && !petStatus.open && !holoCardOpen && activeSandboxPlugins.length > 0 && (
-        <Suspense fallback={null}>
-          <LazyPluginWidgetDock
-            instances={activeSandboxPlugins}
-            themeMode={theme}
-            isMobile={isMobile}
-            handlers={{
-              getParams: () => ({ ...liveParamsRef.current }),
-              setParams: (pluginKey, patch) => {
-                const prev = sandboxParamOverridesRef.current.get(pluginKey) ?? {};
-                sandboxParamOverridesRef.current.set(pluginKey, { ...prev, ...patch });
-              },
-              clearParams: (pluginKey) => {
-                sandboxParamOverridesRef.current.delete(pluginKey);
-              },
-              triggerExpression: (exprId) => {
-                const builtInOrPack = resolveExpressionPreset(exprId, activePackRef.current);
-                if (builtInOrPack) {
-                  handleSelectExpression(builtInOrPack.id);
-                  return true;
-                }
-                for (const pkg of loadedPackages) {
-                  for (const pl of pkg.plugins) {
-                    if (pl.kind !== 'declarative') continue;
-                    const found = pl.expressions.find((e) => e.id === exprId);
-                    if (found) {
-                      targetExprRef.current = { ...found.params };
-                      setActiveExpressionId(found.id);
-                      noteManualPetExpression(miniStageAutoExprStateRef.current);
-                      return true;
-                    }
+        <LazyPluginWidgetDock
+          instances={activeSandboxPlugins}
+          onClose={() => setActiveSandboxPlugins([])}
+          themeMode={theme}
+          isMobile={isMobile}
+          handlers={{
+            getParams: () => ({ ...liveParamsRef.current }),
+            setParams: (pluginKey, patch) => {
+              const prev = sandboxParamOverridesRef.current.get(pluginKey) ?? {};
+              sandboxParamOverridesRef.current.set(pluginKey, { ...prev, ...patch });
+            },
+            clearParams: (pluginKey) => {
+              sandboxParamOverridesRef.current.delete(pluginKey);
+            },
+            triggerExpression: (exprId) => {
+              const builtInOrPack = resolveExpressionPreset(exprId, activePackRef.current);
+              if (builtInOrPack) {
+                handleSelectExpression(builtInOrPack.id);
+                return true;
+              }
+              for (const pkg of loadedPackages) {
+                for (const pl of pkg.plugins) {
+                  if (pl.kind !== 'declarative') continue;
+                  const found = pl.expressions.find((e) => e.id === exprId);
+                  if (found) {
+                    targetExprRef.current = { ...found.params };
+                    setActiveExpressionId(found.id);
+                    noteManualPetExpression(miniStageAutoExprStateRef.current);
+                    return true;
                   }
                 }
-                return false;
-              },
-              playTimeline: (pluginKey, keyframes, loop) => {
-                activePluginMotionRef.current = {
-                  key: `${pluginKey}:rpc`,
-                  keyframes,
-                  durationSec: Math.max(0.2, getKeyframesDurationSec(keyframes)),
-                  loop,
-                  elapsed: 0,
-                };
-                setActiveMotionKey(`${pluginKey}:rpc`);
-              },
-            }}
-            onClearTimeline={clearPluginTimeline}
-            onStopPlugin={(pluginKey) => {
-              sandboxParamOverridesRef.current.delete(pluginKey);
-              clearPluginTimeline(pluginKey);
-              setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
-            }}
-          />
-        </Suspense>
+              }
+              return false;
+            },
+            playTimeline: (pluginKey, keyframes, loop) => {
+              activePluginMotionRef.current = {
+                key: `${pluginKey}:rpc`,
+                keyframes,
+                durationSec: Math.max(0.2, getKeyframesDurationSec(keyframes)),
+                loop,
+                elapsed: 0,
+              };
+              setActiveMotionKey(`${pluginKey}:rpc`);
+            },
+          }}
+          onClearTimeline={clearPluginTimeline}
+          onStopPlugin={(pluginKey) => {
+            sandboxParamOverridesRef.current.delete(pluginKey);
+            clearPluginTimeline(pluginKey);
+            setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
+          }}
+        />
       )}
 
       <input
@@ -6661,33 +6627,23 @@ export function App() {
         </>
       )}
 
-      {groupOpen && !isObsMode && (
-        <Suspense fallback={null}>
-          <LazyQQGroupDialog onClose={() => setGroupOpen(false)} />
-        </Suspense>
-      )}
-      {sourceOpen && !isObsMode && (
-        <Suspense fallback={null}>
-          <LazySourceNotice onClose={() => setSourceOpen(false)} />
-        </Suspense>
-      )}
+      {groupOpen && !isObsMode && <LazyQQGroupDialog onClose={() => setGroupOpen(false)} />}
+      {sourceOpen && !isObsMode && <LazySourceNotice onClose={() => setSourceOpen(false)} />}
       {toolsOpen && !isObsMode && (
-        <Suspense fallback={null}>
-          <LazyStudioTools
-            mobile={isMobile} online={onlineLabel} theme={theme} render={renderOptions} stageThemeLabel={stageThemeLabel}
-            backdrop={md3Backdrop} music={musicChoice} customMusic={Boolean(customMusicUrl)}
-            castCount={stageCast.guests.length + 1} accessoryCount={wornAccessories.length}
-            onRender={handleChangeRenderOptions} onColor={handleSelectMd3Background}
-            onRestore={handleRestoreBackground} onUploadBackground={handlePickBackground}
-            onMusic={handleChangeMusic} onUploadMusic={handlePickMusic}
-            onCast={handleToggleCastPanel} onAccessories={handleToggleAccessoryPanel}
-            onShare={handleCopyShareUrl} onSnapshot={handleSnapshot}
-            onExport={handleExportLook} onImport={handleImportLook}
-            onTheme={handleToggleTheme} onHide={handleToggleChrome}
-            onTour={handleReplayTour}
-            onClose={() => setToolsOpen(false)}
-          />
-        </Suspense>
+        <LazyStudioTools
+          mobile={isMobile} online={onlineLabel} theme={theme} render={renderOptions} stageThemeLabel={stageThemeLabel}
+          backdrop={md3Backdrop} music={musicChoice} customMusic={Boolean(customMusicUrl)}
+          castCount={stageCast.guests.length + 1} accessoryCount={wornAccessories.length}
+          onRender={handleChangeRenderOptions} onColor={handleSelectMd3Background}
+          onRestore={handleRestoreBackground} onUploadBackground={handlePickBackground}
+          onMusic={handleChangeMusic} onUploadMusic={handlePickMusic}
+          onCast={handleToggleCastPanel} onAccessories={handleToggleAccessoryPanel}
+          onShare={handleCopyShareUrl} onSnapshot={handleSnapshot}
+          onExport={handleExportLook} onImport={handleImportLook}
+          onTheme={handleToggleTheme} onHide={handleToggleChrome}
+          onTour={handleReplayTour}
+          onClose={() => setToolsOpen(false)}
+        />
       )}
       {manualShare && (
         <Suspense fallback={null}>
@@ -6697,14 +6653,13 @@ export function App() {
 
       {/* Command Palette (⌘K / Ctrl+K) */}
       {!isObsMode && commandPaletteOpen && (
-        <Suspense fallback={null}>
-          <LazyCommandPalette
-            onOpenGroup={handleOpenGroup}
-            capabilities={capabilities}
-            onOpenEditor={handleOpenEditor}
-            onClose={handleCloseCommandPalette}
-            feedbackLabel={REGION_FEEDBACK_BUTTON_LABEL[locale]}
-            onFeedback={canGiveFeedback ? openFeedback : undefined}
+        <LazyCommandPalette
+          onOpenGroup={handleOpenGroup}
+          capabilities={capabilities}
+          onOpenEditor={handleOpenEditor}
+          onClose={handleCloseCommandPalette}
+          feedbackLabel={REGION_FEEDBACK_BUTTON_LABEL[locale]}
+          onFeedback={canGiveFeedback ? openFeedback : undefined}
           activeExpressionId={activeExpressionId}
           onSelectExpression={handleSelectExpression}
           extraExpressions={activePack.expressions}
@@ -6765,7 +6720,6 @@ export function App() {
           onReplayTour={handleReplayTour}
           onToggleChrome={handleToggleChrome}
         />
-        </Suspense>
       )}
 
       {!isObsMode && chromeHidden && (
@@ -6794,7 +6748,7 @@ export function App() {
         return (
           <LazyChunkBoundary
             variant="modal"
-            onRetry={retryShortcutHelpChunk}
+            onRetry={() => retryPanel(shortcutHelpModalLoader)}
             onDismiss={handleCloseShortcuts}
           >
             <ShortcutHelp
@@ -6810,7 +6764,7 @@ export function App() {
         return (
           <LazyChunkBoundary
             variant="modal"
-            onRetry={retryCubismExportChunk}
+            onRetry={() => retryPanel(cubismExportDialogLoader)}
             onDismiss={handleCloseCubismExport}
           >
             <CubismDialog
@@ -6827,7 +6781,7 @@ export function App() {
           <LazyChunkBoundary
             variant="modal"
             safetyNote={LAZY_CHUNK_COPY[locale].privacySafeNote}
-            onRetry={retryPrivacyConfirmChunk}
+            onRetry={() => retryPanel(privacyConfirmDialogLoader)}
             onDismiss={handleCancelPrivacyOff}
           >
             <PrivacyDialog
@@ -6840,9 +6794,13 @@ export function App() {
         );
       })()}
       {!isObsMode && tourOpen && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary
+          variant="modal"
+          onRetry={() => retryPanel(studioTourLoader)}
+          onDismiss={() => handleCloseTour(false)}
+        >
           <LazyStudioTour open={tourOpen} isMobile={isMobile} onClose={handleCloseTour} />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
 
       {!isObsMode && !isInitialLoading && !loadError && !chromeHidden &&
@@ -6885,28 +6843,26 @@ export function App() {
       {pipWindow &&
         !pipWindow.closed &&
         createPortal(
-          <Suspense fallback={null}>
-            <LazyMiniStagePipView
-              pipWindow={pipWindow}
-              manifest={manifest}
-              renderConfig={activePack.render}
-              partStates={miniStageEffectivePartStates}
-              showMeshWireframe={renderOptions.showMeshWireframe}
-              head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
-              customBackground={miniStageCustomBackground}
-              webcamActive={webcamActive || cameraStarting}
-              cameraStarting={cameraStarting}
-              faceDetected={webcamActive && telemetry.faceDetected}
-              autoExpressionEnabled={petAutoExpressionEnabled}
-              renderHookRef={miniStageRenderRef}
-              pipVideoRef={handlePipVideoRef}
-              onToggleCamera={handleToggleCamera}
-              onToggleAutoExpression={handleToggleMiniStageAutoExpression}
-              onCalibrate={handleCalibrate}
-              onRecall={handleRecallMiniStage}
-              onPointerLookAt={handleMiniStageLookAt}
-            />
-          </Suspense>,
+          <LazyMiniStagePipView
+            pipWindow={pipWindow}
+            manifest={manifest}
+            renderConfig={activePack.render}
+            partStates={miniStageEffectivePartStates}
+            showMeshWireframe={renderOptions.showMeshWireframe}
+            head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+            customBackground={miniStageCustomBackground}
+            webcamActive={webcamActive || cameraStarting}
+            cameraStarting={cameraStarting}
+            faceDetected={webcamActive && telemetry.faceDetected}
+            autoExpressionEnabled={petAutoExpressionEnabled}
+            renderHookRef={miniStageRenderRef}
+            pipVideoRef={handlePipVideoRef}
+            onToggleCamera={handleToggleCamera}
+            onToggleAutoExpression={handleToggleMiniStageAutoExpression}
+            onCalibrate={handleCalibrate}
+            onClose={handleRecallMiniStage}
+            onPointerLookAt={handleMiniStageLookAt}
+          />,
           pipWindow.document.body
         )}
     </div>
