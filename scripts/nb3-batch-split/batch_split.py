@@ -783,9 +783,14 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
     # ---- PNG files (Pillow compresses outside the GIL) + restack check + contact sheet
     with ThreadPoolExecutor(4) as ex:
         saves = [ex.submit(im.save, path, optimize=True) for im, path in pngs]
-        _write_review_sheets(src, finals, out, CW, CH, status)
-        for saved in saves:
-            saved.result()
+        try:
+            _write_review_sheets(src, finals, out, CW, CH, status)
+            for saved in saves:
+                saved.result()
+        except BaseException:
+            for saved in saves:
+                saved.cancel()
+            raise
     status["parts"] = manifest
     status["seconds"] = round(time.time() - t0)
     _atomic_write_bytes(
