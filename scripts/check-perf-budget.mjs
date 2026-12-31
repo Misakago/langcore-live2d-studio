@@ -61,6 +61,25 @@ function hasParentTraversalSegment(relPath) {
   return relPath.split(/[\\/]/).includes('..');
 }
 
+/**
+ * Normalize a local rig part `src` into its served URL identity (POSIX pathname + query,
+ * without hash fragment). Equivalent relative paths (`./a/p.png`, `/a/p.png`, `a/./p.png`)
+ * collapse to one served URL, whereas query variants (`?v=1` vs `?v=2`), symlink aliases,
+ * and case-differing paths remain distinct so GPU VRAM estimates reflect separate textures.
+ *
+ * @param {string} rawSrc
+ * @returns {string}
+ */
+export function normalizeServedUrlKey(rawSrc) {
+  const withoutHash = rawSrc.split('#', 1)[0];
+  const qIdx = withoutHash.indexOf('?');
+  const rawPath = (qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash).replaceAll('\\', '/');
+  const search = qIdx >= 0 ? withoutHash.slice(qIdx) : '';
+  const stripped = rawPath.replace(/^(?:\.\/|\/)+/, '');
+  const normalizedPath = path.posix.normalize(`/${stripped}`);
+  return `${normalizedPath}${search}`;
+}
+
 function isContainedInPublicDir(publicDirAbs, publicDirReal, targetAbs) {
   if (!isWithinDir(publicDirAbs, targetAbs)) {
     return false;
@@ -80,7 +99,14 @@ function isContainedInPublicDir(publicDirAbs, publicDirReal, targetAbs) {
 }
 
 /**
- * Evaluate pack texture dimensions, mipmapped VRAM, and baseline growth budgets.
+ * Evaluate pack texture dimensions, on-disk PNG bytes, mipmapped GPU VRAM, and baseline growth budgets.
+ *
+ * Metric deduplication semantics:
+ * - `pngBytes` (disk size) is deduplicated by canonical file realpath (`fs.realpathSync`) across `.png` parts,
+ *   so multiple references or aliases to the same PNG file on disk are only counted once.
+ * - `vramMipBytes` (estimated GPU texture memory) is deduplicated by normalized served URL
+ *   (`pathname + search`), so distinct served URLs that alias the same file (symlinks, query strings,
+ *   or case variants) still count as separate GPU texture allocations.
  *
  * @param {string} rootDir
  * @param {typeof DEFAULT_PERF_BUDGET_CONFIG} [config]
@@ -90,7 +116,14 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
   const baselines = cfg.PACK_BASELINES ?? {};
   const charsDir = path.join(rootDir, 'src', 'characters');
   const publicDir = path.resolve(rootDir, 'public');
-  const publicDirReal = fs.existsSync(publicDir) ? fs.realpathSync(publicDir) : null;
+  let publicDirReal = null;
+  if (fs.existsSync(publicDir)) {
+    try {
+      publicDirReal = fs.realpathSync(publicDir);
+    } catch {
+      publicDirReal = null;
+    }
+  }
   const publicCharactersDir = path.join(publicDir, 'characters');
   const hasPublicCharacters = fs.existsSync(publicCharactersDir);
 
@@ -217,7 +250,11 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       continue;
     }
 
-    const seenAssets = new Set();
+    const seenServedUrls = new Set();
+    const seenDiskRealPaths = new Set();
+    const seenDiskPngRealPaths = new Set();
+    const seenVramUrls = new Set();
+    const validatedPngRealPaths = new Map();
     const seenInvalidOrMissing = new Set();
     let maxDim = 0;
     let pngBytes = 0;
@@ -241,10 +278,9 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       const cleanSrc = rawSrc.split(/[?#]/, 1)[0];
       const assetRel = cleanSrc.replace(/^(?:\.\/|\/)/, '');
       const assetPath = path.resolve(publicDir, assetRel);
-      if (
-        hasParentTraversalSegment(assetRel) ||
-        !isContainedInPublicDir(publicDir, publicDirReal, assetPath)
-      ) {
+      const servedUrlKey = normalizeServedUrlKey(rawSrc);
+
+      if (hasParentTraversalSegment(assetRel) || !isWithinDir(publicDir, assetPath)) {
         if (!seenInvalidOrMissing.has(`outside:${cleanSrc}`)) {
           seenInvalidOrMissing.add(`outside:${cleanSrc}`);
           errors.push({
@@ -267,45 +303,100 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
         continue;
       }
 
-      const canonicalAssetPath = fs.realpathSync(assetPath);
-      if (seenAssets.has(canonicalAssetPath)) continue;
-      seenAssets.add(canonicalAssetPath);
+      let canonicalAssetPath;
+      try {
+        canonicalAssetPath = fs.realpathSync(assetPath);
+      } catch (err) {
+        if (!seenInvalidOrMissing.has(`realpath:${assetPath}`)) {
+          seenInvalidOrMissing.add(`realpath:${assetPath}`);
+          errors.push({
+            code: 'PART_REALPATH_ERROR',
+            packId: id,
+            message: `Failed to resolve canonical path for ${rawSrc} in pack "${id}": ${err.message}`,
+          });
+        }
+        continue;
+      }
+
+      const containmentBase = publicDirReal ?? publicDir;
+      if (!isWithinDir(containmentBase, canonicalAssetPath)) {
+        if (!seenInvalidOrMissing.has(`outside:${cleanSrc}`)) {
+          seenInvalidOrMissing.add(`outside:${cleanSrc}`);
+          errors.push({
+            code: 'PART_PATH_OUTSIDE_PUBLIC',
+            packId: id,
+            message: `Part path in pack "${id}" escapes public/: ${rawSrc}`,
+          });
+        }
+        continue;
+      }
+
+      seenDiskRealPaths.add(canonicalAssetPath);
+      const isNewServedUrl = !seenServedUrls.has(servedUrlKey);
+      seenServedUrls.add(servedUrlKey);
 
       const ext = path.extname(cleanSrc).toLowerCase();
       if (ext !== '.png') {
         // Non-PNG local textures (such as .webp) are intentionally supported by banana-live2d-player's parseRig.ts.
-        skippedNonPngCount += 1;
+        // Do not record them in PNG validation/disk sets so a non-PNG alias cannot suppress checking a later PNG ref.
+        if (isNewServedUrl) {
+          skippedNonPngCount += 1;
+        }
         continue;
       }
 
-      const stat = fs.statSync(assetPath);
-      pngBytes += stat.size;
+      // 1. On-disk PNG size: deduplicated by canonical realpath.
+      if (!seenDiskPngRealPaths.has(canonicalAssetPath)) {
+        seenDiskPngRealPaths.add(canonicalAssetPath);
+        try {
+          const stat = fs.statSync(canonicalAssetPath);
+          pngBytes += stat.size;
+        } catch (err) {
+          errors.push({
+            code: 'PART_STAT_ERROR',
+            packId: id,
+            message: `Failed to stat PNG ${rawSrc} in pack "${id}": ${err.message}`,
+          });
+          continue;
+        }
+      }
 
-      let dims;
-      try {
-        dims = readPngIhdrDimensions(assetPath);
-      } catch (err) {
-        errors.push({
-          code: 'CORRUPT_PNG_IHDR',
-          packId: id,
-          message: `Corrupt PNG IHDR in ${id} (${rawSrc}): ${err.message}`,
-        });
+      // 2. PNG header & dimension validation: run once per canonical PNG realpath.
+      let cachedDims = validatedPngRealPaths.get(canonicalAssetPath);
+      if (cachedDims === undefined) {
+        try {
+          const dims = readPngIhdrDimensions(canonicalAssetPath);
+          cachedDims = { ok: true, width: dims.width, height: dims.height };
+          const partMaxDim = Math.max(dims.width, dims.height);
+          if (partMaxDim > maxDim) maxDim = partMaxDim;
+          if (dims.width > cfg.MAX_PART_DIM_HARD || dims.height > cfg.MAX_PART_DIM_HARD) {
+            errors.push({
+              code: 'PART_DIM_EXCEEDED',
+              packId: id,
+              message: `Part ${rawSrc} in pack "${id}" is ${dims.width}x${dims.height} (hard limit: ${cfg.MAX_PART_DIM_HARD}px)`,
+            });
+          }
+        } catch (err) {
+          cachedDims = { ok: false };
+          errors.push({
+            code: 'CORRUPT_PNG_IHDR',
+            packId: id,
+            message: `Corrupt PNG IHDR in ${id} (${rawSrc}): ${err.message}`,
+          });
+        }
+        validatedPngRealPaths.set(canonicalAssetPath, cachedDims);
+      }
+
+      if (!cachedDims.ok) {
         continue;
       }
 
-      const { width, height } = dims;
-      const partMaxDim = Math.max(width, height);
-      if (partMaxDim > maxDim) maxDim = partMaxDim;
-
-      if (width > cfg.MAX_PART_DIM_HARD || height > cfg.MAX_PART_DIM_HARD) {
-        errors.push({
-          code: 'PART_DIM_EXCEEDED',
-          packId: id,
-          message: `Part ${rawSrc} in pack "${id}" is ${width}x${height} (hard limit: ${cfg.MAX_PART_DIM_HARD}px)`,
-        });
+      // 3. Estimated GPU VRAM: deduplicated by served URL identity so distinct URLs
+      // aliasing the same file still account for separate GPU texture allocations.
+      if (!seenVramUrls.has(servedUrlKey)) {
+        seenVramUrls.add(servedUrlKey);
+        rawVramMipBytes += (cachedDims.width * cachedDims.height * 4 * 4) / 3;
       }
-
-      rawVramMipBytes += (width * height * 4 * 4) / 3;
     }
 
     const vramMipBytes = Math.round(rawVramMipBytes);
@@ -313,7 +404,8 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       id,
       rigPath: rigRelPath,
       partCount: rig.parts.length,
-      uniquePartSrcCount: seenAssets.size,
+      uniquePartSrcCount: seenServedUrls.size,
+      uniqueDiskAssetCount: seenDiskRealPaths.size,
       maxDim,
       pngBytes,
       vramMipBytes,

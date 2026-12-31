@@ -393,7 +393,7 @@ test('symlinked part or rig escaping public/ causes hard fail via realpath conta
   });
 });
 
-test('equivalent local part paths are deduplicated by canonical resolved path and missing/escaped paths do not inflate uniquePartSrcCount', () => {
+test('disk bytes deduplicate by realpath while GPU VRAM tracks distinct served URLs', () => {
   withTempFixture((rootDir) => {
     const pngBuf = makePngHeader(512, 512, 100);
     writeFile(rootDir, 'public/characters/dedup/parts/shared.png', pngBuf);
@@ -404,10 +404,13 @@ test('equivalent local part paths are deduplicated by canonical resolved path an
         {
           schema: 2,
           parts: [
+            // First 4 entries resolve to the same served URL -> 1 disk file, 1 GPU texture
             { id: 'p1', src: './characters/dedup/parts/shared.png' },
             { id: 'p2', src: '/characters/dedup/parts/shared.png' },
             { id: 'p3', src: 'characters/dedup/parts/shared.png' },
-            { id: 'p4', src: './characters/dedup/parts/./shared.png?v=1' },
+            { id: 'p4', src: './characters/dedup/parts/./shared.png#frag' },
+            // Query-string variant is a distinct served URL pointing to the same file -> still 1 disk file, 2nd GPU texture
+            { id: 'p5', src: './characters/dedup/parts/shared.png?v=2' },
           ],
         },
         null,
@@ -431,12 +434,13 @@ test('equivalent local part paths are deduplicated by canonical resolved path an
     assert.equal(okResult.ok, true);
     assert.equal(okResult.packs.length, 1);
     const pack = okResult.packs[0];
-    assert.equal(pack.partCount, 4);
-    assert.equal(pack.uniquePartSrcCount, 1);
+    assert.equal(pack.partCount, 5);
+    assert.equal(pack.uniqueDiskAssetCount, 1);
+    assert.equal(pack.uniquePartSrcCount, 2);
     assert.equal(pack.pngBytes, pngBuf.length);
-    assert.equal(pack.vramMipBytes, computePartVramMipBytes(512, 512));
+    assert.equal(pack.vramMipBytes, Math.round((512 * 512 * 4 * 4) / 3 * 2));
 
-    // Missing and outside-public paths must report errors without inflating uniquePartSrcCount
+    // Missing and outside-public paths must report errors without inflating unique counts
     writeFile(
       rootDir,
       'public/characters/dedup/rig.json',
@@ -448,6 +452,7 @@ test('equivalent local part paths are deduplicated by canonical resolved path an
             { id: 'p2', src: './characters/dedup/parts/missing.png' },
             { id: 'p3', src: '/characters/dedup/parts/missing.png' },
             { id: 'p4', src: '../outside.png' },
+            { id: 'p5', src: '..\\outside-win.png' },
           ],
         },
         null,
@@ -460,7 +465,114 @@ test('equivalent local part paths are deduplicated by canonical resolved path an
     });
     assert.equal(errResult.ok, false);
     assert.equal(errResult.packs[0].uniquePartSrcCount, 1);
+    assert.equal(errResult.packs[0].uniqueDiskAssetCount, 1);
     assert.equal(errResult.errors.filter((e) => e.code === 'MISSING_PART_FILE').length, 1);
-    assert.equal(errResult.errors.filter((e) => e.code === 'PART_PATH_OUTSIDE_PUBLIC').length, 1);
+    assert.equal(errResult.errors.filter((e) => e.code === 'PART_PATH_OUTSIDE_PUBLIC').length, 2);
+  });
+});
+
+test('non-PNG alias processed before a PNG reference to the same file does not suppress PNG checks', (t) => {
+  withTempFixture((rootDir) => {
+    const oversizedPng = makePngHeader(5000, 512, 32);
+    const realPngPath = path.join(rootDir, 'public', 'characters', 'alias-order', 'parts', 'real.png');
+    writeFile(rootDir, 'public/characters/alias-order/parts/real.png', oversizedPng);
+    const webpAliasPath = path.join(rootDir, 'public', 'characters', 'alias-order', 'parts', 'alias.webp');
+    if (!trySymlinkFile(realPngPath, webpAliasPath, t)) return;
+
+    writeFile(
+      rootDir,
+      'public/characters/alias-order/rig.json',
+      JSON.stringify(
+        {
+          schema: 2,
+          parts: [
+            { id: 'first-non-png', src: './characters/alias-order/parts/alias.webp' },
+            { id: 'later-png', src: './characters/alias-order/parts/real.png' },
+          ],
+        },
+        null,
+        2
+      )
+    );
+    writeFile(
+      rootDir,
+      'src/characters/alias-order/pack.json',
+      JSON.stringify(
+        { id: 'alias-order', assetBase: './characters/alias-order', rig: 'rig.json', license: 'MIT' },
+        null,
+        2
+      )
+    );
+
+    const result = evaluatePerfBudget(rootDir, {
+      ...DEFAULT_PERF_BUDGET_CONFIG,
+      PACK_BASELINES: {},
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'PART_DIM_EXCEEDED' && e.packId === 'alias-order'));
+    assert.equal(result.packs[0].pngBytes, oversizedPng.length);
+    assert.equal(result.packs[0].vramMipBytes, computePartVramMipBytes(5000, 512));
+    assert.equal(result.packs[0].skippedNonPngCount, 1);
+  });
+});
+
+test('non-PNG extension alias via mocked realpath still validates later PNG and canonicalization errors return diagnostics', (t) => {
+  withTempFixture((rootDir) => {
+    const oversizedPng = makePngHeader(5000, 512, 32);
+    const pngPath = path.join(rootDir, 'public', 'characters', 'diag', 'parts', 'real.png');
+    const webpPath = path.join(rootDir, 'public', 'characters', 'diag', 'parts', 'alias.webp');
+    const brokenPath = path.join(rootDir, 'public', 'characters', 'diag', 'parts', 'unreadable.png');
+    writeFile(rootDir, 'public/characters/diag/parts/real.png', oversizedPng);
+    writeFile(rootDir, 'public/characters/diag/parts/alias.webp', Buffer.from('RIFF'));
+    writeFile(rootDir, 'public/characters/diag/parts/unreadable.png', makePngHeader(64, 64));
+
+    writeFile(
+      rootDir,
+      'public/characters/diag/rig.json',
+      JSON.stringify(
+        {
+          schema: 2,
+          parts: [
+            { id: 'first-non-png', src: './characters/diag/parts/alias.webp' },
+            { id: 'later-png', src: './characters/diag/parts/real.png' },
+            { id: 'bad-realpath', src: './characters/diag/parts/unreadable.png' },
+          ],
+        },
+        null,
+        2
+      )
+    );
+    writeFile(
+      rootDir,
+      'src/characters/diag/pack.json',
+      JSON.stringify(
+        { id: 'diag', assetBase: './characters/diag', rig: 'rig.json', license: 'MIT' },
+        null,
+        2
+      )
+    );
+
+    const origRealpath = fs.realpathSync;
+    const realPng = origRealpath(pngPath);
+    t.mock.method(fs, 'realpathSync', (target, ...rest) => {
+      if (path.resolve(String(target)) === path.resolve(webpPath)) return realPng;
+      if (path.resolve(String(target)) === path.resolve(brokenPath)) {
+        const err = new Error('EACCES: permission denied');
+        err.code = 'EACCES';
+        throw err;
+      }
+      return origRealpath(target, ...rest);
+    });
+
+    const result = evaluatePerfBudget(rootDir, {
+      ...DEFAULT_PERF_BUDGET_CONFIG,
+      PACK_BASELINES: {},
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'PART_DIM_EXCEEDED' && e.packId === 'diag'));
+    assert.ok(result.errors.some((e) => e.code === 'PART_REALPATH_ERROR' && e.packId === 'diag'));
+    assert.equal(result.packs[0].pngBytes, oversizedPng.length);
+    assert.equal(result.packs[0].vramMipBytes, computePartVramMipBytes(5000, 512));
+    assert.equal(result.packs[0].skippedNonPngCount, 1);
   });
 });
