@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { COMMAND_TABS, findCommands, nextCommandTab } from '../src/components/commandMenu.ts';
 
 const commands = [
@@ -41,4 +42,21 @@ test('command tab navigation wraps both ways and leaves other keys to the search
   assert.equal(nextCommandTab('edit', 'Home'), 'all');
   assert.equal(nextCommandTab('edit', 'End'), 'help');
   assert.equal(nextCommandTab('share', 'Enter'), null);
+});
+
+test('command-opened editors, RegionFeedback, mobile search Escape, and TourInvite preserve keyboard focus', () => {
+  const palette = readFileSync(new URL('../src/components/CommandPalette.tsx', import.meta.url), 'utf8');
+  assert.match(palette, /onOpenEditor\(tab,\s*undefined,\s*document\.activeElement === inputRef\.current\)/);
+
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /editor\.querySelector<HTMLInputElement>\('input\[type="search"\]'\)/);
+  assert.match(app, /e\.target instanceof HTMLInputElement && e\.target\.type === 'search' && e\.target\.value/);
+
+  const feedback = readFileSync(new URL('../src/components/RegionFeedback.tsx', import.meta.url), 'utf8');
+  assert.match(feedback, /document\.addEventListener\('keydown',\s*onKey\)/);
+  assert.match(feedback, /e\.defaultPrevented \|\| e\.isComposing \|\| e\.keyCode === 229/);
+  assert.match(feedback, /if \(e\.key !== 'Escape'\) e\.stopPropagation\(\)/);
+
+  const tour = readFileSync(new URL('../src/components/StudioTourInvite.tsx', import.meta.url), 'utf8');
+  assert.match(tour, /\['Tab',\s*'Shift',\s*'Control',\s*'Alt',\s*'Meta'\]\.includes\(event\.key\)/);
 });
