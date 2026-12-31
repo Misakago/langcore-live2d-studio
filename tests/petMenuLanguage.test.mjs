@@ -1,45 +1,15 @@
-import test, { after, before } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { createServer } from 'vite';
+import { loadStudioTranslations } from './studioTranslations.mjs';
 
 const main = new URL('../electron/pet-main.cjs', import.meta.url);
 const requireFromMain = createRequire(main);
 
-let vite;
-let i18n;
-
-before(async () => {
-  vite = await createServer({
-    configFile: false,
-    logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, ws: false },
-    optimizeDeps: { noDiscovery: true },
-  });
-  i18n = await vite.ssrLoadModule('/src/i18n/translations.tsx');
-});
-
-after(() => vite.close());
-
-function translationsFor(locale) {
-  let t;
-  const Probe = () => {
-    t = i18n.useI18n().t;
-    return null;
-  };
-  globalThis.window = { localStorage: { getItem: () => locale } };
-  try {
-    renderToStaticMarkup(createElement(i18n.I18nProvider, null, createElement(Probe)));
-  } finally {
-    delete globalThis.window;
-  }
-  return t;
-}
+const { locales, dictionaries } = await loadStudioTranslations();
 
 function startPetMain() {
   const ipcMain = Object.assign(new EventEmitter(), { handle() {} });
@@ -136,8 +106,8 @@ function expectedLabels(m, visible = true) {
 
 test('the pet menu shows the labels of every Studio language and follows a language change', () => {
   const pet = startPetMain();
-  for (const { id } of i18n.LOCALES) {
-    const { petMenu } = translationsFor(id);
+  for (const id of locales) {
+    const { petMenu } = dictionaries[id];
     pet.sync({ characters: CHARACTERS, menuLabels: petMenu });
     assert.deepEqual(pet.labels(), expectedLabels(petMenu), id);
     pet.setVisible(false);
@@ -149,12 +119,12 @@ test('the pet menu shows the labels of every Studio language and follows a langu
 test('the pet menu is in English until the page sends its labels', () => {
   const pet = startPetMain();
   pet.sync({ characters: CHARACTERS });
-  assert.deepEqual(pet.labels(), expectedLabels(translationsFor('en').petMenu));
+  assert.deepEqual(pet.labels(), expectedLabels(dictionaries['en'].petMenu));
 });
 
 test('the main process ignores malformed menu labels', () => {
   const pet = startPetMain();
-  const { petMenu } = translationsFor('ja');
+  const { petMenu } = dictionaries['ja'];
   pet.sync({ characters: CHARACTERS, menuLabels: petMenu });
 
   for (const menuLabels of [null, 'text', 7, [], ['x']]) {
@@ -171,7 +141,7 @@ test('the main process ignores malformed menu labels', () => {
 
 test('auto-expression menu checkbox reflects synced state and emits toggle-auto-expression on click', () => {
   const pet = startPetMain();
-  const { petMenu } = translationsFor('zh-CN');
+  const { petMenu } = dictionaries['zh-CN'];
   pet.sync({ characters: CHARACTERS, menuLabels: petMenu });
 
   let item = pet.items().find((i) => i.label === petMenu.autoExpression);

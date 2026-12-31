@@ -48,403 +48,22 @@ export function detectInitialLocale(): Locale {
   return 'en';
 }
 
-export interface TranslationDict {
-  // Modes
-  trackingMode: string;
-  modeCursor: string;
-  modeCursorShort: string;
-  modeGyro: string;
-  modeGyroShort: string;
-  modeDemo: string;
-  modeWebcam: string;
-  modeManual: string;
-  // Top bar & tools
-  wireframe: string;
-  snapshot: string;
-  toggleTheme: string;
-  switchLanguage: string;
-  bgStudio: string;
-  bgDark: string;
-  bgTransparent: string;
-  bgChroma: string;
-  bgImage: string;
-  bgMd3: string;
-  bgMd3Select: string;
+interface TranslationGroups {
   bgColors: Record<Md3Backdrop['id'], string>;
-  creator: string;
-  packSource: string;
-  bgRestore: string;
-  switchBg: string;
-  uploadBg: string;
-  holoCardMode: string;
-  holoCardModeTooltip: string;
-  holoModeFlat: string;
-  holoModeSlab: string;
-  holoDepth: string;
-  holoThickness: string;
-  holoContourGlow: string;
-  holoFoil: string;
-  holoFlip: string;
-  holoCustomize: string;
-  holoExportHtml: string;
-  holoExit: string;
-  holoImmersive: string;
-  holoExitImmersive: string;
-  holoCardBg: string;
-  holoCardFrame: string;
-  holoBgClear: string;
-  holoBgPrism: string;
-  holoBgSakura: string;
-  holoBgCyber: string;
-  holoBgCustom: string;
-  holoFrameSsr: string;
-  holoFrameCyber: string;
-  holoFrameMinimal: string;
-  holoFrameNone: string;
-  holoSubjectLive2d: string;
-  holoSubjectImported: string;
-  holoImportFolder: string;
-  holoImportLayers: string;
-  holoCompatHint: string;
-  holoFreezeLabel: string;
-  holoFreezeStatic: string;
-  holoFreezeLive: string;
-  holoDragHint: string;
-  holoCardBackAlt: string;
-  toastHoloImported: string;
-  toastHoloImportFailed: string;
-  toastHoloExported: string;
-  holoPrepare: string;
-  holoExportFailed: string;
-  holoRenderFailed: string;
-  holoOfflineHint: string;
-  music: string;
-  musicDefault: string;
-  musicCustom: string;
-  musicUpload: string;
-  musicOff: string;
-  musicPlay: string;
-  musicPause: string;
-  musicReplace: string;
-  musicStop: string;
-  musicSeek: string;
-  musicBeatGroove: string;
-  musicBeatTune: string;
-  musicBeatReset: string;
-  musicBeatIntensity: string;
-  musicBeatFaceOverlay: string;
-  musicBeatFaceOverlayHint: string;
-  musicBeatFaceMutedTag: string;
-  musicSingToggle: string;
-  musicSingTune: string;
-  musicSingAmplitude: string;
-  musicSingSensitivity: string;
-  musicSingSmoothing: string;
-  musicSingAvOffset: string;
-  musicSingFaceOverlay: string;
-  musicSingFaceOverlayHint: string;
-  musicSingConfidence: string;
-  musicSingViseme: string;
-  musicSingYielded: string;
-  musicSingYieldTts: string;
-  musicSingYieldMic: string;
-  musicSingYieldManual: string;
-  musicSingYieldWebcam: string;
-  invalidBackground: string;
-  invalidMusic: string;
-  playbackFailed: string;
-  shareLocalNote: string;
-  feedbackGuide: string;
-  feedbackUnavailable: string;
-  recenter: string;
-  zoomIn: string;
-  zoomOut: string;
-  mobileToolbar: string;
-  moreTools: string;
-  manageLooks: string;
-  saveAndShare: string;
-  lookHint: string;
-  displaySettings: string;
-  communityLinks: string;
-  copyManually: string;
-  manualCopyText: string;
-  manualPrompt: string;
-  openCapsuleForm: string;
-  openWorkshopPost: string;
-  snapshotFailed: string;
-
-  hideChrome: string;
-  showChrome: string;
-  // Expressions & vowels
-  expressions: string;
-  dockExpressions: string;
-  dockTracking: string;
-  expressionsTitle: string;
-  vowels: string;
-  vowelsAiueo: string;
-  vowelRest: string;
-  // Tracking
-  tracking: string;
-  liveTracking: string;
-  cameraOff: string;
-  cameraOffShort: string;
-  startTracking: string;
-  startFrontTracking: string;
-  stopTracking: string;
-  captured: string;
-  waitingFace: string;
-  privacy: string;
-  privacyLandmarksOnly: string;
-  privacyOffPromptTitle: string;
-  privacyOffPromptBody: string;
-  privacyOffPromptDontShow: string;
-  privacyOffPromptCancel: string;
-  privacyOffPromptConfirm: string;
-  calibrate: string;
-  mirror: string;
-  holdLastPose: string;
-  audioLipSync: string;
-  sensitivity: string;
-  landmarks: string;
-  smoothing: string;
-  headGain: string;
-  exprGain: string;
-  micLipSpeed: string;
-  micDevice: string;
-  micDeviceDefault: string;
-  webcamFps: string;
-  cameraFpsActual: string;
-  fpsUnlimited: string;
-  // iPhone VTS & OBS sync
-  sourceWebcam: string;
-  sourceIphoneVts: string;
-  iphoneIpLabel: string;
-  iphoneIpPlaceholder: string;
-  iphoneConnecting: string;
-  iphoneConnect: string;
-  iphoneDisconnect: string;
-  iphoneWaitingData: string;
-  copyObsUrl: string;
-  obsMirrorLabel: string;
-  obsSyncing: string;
-  obsFollowView: string;
-  obsLockView: string;
-  obsPauseRender: string;
-  obsPauseRenderTip: string;
-  obsRenderPausedBadge: string;
-  iphoneBridgeLocalOnly: string;
-  toastIphoneNeedIp: string;
-  toastIphoneInvalidIp: string;
-  toastIphoneRequested: string;
-  toastIphoneDisconnected: string;
-  toastIphoneConnectFailed: string;
-  toastObsUrlCopied: string;
-  shareLink: string;
-  toastShareCopied: string;
-  // Inspector tabs & labels
-  controlPanel: string;
-  closePanel: string;
-  tabParams: string;
-  tabParts: string;
-  tabPhysics: string;
-  sliderPhysicsTip: string;
-  reset: string;
-  exportJson: string;
-  exportRigJson: string;
-  layersCount: string;
-  filterAll: string;
-  filterFace: string;
-  filterHair: string;
-  filterBody: string;
-  filterAccessory: string;
-  // Physics
-  physicsEngine: string;
-  autoBreath: string;
-  autoBlink: string;
-  ledGlow: string;
-  hairStiffness: string;
-  hairDamping: string;
-  eyeJelly: string;
-  clothIntensity: string;
-  earBounce: string;
-  bustIntensity: string;
-  bustSoftness: string;
-  breathSpeed: string;
-  blinkInterval: string;
-  maskBadge: string;
-  // Loading / errors / toasts
-  loadingModel: string;
-  loadFailed: string;
-  loadRecovery: string;
-  webglRecovery: string;
-  retry: string;
-  errorDetails: string;
-  backToCharacter: string;
-  repoInvalid: string;
-  repoFailed: string;
-  cameraUnsupported: string;
-  toastTrackingOn: string;
-  toastCameraFailed: string;
-  cameraPermission: string;
-  cameraMissing: string;
-  cameraInterrupted: string;
-  cancelTracking: string;
-  cancelMic: string;
-  micRetry: string;
-  toastTrackingOff: string;
-  toastCalibrated: string;
-  toastCalibrateUnavailable: string;
-  toastAudioOn: string;
-  toastAudioOff: string;
-  toastMicDenied: string;
-  toastParamsReset: string;
-  toastSnapshotSaved: string;
-  toastExported: string;
-  exportLook: string;
-  importLook: string;
-  toastLookExported: string;
-  toastLookImported: string;
-  lookUnchanged: string;
-  toastImportFailed: string;
-  toastGyroOn: string;
-  toastGyroOff: string;
-  toastGyroCalibrated: string;
-  toastGyroDenied: string;
-  toastGyroUnsupported: string;
-  toastGyroHttpsRequired: string;
-  // First-visit brand guide
-  guideDismiss: string;
-  tourSkip: string;
-  tourPrevious: string;
-  tourNext: string;
-  tourDone: string;
-  tourReplay: string;
-  tourHeaderTitle: string;
-  tourHeaderBody: string;
-  tourQuickTitle: string;
-  tourQuickBody: string;
-  tourDockTitle: string;
-  tourDockBody: string;
-  tourStageTitle: string;
-  tourStageBody: string;
-  tourTouchBody: string;
-  tourMobileHudBody: string;
-  tourInspectorTitle: string;
-  tourInspectorBody: string;
-  tourHudTitle: string;
-  tourHudBody: string;
-  tourWorkshopTitle: string;
-  tourWorkshopBody: string;
-  tourTabsTitle: string;
-  tourTabsBody: string;
-  onlineCount: string;
-  xPostTooltip: string;
-  biliTooltip: string;
-  sourceZip: string;
-  sourceReadme: string;
-  sourceZipHint: string;
-  qqSupportTitle: string;
-  qqGuide: string;
-  qqJoin: string;
-  qqCopy: string;
-  qqCopied: string;
-  qqManual: string;
-  qqLabel: string;
-  qqTooltip: string;
-  discordTooltip: string;
-  githubTooltip: string;
-  previewLayer: string;
-  layerVisible: string;
-  layerOpacity: string;
-  prevLayer: string;
-  nextLayer: string;
-  lookAdapted: string;
-  previewBackdrop: string;
-  downloadPng: string;
-  fitView: string;
-  // Multi-character switcher
-  switchCharacter: string;
-  collectionCapsules: string;
-  collectionAiGirls: string;
-  characterActive: string;
-  characterSwitched: string;
-  characterNoLedHint: string;
-  head9AxisLabel: string;
-  head9AxisMode9: string;
-  head9AxisMode3: string;
-  head9AxisActiveHint: string;
-  head9AxisFallbackHint: string;
-  head9AxisOffHint: string;
-  // Command palette
-  commandPalette: string;
-  commandSearchPlaceholder: string;
-  commandEmpty: string;
-  commandHint: string;
-  commandNavigation: string;
-  commandAllResults: string;
   commandGroup: Record<CommandTab, string>;
-  // Undo / Redo
-  undo: string;
-  redo: string;
-  toastUndone: string;
-  toastRedone: string;
-  nothingToUndo: string;
-  nothingToRedo: string;
-  // Desktop Pet mode
-  petMode: string;
-  petRunning: string;
-  petStageTitle: string;
-  petStageDesc: string;
-  petRecall: string;
-  petShow: string;
-  petHide: string;
-  petLock: string;
-  petUnlock: string;
-  petResizeHint: string;
-  petTrackingActive: string;
-  petLockedBadge: string;
-  petCaptureProtectedBadge: string;
-  petHideFromCapture: string;
-  petShowInCapture: string;
-  petCaptureProtectedToastOn: string;
-  petCaptureProtectedToastOff: string;
-  petHiddenBadge: string;
-  petLockedToast: string;
-  petUnlockedToast: string;
-  petCtrlUnlockHint: string;
   petMenu: PetMenuLabels;
-  toastPetOpened: string;
-  toastPetClosed: string;
-  toastPetFailed: string;
-  toastPetCommandFailed: string;
-  toastPetElectronMissing: string;
-  // Web Document PiP Mini Stage
-  miniStageMode: string;
-  miniStageRunning: string;
-  miniStageTooltip: string;
-  miniStageStageTitle: string;
-  miniStageStageDesc: string;
-  miniStageLimitNote: string;
-  miniStageRecall: string;
-  miniStageBgStage: string;
-  miniStageBgTheme: string;
-  miniStageBgDark: string;
-  miniStageBgChroma: string;
-  miniStageResetView: string;
-  miniStageAutoExpressionOn: string;
-  miniStageAutoExpressionOff: string;
-  toastMiniStageOpened: string;
-  toastMiniStageClosed: string;
-  toastMiniStageFailed: string;
-  // Param groups
   paramGroups: Record<ParamGroupId, string>;
-  // Expressions
   exprNames: Record<string, string>;
-  // Params
   paramLabels: Record<ParamId, string>;
 }
 
-const ZH_CN: TranslationDict = {
+// Infer plain message keys from the default locale. Keep nested maps bound to
+// their domain types, including the open-ended expression name lookup.
+export type TranslationDict = TranslationGroups &
+  Record<Exclude<keyof typeof ZH_CN, keyof TranslationGroups>, string>;
+
+const ZH_CN = {
+  // Modes
   trackingMode: '追踪模式',
   modeCursor: '光标跟随',
   modeCursorShort: '跟随',
@@ -453,6 +72,7 @@ const ZH_CN: TranslationDict = {
   modeDemo: '演示',
   modeWebcam: '面捕',
   modeManual: '手动',
+  // Top bar & tools
   wireframe: '线框',
   snapshot: '快照',
   toggleTheme: '切换明暗主题',
@@ -577,6 +197,7 @@ const ZH_CN: TranslationDict = {
   snapshotFailed: '快照失败，请等舞台加载完成后重试。',
   hideChrome: '关闭全部控件',
   showChrome: '打开全部控件',
+  // Expressions & vowels
   expressions: '表情',
   dockExpressions: "表情",
   dockTracking: "面捕",
@@ -584,6 +205,7 @@ const ZH_CN: TranslationDict = {
   vowels: '口型',
   vowelsAiueo: '口型 (AIUEO)',
   vowelRest: '闭',
+  // Tracking
   tracking: '面捕',
   liveTracking: '实时面捕',
   cameraOff: '未开启摄像头',
@@ -615,6 +237,7 @@ const ZH_CN: TranslationDict = {
   webcamFps: '帧率上限',
   cameraFpsActual: '实际输入',
   fpsUnlimited: '不限',
+  // iPhone VTS & OBS sync
   sourceWebcam: '摄像头',
   sourceIphoneVts: 'iPhone VTS',
   iphoneIpLabel: 'iPhone 局域网 IP',
@@ -640,6 +263,7 @@ const ZH_CN: TranslationDict = {
   toastObsUrlCopied: '已复制 OBS 透明源链接',
   shareLink: '分享',
   toastShareCopied: '链接已复制',
+  // Inspector tabs & labels
   controlPanel: '控制面板',
   closePanel: '收起面板',
   tabParams: '参数',
@@ -655,6 +279,7 @@ const ZH_CN: TranslationDict = {
   filterHair: '头发',
   filterBody: '身体',
   filterAccessory: '配饰',
+  // Physics
   physicsEngine: '物理引擎',
   autoBreath: '自然呼吸',
   autoBlink: '自动眨眼',
@@ -669,6 +294,7 @@ const ZH_CN: TranslationDict = {
   breathSpeed: '呼吸速率',
   blinkInterval: '眨眼间隔',
   maskBadge: '蒙版',
+  // Loading / errors / toasts
   loadingModel: '正在加载模型...',
   loadFailed: '模型加载失败',
   loadRecovery: "请检查网络后重试，也可以点左上角的头像换个角色。",
@@ -708,6 +334,7 @@ const ZH_CN: TranslationDict = {
   toastGyroDenied: '未获得设备方向权限，请在系统设置中允许访问动作与方向',
   toastGyroUnsupported: '当前设备未检测到陀螺仪或重力传感器',
   toastGyroHttpsRequired: '陀螺仪重力感应需要在 HTTPS 安全上下文中使用',
+  // First-visit brand guide
   guideDismiss: '关闭引导',
   tourSkip: '跳过',
   tourPrevious: '上一步',
@@ -757,6 +384,7 @@ const ZH_CN: TranslationDict = {
   previewBackdrop: '切换底色',
   downloadPng: '下载 PNG',
   fitView: '适配',
+  // Multi-character switcher
   switchCharacter: '切换角色',
   collectionCapsules: '胶囊',
   collectionAiGirls: 'AI 娘合集',
@@ -769,6 +397,7 @@ const ZH_CN: TranslationDict = {
   head9AxisActiveHint: '当前模型已启用九轴头部变形',
   head9AxisFallbackHint: '当前模型未配置九轴数据，已自动回退三轴头部',
   head9AxisOffHint: '已切换至标准三轴头部',
+  // Command palette
   commandPalette: '命令菜单',
   commandSearchPlaceholder: '搜索工具、表情或参数…',
   commandEmpty: '未找到匹配的命令',
@@ -776,12 +405,14 @@ const ZH_CN: TranslationDict = {
   commandNavigation: '聚焦分类后用 ← → 切换，按 ↓ 返回搜索',
   commandAllResults: '搜索全部分类',
   commandGroup: { all: '全部', expressions: '表情', modes: '追踪', stage: '舞台', edit: '编辑', share: '分享', help: '帮助' },
+  // Undo / Redo
   undo: '撤销',
   redo: '重做',
   toastUndone: '已撤销',
   toastRedone: '已重做',
   nothingToUndo: '暂无可撤销操作',
   nothingToRedo: '暂无可重做操作',
+  // Desktop Pet mode
   petMode: '桌宠',
   petRunning: '桌宠运行中',
   petStageTitle: '桌宠正在桌面运行',
@@ -822,6 +453,7 @@ const ZH_CN: TranslationDict = {
   toastPetFailed: '桌宠启动失败',
   toastPetCommandFailed: '桌宠操作失败，请稍后重试',
   toastPetElectronMissing: '未检测到本地 Electron 运行时，请先执行 pnpm install',
+  // Web Document PiP Mini Stage
   miniStageMode: '置顶小窗',
   miniStageRunning: '小窗运行中',
   miniStageTooltip: '弹出浏览器置顶小窗（Chrome/Edge Document PiP，带系统标题栏且不透明）',
@@ -839,6 +471,7 @@ const ZH_CN: TranslationDict = {
   toastMiniStageOpened: '置顶小窗已弹出',
   toastMiniStageClosed: '置顶小窗已召回主舞台',
   toastMiniStageFailed: '无法打开置顶小窗',
+  // Param groups
   paramGroups: {
     head: '头部',
     eyes: '眼部',
@@ -847,6 +480,7 @@ const ZH_CN: TranslationDict = {
     body: '身体',
     physics: '物理输出',
   },
+  // Expressions
   exprNames: {
     default: '默认',
     happy: '开心',
@@ -857,6 +491,7 @@ const ZH_CN: TranslationDict = {
     surprised: '星芒惊喜',
     smug: '得意坏笑',
   },
+  // Params
   paramLabels: {
     ParamAngleX: '左右转 (X)',
     ParamAngleY: '上下抬 (Y)',
@@ -924,7 +559,7 @@ const ZH_CN: TranslationDict = {
     ParamHeadRibbon2: '头饰飘带尾段',
     ParamHeadPendant: '头饰挂坠',
   },
-};
+} satisfies TranslationGroups & Record<string, unknown>;
 
 const ZH_TW: TranslationDict = {
   trackingMode: '追蹤模式',
