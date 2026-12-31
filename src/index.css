@@ -712,7 +712,6 @@ html.pet-transparent-mode #root {
   .studio-quick-actions button { min-width: 44px; }
 }
 /* Keep the contact visible on the first row even with a sheet or camera open. */
-.brand-short { display: none; }
 @media (pointer: coarse), (max-width: 1023px) {
 }
 @media (max-width: 1023px) {
@@ -720,8 +719,6 @@ html.pet-transparent-mode #root {
 @media (max-width: 529px), (min-width: 568px) and (max-width: 989px) {
   .studio-mobile-header { padding-inline: 6px; gap: 4px; }
   .studio-mobile-header > div:first-child, .studio-mobile-header > div:last-child { gap: 2px; }
-  .studio-mobile-header .brand-short { display: inline; }
-  .studio-mobile-header a:has(.brand-short) > span:first-child { display: none; }
 }
 @media (max-width: 389px), (min-width: 568px) and (max-width: 649px) {
   .studio-mobile-header .character-trigger {
@@ -1213,6 +1210,13 @@ input[type="range"].studio-slider:focus-visible {
   [data-extension-hub] button { min-height: 38px; min-width: 36px; }
   [data-stage-actor] > div:first-child { gap: 3px; }
   [data-extension-hub] input[type="text"] { font-size: 16px; }
+  /* Scroll the whole panel when the keyboard or large text leaves no room below its tabs. */
+  [data-extension-hub] { overflow-y: auto; overscroll-behavior: contain; }
+  [data-extension-hub][data-soft-keyboard] > .extension-hub-body { flex: none; overflow: visible; }
+}
+@media (max-width: 1023px) and (max-height: 20em) {
+  [data-extension-hub] { padding: 6px; gap: 6px; }
+  .extension-hub-body { flex: none; overflow: visible; }
 }
 @media (max-width: 1023px) and (orientation: portrait) {
   [data-extension-hub] { max-height: min(53dvh, 540px); }
@@ -1518,9 +1522,6 @@ textarea[readonly], .sar-code {
   .studio-mobile-header .character-trigger > :is(svg, .truncate) { display: none; }
 }
 
-@media (max-width: 389px), (min-width: 568px) and (max-width: 649px) {
-  .studio-mobile-header a:has(.brand-short) { display: none; }
-}
 @media (max-width: 399px), (min-width: 568px) and (max-width: 819px) {
   .studio-mobile-header { padding-inline: 3px; gap: 2px; }
 }

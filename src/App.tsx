@@ -3367,6 +3367,12 @@ export function App() {
     handleChangeMode('webcam');
   }, [applyTrackingConfigPatch, handleChangeMode, handleChangeTrackingSource]);
 
+  // History stores the requested pose, even while the renderer is easing towards it.
+  const matchesPose = useCallback((params: Partial<ParamValues>) => {
+    const selected = { ...manualParamsRef.current, ...targetExprRef.current };
+    return Object.entries(params).every(([id, value]) => selected[id as ParamId] === value);
+  }, [manualParamsRef]);
+
   const handleSelectExpression = useCallback(
     (id: string) => {
       const pack = activePackRef.current;
@@ -3374,7 +3380,14 @@ export function App() {
       const label = preset
         ? formatExpressionLabel(preset, localeRef.current, t.exprNames)
         : (t.exprNames[id] ?? id);
-      pushHistory(label);
+      if (
+        activeExpressionRef.current !== id ||
+        activeVowelRef.current !== null ||
+        Object.keys(exprPartOverridesRef.current).length > 0 ||
+        (preset && !matchesPose(preset.params))
+      ) {
+        pushHistory(label);
+      }
       Object.assign(manualParamsRef.current, targetExprRef.current);
       exprPartOverridesRef.current = {};
       setExprPartOverrides({});
@@ -3403,7 +3416,7 @@ export function App() {
         ...(Object.keys(nextEffectiveVis).length > 0 ? { partVisibility: nextEffectiveVis } : {}),
       });
     },
-    [computeEffectiveVisibility, manualParamsRef, pushHistory, pushSharedControl, t.exprNames]
+    [computeEffectiveVisibility, manualParamsRef, matchesPose, pushHistory, pushSharedControl, t.exprNames]
   );
   const handleSelectExpressionRef = useRef(handleSelectExpression);
   handleSelectExpressionRef.current = handleSelectExpression;
@@ -3460,7 +3473,9 @@ export function App() {
   }, [handleSelectExpression, handleToggleProp, handleTransformCharacter, isObsMode]);
 
   const handleSelectVowel = useCallback((vowel: VowelPreset) => {
-    pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
+    if (activeVowelRef.current !== vowel.id || !matchesPose(vowel.params)) {
+      pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
+    }
     setActiveVowelId(vowel.id);
     targetExprRef.current = { ...targetExprRef.current, ...vowel.params };
     if (petOpenRef.current) {
@@ -3468,7 +3483,7 @@ export function App() {
         if (typeof v === 'number') manualParamsRef.current[k as ParamId] = v;
       }
     }
-  }, [manualParamsRef, pushHistory, t.vowelRest, t.vowels]);
+  }, [manualParamsRef, matchesPose, pushHistory, t.vowelRest, t.vowels]);
 
   const applyManualParams = useCallback((params: Partial<ParamValues>) => {
     const expression = targetExprRef.current;
@@ -4878,7 +4893,10 @@ export function App() {
         const look = parsePreset(await file.text());
         if (!rig || rig !== manifestRef.current) throw new Error('Rig not ready');
         const current = captureHistorySnapshot(t.importLook);
-        const { preset, adapted } = fitLookToRig(look, current, PARAM_DEFINITIONS);
+        const { preset, adapted, changed } = fitLookToRig(look, current, PARAM_DEFINITIONS);
+        if (!changed && Object.keys(current.exprPartOverrides ?? {}).length === 0) {
+          return showToast(t.lookUnchanged);
+        }
         pushHistory(t.importLook);
         applyHistorySnapshot({ ...preset, exprPartOverrides: {} });
         showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
@@ -4886,7 +4904,7 @@ export function App() {
         showToast(t.toastImportFailed);
       }
     },
-    [applyHistorySnapshot, captureHistorySnapshot, pushHistory, showToast, t.importLook, t.lookAdapted, t.toastLookImported, t.toastImportFailed]
+    [applyHistorySnapshot, captureHistorySnapshot, pushHistory, showToast, t.importLook, t.lookAdapted, t.lookUnchanged, t.toastLookImported, t.toastImportFailed]
   );
 
   const [cubismExportBusy, setCubismExportBusy] = useState(false);
@@ -5519,7 +5537,7 @@ export function App() {
         handleToggleChrome();
       } else if (lower === 'a' && outfitAccessoryIds.length > 0) {
         e.preventDefault();
-        handleToggleOutfitAccessories();
+        if (!e.repeat) handleToggleOutfitAccessories();
       } else if (e.key === '0') {
         e.preventDefault();
         handleResetView();
