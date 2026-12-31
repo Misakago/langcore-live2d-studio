@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Live2DWebGLRenderer } from 'banana-live2d-player';
-import { resolveCharacterSelection } from '../src/characters/selection.ts';
+import { resolveCharacterSelection, resolveLoadedSelectedRig } from '../src/characters/selection.ts';
 
 test('an initial load can retry without offering a nonexistent previous character', () => {
   const initial = resolveCharacterSelection('a', null, false);
@@ -26,6 +26,19 @@ test('a replacement becomes active only after it loads, including after retry', 
     assert.equal(done.isSwitchingCharacter, false);
     assert.equal(done.canReturn, false);
   }
+});
+
+test('resolveLoadedSelectedRig gates exports and look actions to the loaded selected rig', () => {
+  const rigA = { packId: 'a' };
+  const rigB = { packId: 'b' };
+
+  assert.equal(resolveLoadedSelectedRig(null, 'a', null, false), null);
+  assert.equal(resolveLoadedSelectedRig(rigA, 'b', 'a', false), null);
+  assert.equal(resolveLoadedSelectedRig(rigA, 'b', 'a', true), null);
+  assert.equal(resolveLoadedSelectedRig(rigA, 'a', 'a', true), null);
+  assert.equal(resolveLoadedSelectedRig(rigA, 'b', 'b', false), null);
+  assert.equal(resolveLoadedSelectedRig(rigA, 'a', 'a', false), rigA);
+  assert.equal(resolveLoadedSelectedRig(rigB, 'b', 'b', false), rigB);
 });
 
 test('late textures cannot activate a cancelled rig, even before another load starts', async (t) => {

@@ -56,7 +56,7 @@ import {
   unregisterRemoteCharacterPacks,
 } from './characters/registry';
 import { loadCharacterRigWithFallback } from './characters/remoteRigLoader';
-import { resolveCharacterSelection } from './characters/selection';
+import { resolveCharacterSelection, resolveLoadedSelectedRig } from './characters/selection';
 import { countWornOutfitAccessories, resolveOutfitAccessoryIds } from './characters/outfitAccessories';
 import {
   formatExpressionLabel,
@@ -4763,11 +4763,20 @@ export function App() {
     agentDriverRef.current?.notifyCapabilitiesChanged();
   }, [activePack.id, effectivePartStates]);
 
+  // A previous character can remain visible while the selected one loads or after it fails.
+  const selectedRig = resolveLoadedSelectedRig(
+    manifest,
+    targetCharacterId,
+    shownCharacterId,
+    loadError !== null
+  );
+
   const handleSnapshot = useCallback(() => {
+    if (!selectedRig) return showToast(t.characterNotReady);
     const dataUrl = rendererRef.current?.captureSnapshot();
     const mainCanvas = canvasRef.current;
     if (!dataUrl || !mainCanvas) return showToast(t.snapshotFailed);
-    const filename = `${activePack.id}-live2d-${Date.now()}.png`;
+    const filename = `${selectedRig.packId}-live2d-${Date.now()}.png`;
     const download = (href: string) => {
       const a = document.createElement('a');
       a.href = href;
@@ -4829,28 +4838,28 @@ export function App() {
     backdrop.onerror = () => showToast(t.snapshotFailed);
     backdrop.src = backdropUrl;
   }, [
-    activePack.id,
+    selectedRig,
     visibleStageTheme,
     renderOptions.backgroundImageUrl,
     renderOptions.backgroundStyle,
     showToast,
     stageCast.guests,
     renderOptions.backgroundColorId,
+    t.characterNotReady,
     t.snapshotFailed,
     t.toastSnapshotSaved,
   ]);
 
-  const captureExportRig = useCallback(() => {
+  const captureExportRig = useCallback((rig: RigManifest | null) => {
     const base = baseManifestRef.current;
-    if (!base || !manifest || base.packId !== manifest.packId) return null;
-    return snapshotRigForExport(base, manifest, wornAccessoriesRef.current);
-  }, [manifest]);
+    if (!base || !rig || base.packId !== rig.packId) return null;
+    return snapshotRigForExport(base, rig, wornAccessoriesRef.current);
+  }, []);
 
   const handleExportRigJson = useCallback(() => {
-    const snapshot = captureExportRig();
-    if (!snapshot) return;
-    const rig = prepareRigExport(activePack, snapshot, baseManifestRef.current);
-    if (!rig) return;
+    const snapshot = captureExportRig(selectedRig);
+    const rig = snapshot && prepareRigExport(activePack, snapshot, baseManifestRef.current);
+    if (!rig || !selectedRig) return showToast(t.characterNotReady);
     const payload = {
       ...rig,
       currentParams: liveParamsRef.current,
@@ -4860,38 +4869,51 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${activePack.id}-live2d-rig.json`;
+    a.download = `${selectedRig.packId}-live2d-rig.json`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastExported);
-  }, [activePack, captureExportRig, liveParamsRef, physicsConfig, showToast, t.toastExported]);
+  }, [activePack, captureExportRig, liveParamsRef, physicsConfig, selectedRig, showToast, t.characterNotReady, t.toastExported]);
 
   const lookFileRef = useRef<HTMLInputElement>(null);
+  const pendingLookImport = useRef<{ rig: RigManifest } | null>(null);
 
   const handleExportLook = useCallback(() => {
+    if (!selectedRig) return showToast(t.characterNotReady);
     const json = serializePreset(captureHistorySnapshot('exported look'));
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${activePack.id}-look-${Date.now()}.json`;
+    a.download = `${selectedRig.packId}-look-${Date.now()}.json`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastLookExported);
-  }, [activePack.id, captureHistorySnapshot, showToast, t.toastLookExported]);
+  }, [captureHistorySnapshot, selectedRig, showToast, t.characterNotReady, t.toastLookExported]);
 
   const handleImportLook = useCallback(() => {
+    if (!selectedRig) return showToast(t.characterNotReady);
+    pendingLookImport.current = { rig: selectedRig };
     lookFileRef.current?.click();
-  }, []);
+  }, [selectedRig, showToast, t.characterNotReady]);
 
   const handleLookFile = useCallback(
     async (file: File | undefined) => {
-      if (!file) return;
+      const request = pendingLookImport.current;
+      if (!request) return;
       try {
+        if (!file) return;
         if (file.size > MAX_LOOK_BYTES) throw new Error('Oversized look');
-        const rig = manifestRef.current;
-        const look = parsePreset(await file.text());
-        if (!rig || rig !== manifestRef.current) throw new Error('Rig not ready');
+        const text = await file.text();
+        if (pendingLookImport.current !== request) return;
+        if (
+          request.rig !== selectedRig ||
+          selectedRig !== manifestRef.current ||
+          selectedRig.packId !== targetCharacterIdRef.current
+        ) {
+          return showToast(t.lookTargetChanged);
+        }
+        const look = parsePreset(text);
         const current = captureHistorySnapshot(t.importLook);
         const { preset, adapted, changed } = fitLookToRig(look, current, PARAM_DEFINITIONS);
         if (!changed && Object.keys(current.exprPartOverrides ?? {}).length === 0) {
@@ -4901,10 +4923,24 @@ export function App() {
         applyHistorySnapshot({ ...preset, exprPartOverrides: {} });
         showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
       } catch {
-        showToast(t.toastImportFailed);
+        if (pendingLookImport.current === request) showToast(t.toastImportFailed);
+      } finally {
+        if (pendingLookImport.current === request) pendingLookImport.current = null;
       }
     },
-    [applyHistorySnapshot, captureHistorySnapshot, pushHistory, showToast, t.importLook, t.lookAdapted, t.lookUnchanged, t.toastLookImported, t.toastImportFailed]
+    [
+      applyHistorySnapshot,
+      captureHistorySnapshot,
+      pushHistory,
+      selectedRig,
+      showToast,
+      t.importLook,
+      t.lookAdapted,
+      t.lookTargetChanged,
+      t.lookUnchanged,
+      t.toastLookImported,
+      t.toastImportFailed,
+    ]
   );
 
   const [cubismExportBusy, setCubismExportBusy] = useState(false);
@@ -4913,8 +4949,8 @@ export function App() {
 
   const handleExportCubism = useCallback(async () => {
     if (cubismExportBusyRef.current) return;
-    const snapshot = captureExportRig();
-    if (!snapshot) return;
+    const snapshot = captureExportRig(selectedRig);
+    if (!snapshot) return showToast(t.characterNotReady);
     const copy = CUBISM_EXPORT_COPY[locale];
     cubismExportBusyRef.current = true;
     setCubismExportBusy(true);
@@ -4946,7 +4982,7 @@ export function App() {
       cubismExportBusyRef.current = false;
       setCubismExportBusy(false);
     }
-  }, [activePack.expressions, captureExportRig, locale, showToast]);
+  }, [activePack.expressions, captureExportRig, locale, selectedRig, showToast, t.characterNotReady]);
 
   const handleCloseCubismExport = useCallback(() => setCubismExportResult(null), []);
 
