@@ -192,6 +192,8 @@ The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3.
 
 [Agent Skill](./.agents/skills/nb3-live2d-studio/SKILL.md) · [Character compatibility checklist](./docs/CHARACTER_COMPATIBILITY_CHECKLIST.en.md) · [FAQ](./docs/FAQ_REMAKE.en.md) · [Rigging guide](./docs/LIVE2D_BEST_PRACTICES.en.md) · [Head turns](./docs/FACE_TURN.en.md) · [AI Girls sources and editable layers](./artwork/ai-girls/README.en.md) · [WebGL2](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) · [Physics3](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)
 
+To deliver a character ZIP that imports directly into an existing Studio (**Extensions → Accessories → Import Pack (.zip)**), package `pack.json`, `rig.json`, and `parts/` textures into `<id>-character.zip` with `pnpm run pack:character -- --pack <pack.json> --model <dir> --out <id>-character.zip` (or `--id <id>` for repository characters). Do not deliver a full static site bundle (`*-static.zip`) or asset-only archive as an importable character pack.
+
 ### [Four-pass layer split](./scripts/nb3-batch-split/README.en.md)
 
 1. Start with a front-facing full-body image. Skip generation for aligned transparent layers.

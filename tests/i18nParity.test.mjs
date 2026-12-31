@@ -154,6 +154,8 @@ test('Extension Hub explicitly defines every locale, permission and interpolated
     for (const value of [
       copy.localPackArchiveTooLarge(32), copy.localPackFileTooLarge('face.png', 8),
       copy.localPackTotalTooLarge(64), copy.localPackTooManyFiles(300),
+      copy.localPackMissingManifestWithRig('model/rig.json'),
+      copy.localPackIncompatibleLegacyRig('rig.json', 'modelName, canvasWidth', 'Invalid string field "modelName"'),
       assembler.packIdPreview('avatar'), assembler.layerCount(2, 3), assembler.downloadedToast('avatar.zip'),
       errors.TOO_MANY_PARTS(129, 128), errors.CANVAS_TOO_LARGE('face.png', 5000, 3000, 4096),
       errors.CANVAS_MISMATCH('640×480'), errors.EMPTY_LAYER('face.png'), errors.INVALID_RGBA('face.png'),

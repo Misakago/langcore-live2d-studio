@@ -54,6 +54,7 @@ import {
 } from './packageProtocol';
 import { EXTENSION_HUB_COPY, type ExtensionHubCopy } from './packageI18n';
 import { LocalPackLimitError } from './localZipEntries';
+import { LocalPackValidationError } from './localCharacterPack';
 
 function localPackErrorMessage(err: unknown, copy: ExtensionHubCopy): string {
   if (err instanceof LocalPackLimitError) {
@@ -67,6 +68,18 @@ function localPackErrorMessage(err: unknown, copy: ExtensionHubCopy): string {
         return copy.localPackTotalTooLarge(mb);
       case 'entries':
         return copy.localPackTooManyFiles(err.limit);
+    }
+  }
+  if (err instanceof LocalPackValidationError) {
+    switch (err.kind) {
+      case 'missing_pack_with_rig':
+        return copy.localPackMissingManifestWithRig(err.rigPaths.join(', '));
+      case 'incompatible_legacy_rig':
+        return copy.localPackIncompatibleLegacyRig(
+          err.rigPath ?? 'rig.json',
+          err.missingFields.join(', '),
+          err.detail ?? err.message
+        );
     }
   }
   return err instanceof Error ? err.message : String(err);

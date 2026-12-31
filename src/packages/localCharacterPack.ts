@@ -28,6 +28,7 @@ import {
   isRuntimeAssetPath,
   LOCAL_PACK_LIMITS,
   LocalPackLimitError,
+  type LocalPackLimits,
   normalizeEntryPath,
   type LocalPackageFileEntry,
 } from './localZipEntries.ts';
@@ -40,6 +41,62 @@ export interface LocalCharacterParseOptions {
   readonly reservedIds?: ReadonlySet<string>;
   readonly createObjectUrl: (bytes: Uint8Array, mime: string) => string;
   readonly revokeObjectUrl?: (url: string) => void;
+}
+
+export type LocalPackValidationKind = 'missing_pack_with_rig' | 'incompatible_legacy_rig';
+
+export class LocalPackValidationError extends Error {
+  readonly kind: LocalPackValidationKind;
+  readonly rigPaths: readonly string[];
+  readonly rigPath: string | undefined;
+  readonly legacyKeys: readonly string[];
+  readonly missingFields: readonly string[];
+  readonly detail: string | undefined;
+
+  constructor(
+    kind: LocalPackValidationKind,
+    message: string,
+    info: {
+      readonly rigPaths?: readonly string[];
+      readonly rigPath?: string;
+      readonly legacyKeys?: readonly string[];
+      readonly missingFields?: readonly string[];
+      readonly detail?: string;
+      readonly cause?: unknown;
+    } = {}
+  ) {
+    super(message, info.cause !== undefined ? { cause: info.cause } : undefined);
+    this.name = 'LocalPackValidationError';
+    this.kind = kind;
+    this.rigPaths = info.rigPaths ?? [];
+    this.rigPath = info.rigPath;
+    this.legacyKeys = info.legacyKeys ?? [];
+    this.missingFields = info.missingFields ?? [];
+    this.detail = info.detail;
+  }
+}
+
+const LEGACY_RIG_KEYS = ['character', 'canvas', 'skeleton'] as const;
+const STANDARD_RIG_ROOT_FIELDS = [
+  'modelName',
+  'canvasWidth',
+  'canvasHeight',
+  'headPivot',
+  'eyeLCenter',
+  'eyeRCenter',
+  'mouthCenter',
+] as const;
+
+function inspectLegacyRigShape(rawRig: unknown): {
+  legacyKeys: string[];
+  missingFields: string[];
+} | null {
+  if (!isRecord(rawRig)) return null;
+  const legacyKeys = LEGACY_RIG_KEYS.filter((k) => rawRig[k] !== undefined);
+  if (legacyKeys.length === 0) return null;
+  const missingFields = STANDARD_RIG_ROOT_FIELDS.filter((k) => rawRig[k] === undefined);
+  if (missingFields.length === 0) return null;
+  return { legacyKeys, missingFields };
 }
 
 const MAX_LOCAL_CHARACTERS_PER_IMPORT = PACKAGE_LIMITS.maxCharactersPerRepo;
@@ -383,6 +440,16 @@ export function parseLocalCharacterFiles(
     .sort();
 
   if (packPaths.length === 0) {
+    const rigPaths = Array.from(byPath.keys())
+      .filter((p) => p === 'rig.json' || p.endsWith('/rig.json'))
+      .sort();
+    if (rigPaths.length > 0) {
+      throw new LocalPackValidationError(
+        'missing_pack_with_rig',
+        `No pack.json found in local character package (found ${rigPaths.join(', ')}). Select a character ZIP containing pack.json, rig.json, and part textures (not a static site bundle or asset-only archive), or re-export it with the character packager.`,
+        { rigPaths }
+      );
+    }
     throw new Error('No pack.json found in local character package');
   }
 
@@ -465,10 +532,29 @@ export function parseLocalCharacterFiles(
       }
 
       // Eager boundary validation of rig.json against local asset map so broken archives fail fast.
-      parseRigManifest(resolveLocalRigAssets(rawRig, assetUrls), packId, {
-        maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
-        maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
-      });
+      try {
+        parseRigManifest(resolveLocalRigAssets(rawRig, assetUrls), packId, {
+          maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
+          maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
+        });
+      } catch (err) {
+        const legacyShape = inspectLegacyRigShape(rawRig);
+        if (legacyShape) {
+          const detail = err instanceof Error ? err.message : String(err);
+          throw new LocalPackValidationError(
+            'incompatible_legacy_rig',
+            `Incompatible rig.json at "${rigPath}" (found legacy keys: ${legacyShape.legacyKeys.join(', ')}; missing standard fields: ${legacyShape.missingFields.join(', ')}): ${detail}`,
+            {
+              rigPath,
+              legacyKeys: legacyShape.legacyKeys,
+              missingFields: legacyShape.missingFields,
+              detail,
+              cause: err,
+            }
+          );
+        }
+        throw err;
+      }
 
       const resolvedAvatarUrls = resolveLocalAvatarUrls(rawPack, assetUrls, avatarUrls);
       const basePack = parseLocalPackSpec(rawPack, packPath, packId, resolvedAvatarUrls);
@@ -548,11 +634,12 @@ function extractLocalZipEntriesInWorker(file: Blob): Promise<LocalPackageFileEnt
  */
 export async function loadLocalCharacterZip(
   file: Blob & { name?: string },
-  reservedIds?: ReadonlySet<string>
+  reservedIds?: ReadonlySet<string>,
+  limits: LocalPackLimits = LOCAL_PACK_LIMITS
 ): Promise<CharacterPack[]> {
   const entries =
-    typeof Worker === 'undefined'
-      ? await extractLocalZipEntries(file)
+    typeof Worker === 'undefined' || limits !== LOCAL_PACK_LIMITS
+      ? await extractLocalZipEntries(file, limits)
       : await extractLocalZipEntriesInWorker(file);
   const label = file.name || 'local-character.zip';
   return parseLocalCharacterFiles(entries, {

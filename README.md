@@ -175,6 +175,8 @@ GitHub Actions 部署与自动触发规则（含 `push: main` 与 `Release`）�
 
 [Agent Skill](./.agents/skills/nb3-live2d-studio/SKILL.md) · [新角色适配清单](./docs/CHARACTER_COMPATIBILITY_CHECKLIST.md) · [FAQ](./docs/FAQ_REMAKE.md) · [绑定指南](./docs/LIVE2D_BEST_PRACTICES.md) · [转头原理](./docs/FACE_TURN.md) · [WebGL2](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) · [Physics3](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)
 
+若要交付可直接导入现有 Studio 的本地角色包（**配饰库 → 配饰 & 本地 → 导入角色包 (.zip)**），请用 `pnpm run pack:character -- --pack <pack.json> --model <目录> --out <id>-character.zip`（仓库内角色可用 `--id <id>`）打包包含 `pack.json`、`rig.json` 和 `parts/` 贴图的 `<id>-character.zip`，勿将整站部署包 `*-static.zip` 或纯素材包直接作为角色包导入。
+
 ### [四轮拆件与检查](./scripts/nb3-batch-split/README.md)
 
 1. 准备一张正面全身立绘。已有对齐的透明分层时，可跳过生成步骤。

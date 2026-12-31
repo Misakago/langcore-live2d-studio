@@ -48,7 +48,64 @@ Expose an inert demo bridge in `App.tsx` (`window.__studioDemo.setMockTracking /
 - Demonstrate cursor follow, expressions + AIUEO lip-sync, physics hair/skirt sway, wireframe mesh, dark mode, and privacy-mode mock landmarks tracking with clean minimal subtitle callouts.
 - Capture via Playwright `recordVideo` (or frame sequence) and transcode to H.264 MP4 (`yuv420p`, `faststart`) using `ffmpeg`.
 
-## 4. Static Archive & Cloudflare Workers Static Assets Deployment
+## 4. Local Importable Character ZIP (`<id>-character.zip`)
+
+When delivering a character for manual import into an existing Studio (**配饰库 → 配饰 & 本地 → 导入角色包 (.zip)** / **Extensions → Accessories → Import Pack (.zip)**), deliver `<id>-character.zip` — **never** a `dist/` static site archive (`*-static.zip`) or an asset-only ZIP missing `pack.json`.
+
+### Required ZIP Layout
+`pack.json`, `rig.json`, and `parts/` may sit at the archive root or inside a common subfolder:
+```text
+<id>-character.zip
+├── pack.json
+├── rig.json
+├── avatar.png          # optional portrait (or .webp)
+└── parts/
+    ├── face_base.png
+    └── ... all PNG / WebP textures referenced by rig.json
+```
+
+Minimal `pack.json` (`schema: 1`, `id` matches `/^[a-z0-9][a-z0-9_-]{0,47}$/i`; top-level `langcore.json` is only for GitHub `?pkg=` repos and is not required for local ZIPs):
+```json
+{
+  "schema": 1,
+  "id": "my-character",
+  "rig": "rig.json",
+  "i18n": {
+    "zh-CN": {
+      "name": "示例角色",
+      "studioTitle": "示例角色 Studio",
+      "tagline": "角色简介",
+      "featureHint": "核心特点",
+      "keywords": "示例角色 my-character"
+    },
+    "en": {
+      "name": "Sample Character",
+      "studioTitle": "Sample Character Studio",
+      "tagline": "Character tagline",
+      "featureHint": "Key visual feature",
+      "keywords": "Sample Character my-character"
+    }
+  }
+}
+```
+
+### Build & Verify with `pack:character`
+Use the repository's shared packager, which merges split repo directories (`src/characters/<id>/pack.json` + `public/characters/<id>/`) or a standalone character folder, copies texture bytes verbatim, rewrites `parts[].src` to relative `parts/...` paths, and validates the archive with Studio's own `parseLocalCharacterFiles` before writing:
+```bash
+# Built-in / decoupled repo character
+pnpm run pack:character -- --id <id> --out <id>-character.zip
+
+# Standalone character directory containing pack.json + rig.json + parts/
+pnpm run pack:character -- --dir <char-dir> --out <id>-character.zip
+
+# Split pack.json + model directory (add --convert-legacy only for legacy character/canvas/skeleton rigs)
+pnpm run pack:character -- --pack <path/to/pack.json> --model <path/to/model-dir> --out <id>-character.zip
+```
+If `pack.json` is missing or `rig.json` does not match `banana-live2d-player` (`modelName`, `canvasWidth`, `canvasHeight`, `headPivot`, `eyeLCenter`, `eyeRCenter`, `mouthCenter`, `parts`), list the missing fields explicitly instead of shipping an unimportable ZIP.
+
+## 5. Standalone Static Site Archive (`*-static.zip`) & Cloudflare Workers Deployment
+
+> **Note:** `<project-name>-static.zip` is a full standalone website bundle (`index.html`, JS/CSS, MediaPipe) for web hosting only. It is **not** a local character ZIP for Studio import.
 
 ### A. Build & Clean Static Archive
 ```bash
@@ -94,7 +151,7 @@ Always use **Cloudflare Workers Static Assets** with current `compatibility_date
    ```
 4. Confirm every critical asset returns `HTTP 200` and the live HTML references the latest Vite asset hash.
 
-## 5. Zero-Deploy Decentralized GitHub Package (`?pkg=owner/repo`)
+## 6. Zero-Deploy Decentralized GitHub Package (`?pkg=owner/repo`)
 For sharing a new character without forking the Studio or deploying a Cloudflare Worker, publish a **public** GitHub repository based on `Misakago/langcore-live2d-package-template`:
 1. **Layout**:
    - `langcore.json` (`schema: 1`) declaring `characters: [{ id: "<id>", pack: "characters/<id>/pack.json" }]` (remove template sample accessories/plugins if unused, since `?pkg=` auto-wears declared accessories).
