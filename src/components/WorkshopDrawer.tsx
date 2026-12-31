@@ -12,8 +12,25 @@ const COVER_MODULES = import.meta.glob<string>('../../docs/workshop/*.{jpg,jpeg,
   import: 'default',
 });
 
+// Optional copies of the covers, scaled down to fit 640×360. A cover without a copy is shown at full size.
+const GALLERY_COVER_MODULES = import.meta.glob<string>('../../docs/workshop/gallery/*.webp', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+
+export function resolveGalleryCover(
+  filename: string,
+  galleryModules: Readonly<Record<string, string>> = GALLERY_COVER_MODULES,
+  coverModules: Readonly<Record<string, string>> = COVER_MODULES,
+): string {
+  return galleryModules[`../../docs/workshop/gallery/${filename.replace(/\.\w+$/, '')}.webp`]
+    ?? coverModules[`../../docs/workshop/${filename}`]
+    ?? '';
+}
+
 function resolveCover(filename: string): string {
-  return COVER_MODULES[`../../docs/workshop/${filename}`] ?? '';
+  return resolveGalleryCover(filename);
 }
 
 type Platform = 'all' | 'bilibili' | 'x' | 'github';
