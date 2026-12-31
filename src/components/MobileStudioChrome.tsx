@@ -190,6 +190,21 @@ const DOCK_TABS: Array<{ id: Exclude<MobileSheetId, null>; icon: React.ReactNode
   { id: 'physics', icon: <Wind className="w-[18px] h-[18px]" /> },
 ];
 
+// On reopen or rotation, reveal the selection without scrolling the page or the sliders.
+function revealParamGroup(button: HTMLButtonElement | null) {
+  const strip = button?.parentElement;
+  if (!button || !strip) return;
+  const observer = new ResizeObserver(() => {
+    const item = button.getBoundingClientRect();
+    const row = strip.getBoundingClientRect();
+    if (item.left < row.left) strip.scrollLeft += item.left - row.left;
+    else if (item.right > row.right) strip.scrollLeft += item.right - row.right;
+  });
+  observer.observe(strip);
+  observer.observe(button);
+  return () => observer.disconnect();
+}
+
 export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(({
   activeCharacterId,
   onSelectCharacter,
@@ -279,7 +294,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   const pipExpanded = activeSheet === 'tracking';
 
   const handleHeaderTouchStart = (e: React.TouchEvent) => {
-    sheetDragStartY.current = e.touches[0].clientY;
+    sheetDragStartY.current = e.touches.length === 1 ? e.touches[0].clientY : null;
   };
 
   const handleHeaderTouchEnd = (e: React.TouchEvent) => {
@@ -1016,6 +1031,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     return (
                       <button
                         key={g.id}
+                        ref={active ? revealParamGroup : undefined}
                         type="button"
                         aria-pressed={active}
                         onClick={() => setParamGroup(g.id)}
