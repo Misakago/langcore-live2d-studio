@@ -7,68 +7,70 @@ export const QQ_GROUP_URL = 'https://qm.qq.com/q/y1q9qcWsQa';
 export const DISCORD_URL = 'https://discord.gg/8xuhXXWG8';
 export const GITHUB_REPO_URL = 'https://github.com/Misakago/langcore-live2d-studio';
 
+export function subscribeOnlineCount(setCount: (count: number | null) => void): () => void {
+  const obs = new URLSearchParams(window.location.search).get('obs');
+  if (obs === '1' || obs === 'true') return () => {};
+
+  const id = getOrCreatePresenceId();
+  const HEARTBEAT_MS = 90_000;
+  const MIN_RESUME_GAP_MS = 20_000;
+
+  let supported = false;
+  let current: AbortController | undefined;
+  let lastBeatAt = 0;
+
+  const beat = async () => {
+    if (document.hidden) return;
+    const now = Date.now();
+    if (lastBeatAt > 0 && now - lastBeatAt < MIN_RESUME_GAP_MS) return;
+    if (lastBeatAt > 0 && now - lastBeatAt > 2 * HEARTBEAT_MS) setCount(null);
+    lastBeatAt = now;
+    current?.abort();
+    current = new AbortController();
+    const { signal } = current;
+    try {
+      const res = await fetch('/api/presence', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id }),
+        signal,
+      });
+      if (signal.aborted) return;
+      const html = /^text\/html\b/i.test(res.headers.get('content-type') ?? '');
+      // Static hosts can serve their SPA entry for a missing API. Once a
+      // server has supplied a count, keep trying through outages instead.
+      if (!supported && ([404, 405, 501].includes(res.status) || (res.ok && html))) {
+        stop();
+        return;
+      }
+      const data = res.ok && !html ? await res.json() : null;
+      if (signal.aborted) return;
+      if (Number.isSafeInteger(data?.count) && data.count >= 0) {
+        supported = true;
+        setCount(data.count);
+        return;
+      }
+    } catch {
+      // Network errors and malformed replies can recover on the next beat.
+    }
+    if (!signal.aborted) setCount(null);
+  };
+
+  const timer = window.setInterval(beat, HEARTBEAT_MS);
+  document.addEventListener('visibilitychange', beat);
+  function stop() {
+    current?.abort();
+    window.clearInterval(timer);
+    document.removeEventListener('visibilitychange', beat);
+  }
+  void beat();
+  return stop;
+}
+
 export function useOnlineCount(): number | null {
   const [count, setCount] = useState<number | null>(null);
 
-  useEffect(() => {
-    const obs = new URLSearchParams(window.location.search).get('obs');
-    if (obs === '1' || obs === 'true') return;
-
-    const id = getOrCreatePresenceId();
-    const HEARTBEAT_MS = 90_000;
-    const MIN_RESUME_GAP_MS = 20_000;
-
-    let supported = false;
-    let current: AbortController | undefined;
-    let lastBeatAt = 0;
-
-    const beat = async () => {
-      if (document.hidden) return;
-      const now = Date.now();
-      if (now - lastBeatAt < MIN_RESUME_GAP_MS) return;
-      if (now - lastBeatAt > 2 * HEARTBEAT_MS) setCount(null);
-      lastBeatAt = now;
-      current?.abort();
-      current = new AbortController();
-      const { signal } = current;
-      try {
-        const res = await fetch('/api/presence', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ id }),
-          signal,
-        });
-        if (signal.aborted) return;
-        const html = /^text\/html\b/i.test(res.headers.get('content-type') ?? '');
-        // Static hosts can serve their SPA entry for a missing API. Once a
-        // server has supplied a count, keep trying through outages instead.
-        if (!supported && ([404, 405, 501].includes(res.status) || (res.ok && html))) {
-          stop();
-          return;
-        }
-        const data = res.ok && !html ? await res.json() : null;
-        if (signal.aborted) return;
-        if (Number.isSafeInteger(data?.count) && data.count >= 0) {
-          supported = true;
-          setCount(data.count);
-          return;
-        }
-      } catch {
-        // Network errors and malformed replies can recover on the next beat.
-      }
-      if (!signal.aborted) setCount(null);
-    };
-
-    const timer = window.setInterval(beat, HEARTBEAT_MS);
-    document.addEventListener('visibilitychange', beat);
-    function stop() {
-      current?.abort();
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', beat);
-    }
-    void beat();
-    return stop;
-  }, []);
+  useEffect(() => subscribeOnlineCount(setCount), []);
 
   return count;
 }
