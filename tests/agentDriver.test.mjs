@@ -2729,7 +2729,7 @@ test('AgentDriverEngine.startRecording stops canvas.captureStream tracks on comp
   }
 });
 
-test('agent-mcp-server flushes a final JSON-RPC message on stdin EOF without trailing newline', async () => {
+async function runMcpServerWithStdin(chunks, timeoutMs = 5000) {
   const scriptPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'agent-mcp-server.mjs');
   const child = spawn(process.execPath, [scriptPath], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -2748,20 +2748,63 @@ test('agent-mcp-server flushes a final JSON-RPC message on stdin EOF without tra
     child.once('close', (code) => resolve(code));
   });
 
+  let timer;
   try {
-    child.stdin.end('{"jsonrpc":"2.0","id":1,"method":"ping"}');
+    for (const chunk of chunks) {
+      child.stdin.write(chunk);
+    }
+    child.stdin.end();
     const code = await Promise.race([
       exited,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('agent-mcp-server timed out on EOF')), 5000)),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('agent-mcp-server timed out on EOF')), timeoutMs);
+      }),
     ]);
     assert.equal(code, 0, `expected clean exit; stderr=${stderr}`);
-    const lines = stdout
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    assert.equal(lines.length, 1, `expected 1 JSON-RPC response line, got stdout=${JSON.stringify(stdout)}`);
-    assert.deepEqual(JSON.parse(lines[0]), { jsonrpc: '2.0', id: 1, result: {} });
+    const rawLines = stdout.split(/\r?\n/);
+    // Ensure stdout contains only JSON-RPC response lines (trailing empty element after final \n is normal).
+    assert.equal(rawLines.at(-1), '', `expected newline-terminated JSON-RPC stdout, got ${JSON.stringify(stdout)}`);
+    const nonEmpty = rawLines.slice(0, -1);
+    const messages = nonEmpty.map((line) => {
+      const parsed = JSON.parse(line);
+      assert.equal(parsed.jsonrpc, '2.0', `stdout must be JSON-RPC only, got ${line}`);
+      return parsed;
+    });
+    return { code, stdout, stderr, messages };
   } finally {
+    clearTimeout(timer);
     if (child.exitCode === null) child.kill('SIGKILL');
   }
+}
+
+test('agent-mcp-server stdin EOF optional compatibility handles ping, split UTF-8, malformed, oversized, and newline-terminated inputs', async () => {
+  // 1. Single request without trailing newline
+  const ping = await runMcpServerWithStdin(['{"jsonrpc":"2.0","id":1,"method":"ping"}']);
+  assert.deepEqual(ping.messages, [{ jsonrpc: '2.0', id: 1, result: {} }]);
+
+  // 2. Multi-byte UTF-8 sequence split across stdin chunks without trailing newline
+  const utf8Buf = Buffer.from('{"jsonrpc":"2.0","id":"你好-2","method":"ping"}', 'utf8');
+  const splitAt = utf8Buf.indexOf(Buffer.from('你', 'utf8')) + 1;
+  assert.ok(splitAt > 1 && splitAt < utf8Buf.length);
+  const splitUtf8 = await runMcpServerWithStdin([utf8Buf.subarray(0, splitAt), utf8Buf.subarray(splitAt)]);
+  assert.deepEqual(splitUtf8.messages, [{ jsonrpc: '2.0', id: '你好-2', result: {} }]);
+
+  // 3. Malformed / truncated final JSON data at EOF without trailing newline
+  const malformed = await runMcpServerWithStdin(['{"jsonrpc":"2.0","id":3,"method":"pi']);
+  assert.equal(malformed.messages.length, 1);
+  assert.equal(malformed.messages[0].id, null);
+  assert.equal(malformed.messages[0].error?.code, -32700);
+
+  // 4. Oversized final line at EOF (> 10 MiB, no trailing newline) produces exactly one error
+  const oversizedPrefix = '{"jsonrpc":"2.0","id":4,"method":"ping","pad":"';
+  const filler = Buffer.alloc(10 * 1024 * 1024 + 64, 0x61);
+  const oversized = await runMcpServerWithStdin([oversizedPrefix, filler, '"}']);
+  assert.equal(oversized.messages.length, 1);
+  assert.equal(oversized.messages[0].id, null);
+  assert.equal(oversized.messages[0].error?.code, -32600);
+  assert.match(oversized.messages[0].error?.message ?? '', /exceeds/i);
+
+  // 5. Standard newline-terminated request followed by EOF produces no duplicate output
+  const standard = await runMcpServerWithStdin(['{"jsonrpc":"2.0","id":5,"method":"ping"}\n']);
+  assert.deepEqual(standard.messages, [{ jsonrpc: '2.0', id: 5, result: {} }]);
 });
