@@ -11,6 +11,7 @@ import {
   MINI_STAGE_MAX_ZOOM,
   MINI_STAGE_MIN_ZOOM,
   resolveMiniStageBackground,
+  resolveMiniStageCameraControl,
   shouldShowMiniStageButton,
   syncDocumentStyles,
   syncMiniStageTheme,
@@ -284,4 +285,27 @@ test('cycleMiniStageBackground and resolveMiniStageBackground include stage back
   assert.equal(resolveMiniStageBackground('stage', false), 'theme');
   assert.equal(resolveMiniStageBackground('chroma', false), 'chroma');
   assert.equal(cycleMiniStageBackground('stage', false), 'dark');
+});
+
+test('resolveMiniStageCameraControl exposes cancel while camera startup is pending', () => {
+  assert.deepEqual(resolveMiniStageCameraControl(false, false), {
+    action: 'start',
+    busy: false,
+    active: false,
+  });
+  assert.deepEqual(resolveMiniStageCameraControl(false, true), {
+    action: 'cancel',
+    busy: true,
+    active: false,
+  });
+  assert.deepEqual(resolveMiniStageCameraControl(true, true), {
+    action: 'cancel',
+    busy: true,
+    active: false,
+  });
+  assert.deepEqual(resolveMiniStageCameraControl(true, false), {
+    action: 'stop',
+    busy: false,
+    active: true,
+  });
 });
