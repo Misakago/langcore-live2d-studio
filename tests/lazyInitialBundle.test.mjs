@@ -89,6 +89,10 @@ test('interactive lazy Studio panels use retryable LazyChunkBoundary isolation a
   }
   assert.match(appSource, /const studioTourLoader = createRetryableLazy\(/);
   assert.match(appSource, /onDismiss=\{\(\) => handleCloseTour\(false\)\}/);
+  assert.match(appSource, /fallbackContainer=\{pipWindow\.document\.body\}/);
+
+  const promptSource = readFileSync(new URL('../src/components/PromptDialog.tsx', import.meta.url), 'utf8');
+  assert.match(promptSource, /portalContainer \?\? document\.body/);
 
   const tourInviteSource = readFileSync(new URL('../src/components/StudioTourInvite.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(tourInviteSource, /onClick=\{\(\) => \{\s*dismiss\(\);\s*onStart\(\);\s*\}\}/);

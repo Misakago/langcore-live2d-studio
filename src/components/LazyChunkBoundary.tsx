@@ -6,6 +6,7 @@ import { PromptDialog } from './PromptDialog';
 export interface LazyChunkBoundaryProps {
   variant: 'modal' | 'chrome';
   safetyNote?: string;
+  portalContainer?: Element | null;
   onRetry: () => void;
   onDismiss?: () => void;
   children: ReactNode;
@@ -118,7 +119,12 @@ class LazyChunkErrorBoundary extends Component<BoundaryProps, BoundaryState> {
     // 加载和失败期间也使用原生模态栈。切换到刷新确认时让焦点落在取消按钮上。
     if (modal) {
       return (
-        <PromptDialog key={confirmReload ? 'confirm' : 'panel'} titleId={titleId} onClose={this.dismiss}>
+        <PromptDialog
+          key={confirmReload ? 'confirm' : 'panel'}
+          titleId={titleId}
+          onClose={this.dismiss}
+          portalContainer={this.props.portalContainer}
+        >
           {content}
         </PromptDialog>
       );
@@ -154,16 +160,22 @@ export function lazyPanel<K extends string, M extends Record<K, ComponentType<an
   load: () => Promise<M>,
   exportName: K
 ) {
-  type Props = ComponentProps<M[K]> & { onClose: () => void };
-  const loader = createRetryableLazy<ComponentType<Props>>(
+  type PanelProps = ComponentProps<M[K]> & { onClose: () => void };
+  type Props = PanelProps & { fallbackContainer?: Element | null };
+  const loader = createRetryableLazy<ComponentType<PanelProps>>(
     async () => ({ default: (await load())[exportName] }),
     { exportName }
   );
-  return function LazyPanel(props: Props) {
+  return function LazyPanel({ fallbackContainer, ...panelProps }: Props) {
     const [Panel, setPanel] = useState(loader.getComponent);
     return (
-      <LazyChunkBoundary variant="modal" onDismiss={props.onClose} onRetry={() => setPanel(loader.reset())}>
-        <Panel {...props} />
+      <LazyChunkBoundary
+        variant="modal"
+        portalContainer={fallbackContainer}
+        onDismiss={panelProps.onClose}
+        onRetry={() => setPanel(loader.reset())}
+      >
+        <Panel {...(panelProps as PanelProps)} />
       </LazyChunkBoundary>
     );
   };

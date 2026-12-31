@@ -6844,6 +6844,7 @@ export function App() {
         !pipWindow.closed &&
         createPortal(
           <LazyMiniStagePipView
+            fallbackContainer={pipWindow.document.body}
             pipWindow={pipWindow}
             manifest={manifest}
             renderConfig={activePack.render}
