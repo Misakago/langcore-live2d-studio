@@ -7,8 +7,10 @@ import {
   createSoloCast,
   decodeCastWithResolver,
   encodeCast,
+  filterPortableCast,
   hydratePendingCastStep,
   isRemoteCharacterId,
+  isTabOnlyCharacter,
   parseRawCast,
   resolveParsedCast,
   shouldFlushCastStorageOnAutoLoadComplete,
@@ -433,4 +435,24 @@ test('end-to-end auto-load controller + pending cast hydration + user cancellati
   const afterCancel = hydratePendingCastStep(pending2, userCast, reg2.resolve);
   assert.equal(afterCancel.changed, false);
   assert.equal(afterCancel.cast, userCast);
+});
+
+test('isTabOnlyCharacter and filterPortableCast strip tab-local actors while preserving avatars/ and built-in guests', () => {
+  assert.equal(isTabOnlyCharacter(undefined), false);
+  assert.equal(isTabOnlyCharacter({}), false);
+  assert.equal(isTabOnlyCharacter({ localSource: { sourceId: 'avatars:shelf-star' } }), false);
+  assert.equal(isTabOnlyCharacter({ localSource: { sourceId: 'zip:local-1' } }), true);
+
+  const reg = makeRegistry(['langcore', 'sori', 'local-zip']);
+  const mixed = decodeCastWithResolver(
+    '_~-0.34~0.00~1.00~l,local-zip~0.00~0.00~1.00~l,sori~0.34~0.00~1.00~l',
+    reg.resolve
+  );
+  assert.ok(mixed);
+  const filtered = filterPortableCast(mixed, (id) => id === 'local-zip');
+  assert.deepEqual(filtered.guests.map((g) => g.characterId), ['sori']);
+
+  const allLocal = decodeCastWithResolver('_~-0.34~0.00~1.00~l,local-zip~0.34~0.00~1.00~l', reg.resolve);
+  assert.ok(allLocal);
+  assert.deepEqual(filterPortableCast(allLocal, (id) => id === 'local-zip'), createSoloCast());
 });

@@ -201,8 +201,10 @@ import {
   createInitialCastHydrationPlan,
   createSoloCast,
   encodeCast,
+  filterPortableCast,
   hydratePendingCastStep,
   isRemoteCharacterFromRepo,
+  isTabOnlyCharacter,
   prunePendingCastRepo,
   readRawStoredCast,
   recoverIfUnlinked,
@@ -616,6 +618,8 @@ export function App() {
   const resumeLoadedRig = useRef<CharacterId | null>(null);
   const rigLoadControllerRef = useRef<AbortController | null>(null);
   const pendingSwitch = useRef<CharacterId | null>(null);
+  const characterSelectionChanged = useRef(false);
+  const localImportSelection = useRef(0);
   const [shownCharacterId, setShownCharacterId] = useState<CharacterId | null>(null);
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
 
@@ -835,6 +839,14 @@ export function App() {
     }
   });
   const [wornAccessories, setWornAccessories] = useState<WornAccessory[]>(loadStoredWornAccessories);
+  // A package can replace an expired image at a new URL. Only an explicit removal cancels the retry.
+  const startupPlacements = useLazyRef(() => new Map<string, Pick<WornAccessory, 'anchor' | 'placement'> | null>(
+    wornAccessories.map(({ key, anchor, placement }) => [key, { anchor, placement }])
+  ));
+  const takeOffAccessory = useCallback((key: string) => {
+    if (startupPlacements.current.has(key)) startupPlacements.current.set(key, null);
+    setWornAccessories((prev) => prev.filter((item) => item.key !== key));
+  }, [startupPlacements]);
   const wornAccessoriesRef = useRef(wornAccessories);
   wornAccessoriesRef.current = wornAccessories;
   const [loadedPackages, setLoadedPackages] = useState<LoadedGitHubPackage[]>([]);
@@ -880,9 +892,13 @@ export function App() {
   const wornBlobUrlsRef = useRef<Set<string>>(new Set());
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
   const mainHeldParamsRef = useLazyRef(createDefaultParams);
+  const portableCast = useCallback(
+    (cast: StageCast) => filterPortableCast(cast, (id) => isTabOnlyCharacter(findCharacterPack(id))),
+    []
+  );
   useEffect(() => {
-    if (!isObsMode && !pendingCastRef.current) storeCast(stageCast);
-  }, [isObsMode, stageCast]);
+    if (!isObsMode && !pendingCastRef.current) storeCast(portableCast(stageCast));
+  }, [isObsMode, portableCast, stageCast]);
   // Fit newly arranged groups, but leave custom framing and explicit link coordinates alone.
   const castGuestCount = stageCast.guests.length;
   const hasExplicitLinkView =
@@ -2103,7 +2119,12 @@ export function App() {
 
         if (pkg.characters.length > 0) {
           registerRemoteCharacterPacks(pkg.characters);
-          if (opts?.autoSelectCharacter) {
+          if (
+            opts?.autoSelectCharacter &&
+            // A later return to the initial character is still an explicit selection.
+            !characterSelectionChanged.current &&
+            targetCharacterIdRef.current === initialQueryRef.current.charId
+          ) {
             const rawChar = initialQueryRef.current.rawCharParam;
             const matched =
               (rawChar && pkg.characters.find((c) => c.id === rawChar || c.id.endsWith(`:${rawChar}`))) ||
@@ -2127,7 +2148,7 @@ export function App() {
               stageCastRef.current = hydrated.cast;
               setStageCast(hydrated.cast);
             } else if (!hydrated.nextPending && !isObsMode) {
-              storeCast(stageCastRef.current);
+              storeCast(portableCast(stageCastRef.current));
             }
           }
         }
@@ -2144,9 +2165,16 @@ export function App() {
         }
         if (resolvedAccessories.length > 0) {
           setWornAccessories((prev) => {
-            let next = prev;
+            // Refresh the artwork without resetting placement or re-wearing an item removed during startup.
+            let next = prev.map((worn) => {
+              const item = resolvedAccessories.find((acc) => acc.key === worn.key);
+              return item ? { ...item, placement: worn.placement, anchor: worn.anchor } : worn;
+            });
+            if (!opts?.autoWear) return next;
             for (const acc of resolvedAccessories) {
-              next = wearAccessory(next, acc) ?? next;
+              const saved = startupPlacements.current.get(acc.key);
+              if (saved === null || prev.some((worn) => worn.key === acc.key)) continue;
+              next = wearAccessory(next, { ...acc, ...saved }) ?? next;
             }
             return next;
           });
@@ -2193,7 +2221,7 @@ export function App() {
       stageCastRef.current = nextCast;
       setStageCast(nextCast);
       if (prevPendingCast && !nextPendingCast && !hasMatchingGuest && !isObsMode) {
-        storeCast(nextCast);
+        storeCast(portableCast(nextCast));
       }
       loadedPackagesRef.current = loadedPackagesRef.current.filter((p) => p.repo.spec !== repoSpec);
       setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
@@ -2247,7 +2275,7 @@ export function App() {
           !isObsMode &&
           shouldFlushCastStorageOnAutoLoadComplete(pending.source, hadError, pending.hydratedAny)
         ) {
-          storeCast(stageCastRef.current);
+          storeCast(portableCast(stageCastRef.current));
         }
       }
     );
@@ -2803,11 +2831,15 @@ export function App() {
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => {
       if (id === targetCharacterId) {
+        characterSelectionChanged.current = true;
+        ++localImportSelection.current;
         if (loadError) retryCharacterLoad();
         return;
       }
       const nextPack = findCharacterPack(id);
       if (!nextPack) return;
+      characterSelectionChanged.current = true;
+      ++localImportSelection.current;
       rigLoadControllerRef.current?.abort();
       rigLoadControllerRef.current = null;
       window.clearTimeout(toastTimerRef.current);
@@ -2845,12 +2877,13 @@ export function App() {
   );
 
   const commitImportedLocalPacks = useCallback(
-    (packs: readonly CharacterPack[]) => {
+    (packs: readonly CharacterPack[], select = true) => {
       const deduped = deduplicateLocalCharacterPacks(packs);
       registerRemoteCharacterPacks(deduped);
       setLocalCharacterPacks(getLocalCharacterPacks());
       if (deduped.length > 0) {
-        handleSelectCharacter(deduped[0].id);
+        if (select) handleSelectCharacter(deduped[0].id);
+        if (petOpenRef.current || petBusyRef.current) return;
         const names = deduped.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
         showToast(LOCAL_PACK_TOAST_COPY[localeRef.current].localPackLoadedToast(names));
       }
@@ -2858,20 +2891,19 @@ export function App() {
     [handleSelectCharacter, showToast]
   );
 
-  const handleImportLocalCharacterZip = useCallback(
-    async (file: File) => {
+  const handleImportLocalCharacter = useCallback(
+    async (source: File | FileList) => {
+      const selection = ++localImportSelection.current;
       const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterZip(file, reserved);
-      commitImportedLocalPacks(packs);
-    },
-    [commitImportedLocalPacks]
-  );
-
-  const handleImportLocalCharacterFolder = useCallback(
-    async (files: FileList) => {
-      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterFolder(files, reserved);
-      commitImportedLocalPacks(packs);
+      const packs = await (source instanceof File
+        ? loadLocalCharacterZip(source, reserved)
+        : loadLocalCharacterFolder(source, reserved));
+      if (unmountedRef.current) {
+        for (const pack of packs) pack.localSource?.revoke();
+        return;
+      }
+      // Keep the packs available without replacing a newer choice on stage.
+      commitImportedLocalPacks(packs, selection === localImportSelection.current);
     },
     [commitImportedLocalPacks]
   );
@@ -2902,6 +2934,16 @@ export function App() {
           const deduped = deduplicateLocalCharacterPacks(packs);
           registerRemoteCharacterPacks(deduped);
           setLocalCharacterPacks(getLocalCharacterPacks());
+          const query = initialQueryRef.current;
+          const local = query.rawCharParam ? deduped.find((pack) => pack.id === query.rawCharParam) : undefined;
+          const canSelect =
+            !characterSelectionChanged.current &&
+            targetCharacterIdRef.current === query.charId &&
+            !petOpenRef.current &&
+            !petBusyRef.current;
+          if (local && canSelect) {
+            setTargetCharacterId(local.id);
+          }
         }
         if (failures.length > 0) {
           console.warn('[avatars] some packs failed to load', failures);
@@ -3973,6 +4015,8 @@ export function App() {
   }, [showToast]);
 
   const handleCopyShareUrl = useCallback(() => {
+    if (isTabOnlyCharacter(activePack)) return showToast(t.sharePrivateLead);
+    const cast = portableCast(stageCast);
     const shareUrl = buildStudioShareUrl({
       baseHref: window.location.href,
       characterId: activePack.id,
@@ -3983,7 +4027,7 @@ export function App() {
       backgroundStyle: renderOptions.backgroundStyle,
       backgroundColorId: renderOptions.backgroundColorId,
       stageThemeKey: visibleStageTheme?.key,
-      encodedCast: stageCast.guests.length > 0 ? encodeCast(stageCast) : null,
+      encodedCast: cast.guests.length > 0 ? encodeCast(cast) : null,
       loadedPackageSpecs: loadedPackages.map((p) => p.repo.spec),
       activeAccessoryRepo,
       holoCardOpen,
@@ -3991,26 +4035,31 @@ export function App() {
     });
     const importedCard = holoCardOpen && (holoCardSettings.subjectMode === 'imported' || holoCardSettings.bgPreset === 'custom');
     const localMedia = importedCard || renderOptions.backgroundStyle === 'image' || musicChoice === 'custom' || wornAccessories.length > 0;
-    void copyStudioLink(shareUrl, t.shareLink, t.toastShareCopied, localMedia ? t.shareLocalNote : undefined);
+    const note = [cast !== stageCast && t.sharePrivateGuests, localMedia && t.shareLocalNote].filter(Boolean).join(' ');
+    void copyStudioLink(shareUrl, t.shareLink, t.toastShareCopied, note || undefined);
   }, [
     activeAccessoryRepo,
     visibleStageTheme,
     holoCardOpen,
     holoCardSettings,
     loadedPackages,
+    portableCast,
     renderOptions.backgroundColorId,
     renderOptions.backgroundStyle,
     renderOptions.panX,
     renderOptions.panY,
     renderOptions.zoom,
     copyStudioLink,
+    showToast,
     stageCast,
     t.shareLink,
     t.toastShareCopied,
     t.shareLocalNote,
+    t.sharePrivateLead,
+    t.sharePrivateGuests,
     musicChoice,
     wornAccessories.length,
-    activePack.id,
+    activePack,
     trackingMode,
   ]);
 
@@ -6429,8 +6478,8 @@ export function App() {
             }}
             onUnloadRepo={handleUnloadPackageRepo}
             localCharacterPacks={localCharacterPacks}
-            onImportLocalCharacterZip={handleImportLocalCharacterZip}
-            onImportLocalCharacterFolder={handleImportLocalCharacterFolder}
+            onImportLocalCharacterZip={handleImportLocalCharacter}
+            onImportLocalCharacterFolder={handleImportLocalCharacter}
             onOpenLayerAssembler={() => setAssemblerOpen(true)}
             onUnloadLocalCharacterPack={handleUnloadLocalCharacterPack}
             activeCharacterId={activePack.id}
@@ -6448,6 +6497,7 @@ export function App() {
             }}
             worn={wornAccessories}
             onChangeWorn={setWornAccessories}
+            onTakeOff={takeOffAccessory}
             activeMotionKey={activeMotionKey}
             onPlayMotion={(motion: DeclarativeMotionPreset) => {
               activePluginMotionRef.current = {
