@@ -846,7 +846,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
               onChange={(e) => changeQuery(e.target.value)}
               placeholder={t.commandSearchPlaceholder}
               aria-label={t.commandSearchPlaceholder}
-              className="min-w-0 flex-1 bg-transparent text-base sm:text-[13.5px] font-medium outline-none placeholder:text-[var(--md-sys-color-on-surface-variant)]"
+              className="min-w-0 flex-1 bg-transparent text-base lg:text-[13.5px] font-medium outline-none placeholder:text-[var(--md-sys-color-on-surface-variant)]"
               style={{ color: 'var(--md-sys-color-on-surface)' }}
             />
             {query && (
@@ -966,7 +966,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="hidden lg:flex items-center gap-1.5 shrink-0">
                         {item.shortcut && <kbd className="studio-kbd">{item.shortcut}</kbd>}
                         {selected && <CornerDownLeft className="w-3.5 h-3.5 opacity-75" />}
                       </div>

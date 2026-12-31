@@ -378,6 +378,7 @@ export interface TranslationDict {
   head9AxisOffHint: string;
   // Command palette
   commandPalette: string;
+  mobileSearch: string;
   commandSearchPlaceholder: string;
   commandEmpty: string;
   commandHint: string;
@@ -772,6 +773,7 @@ const ZH_CN: TranslationDict = {
   head9AxisFallbackHint: '当前模型未配置九轴数据，已自动回退三轴头部',
   head9AxisOffHint: '已切换至标准三轴头部',
   commandPalette: '命令菜单',
+  mobileSearch: '搜索',
   commandSearchPlaceholder: '搜索工具、表情或参数…',
   commandEmpty: '未找到匹配的命令',
   commandHint: '命令菜单 (⌘K / Ctrl+K)',
@@ -1255,6 +1257,7 @@ const ZH_TW: TranslationDict = {
   head9AxisFallbackHint: '目前模型未配置九軸資料，已自動回退三軸頭部',
   head9AxisOffHint: '已切換至標準三軸頭部',
   commandPalette: '命令選單',
+  mobileSearch: '搜尋',
   commandSearchPlaceholder: '搜尋工具、表情或參數…',
   commandEmpty: '找不到相符的命令',
   commandHint: '命令選單 (⌘K / Ctrl+K)',
@@ -1738,6 +1741,7 @@ const EN: TranslationDict = {
   head9AxisFallbackHint: 'Model lacks 9-axis head data; using 3-axis fallback',
   head9AxisOffHint: 'Using standard 3-axis head',
   commandPalette: 'Commands',
+  mobileSearch: 'Search',
   commandSearchPlaceholder: 'Search tools, expressions or parameters…',
   commandEmpty: 'No matching commands found',
   commandHint: 'Commands (⌘K / Ctrl+K)',
@@ -2221,6 +2225,7 @@ const JA: TranslationDict = {
   head9AxisFallbackHint: '9軸データ未対応のため3軸へ自動フォールバック中',
   head9AxisOffHint: '標準の3軸頭部を使用中',
   commandPalette: 'コマンド',
+  mobileSearch: '検索',
   commandSearchPlaceholder: 'ツール・表情・パラメータを検索…',
   commandEmpty: '一致するコマンドがありません',
   commandHint: 'コマンド (⌘K / Ctrl+K)',
@@ -2704,6 +2709,7 @@ const KO: TranslationDict = {
   head9AxisFallbackHint: '9축 데이터가 없어 3축으로 자동 폴백 중',
   head9AxisOffHint: '표준 3축 머리 사용 중',
   commandPalette: '명령 메뉴',
+  mobileSearch: '검색',
   commandSearchPlaceholder: '도구, 표정, 파라미터 검색…',
   commandEmpty: '일치하는 명령이 없습니다',
   commandHint: '명령 메뉴 (⌘K / Ctrl+K)',

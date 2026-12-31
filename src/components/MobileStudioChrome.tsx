@@ -299,9 +299,11 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           />
         </div>
 
-        <button type="button" aria-label={t.commandPalette} aria-haspopup="dialog" onClick={onSearch}
-          className="md3-interactive size-11 grid place-items-center rounded-full">
-          <Search size={19} />
+        <button type="button" aria-label={`${t.mobileSearch} · ${t.commandPalette}`} aria-haspopup="dialog"
+          aria-keyshortcuts="Meta+k Control+k" onClick={onSearch}
+          className="md3-interactive flex items-center gap-1.5 shrink-0 h-11 px-3 rounded-full text-[13px] font-medium bg-[var(--md-sys-color-surface-container)]">
+          <Search size={17} />
+          {t.mobileSearch}
         </button>
         <button type="button" data-tour="quick-actions" aria-label={t.moreTools} aria-haspopup="dialog"
           onClick={onOpenTools} className="studio-more md3-interactive">

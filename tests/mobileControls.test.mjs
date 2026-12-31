@@ -33,6 +33,11 @@ test('mobile stage keeps core controls and moves secondary actions to More in ev
       assert.ok(tools.includes(label), id + ' missing ' + label);
       assert.ok(!home.includes(label), id + ' duplicate ' + label);
     }
+    const editing = render(MobileStudioChrome, { ...stage, activeSheet: 'expr', outfitAccessoryIds: [], characterProps: [] });
+    for (const view of [home, editing]) {
+      assert.ok(view.includes(copy.mobileSearch) && view.includes(copy.commandPalette), id);
+      assert.ok(!view.includes('Ctrl+K') && !view.includes('⌘K'), id);
+    }
     assert.ok(render(MobileStudioChrome, { ...stage, cameraStarting: true }).includes(copy.cancelTracking), id);
     assert.ok(render(MobileStudioChrome, { ...stage, webcamActive: true }).includes(copy.stopTracking), id);
   }
