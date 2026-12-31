@@ -3,8 +3,11 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
   Check, Copy, Camera, ChevronDown, CircleHelp, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
-  Moon, Music2, Ribbon, Sun, Upload, Users, X,
+  Gem, Images, Moon, Music2, Ribbon, SquareDashedMousePointer, Sun, Upload, Users, WandSparkles, X,
 } from 'lucide-react';
+import { LanguageSwitcher } from './LanguageSwitcher';
+import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
+import { REGION_FEEDBACK_BUTTON_LABEL } from './regionFeedbackLabels';
 import { useI18n } from '../i18n/translations';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import { STAGE_COPY } from '../stage/stageI18n';
@@ -44,6 +47,13 @@ interface Props {
   onTheme: () => void;
   onHide: () => void;
   onTour: () => void;
+  onHoloCard: () => void;
+  onSarCard: () => void;
+  onWorkshop: () => void;
+  onFeedback?: () => void;
+  feedbackCount: number;
+  onSource: () => void;
+  onOpenGroup: () => void;
   onClose: () => void;
 }
 
@@ -168,6 +178,8 @@ export function StudioTools(p: Props) {
           <button type="button" data-accessory-library-toggle="" onClick={() => run(p.onAccessories)}>
             <Ribbon />{ACCESSORY_COPY[locale].button} · {p.accessoryCount}
           </button>
+          <button type="button" onClick={() => run(p.onHoloCard)}><Gem />{t.holoCardMode}</button>
+          <button type="button" onClick={() => run(p.onSarCard)}><WandSparkles />{SAR_CARD_COPY[locale].button}</button>
           <label className="col-span-full"><Music2 />{t.music}
             <span className="text-[var(--md-sys-color-on-surface-variant)]">
               {p.music === 'off' ? t.musicOff : p.music === 'custom' ? t.musicCustom : t.musicDefault}
@@ -197,6 +209,13 @@ export function StudioTools(p: Props) {
       <p className="text-xs mt-2 text-[var(--md-sys-color-on-surface-variant)]">{t.lookHint}</p>
       <h3>{t.displaySettings}</h3>
       <div className="tool-grid">
+        {p.mobile && <>
+          <LanguageSwitcher expanded />
+          <button type="button" disabled={!p.onFeedback} onClick={() => p.onFeedback && run(p.onFeedback)}>
+            <SquareDashedMousePointer />{REGION_FEEDBACK_BUTTON_LABEL[locale]}
+            {p.feedbackCount > 0 && <span className="quick-count">{p.feedbackCount}</span>}
+          </button>
+        </>}
         <button type="button" onClick={p.onTheme}>{p.theme === 'dark' ? <Sun /> : <Moon />}{t.toggleTheme}</button>
         <button type="button" aria-pressed={p.render.showMeshWireframe}
           onClick={() => run(() => p.onRender({ showMeshWireframe: !p.render.showMeshWireframe }))}>
@@ -206,8 +225,20 @@ export function StudioTools(p: Props) {
         <button type="button" onClick={() => run(p.onTour)}><CircleHelp />{t.tourReplay}</button>
       </div>
       <h3>{t.communityLinks} {p.online && <span className="font-normal"> · {p.online}</span>}</h3>
+      {p.mobile && <div className="tool-grid mb-2">
+        <button type="button" onClick={() => run(p.onWorkshop)}><Images />{t.tourWorkshopTitle}</button>
+        {import.meta.env.VITE_SOURCE_ZIP && (
+          <button type="button" onClick={() => run(p.onSource)} aria-haspopup="dialog" aria-label={t.sourceZipHint}>
+            <Download />{t.sourceZip} ZIP
+          </button>
+        )}
+      </div>}
       <div className="tool-links">
-        {sources.map(([href, name, title, icon]) => (
+        {sources.map(([href, name, title, icon]) => p.mobile && href === QQ_GROUP_URL ? (
+          <button key={href} type="button" aria-haspopup="dialog" aria-label={t.qqSupportTitle} onClick={() => run(p.onOpenGroup)}>
+            {icon}{name}
+          </button>
+        ) : (
           <a key={href} href={href} target="_blank" rel="noopener noreferrer" title={title} aria-label={title}>
             {icon}{name}
           </a>

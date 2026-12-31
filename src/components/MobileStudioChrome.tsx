@@ -5,8 +5,8 @@ import {
   Ellipsis,
   Eye,
   FlipHorizontal2,
-  Gem,
-  WandSparkles,
+  ChevronDown,
+  Search,
   Hand,
   Layers,
   Maximize2,
@@ -29,7 +29,7 @@ import {
   AlertCircle,
   CheckCircle2,
 } from 'lucide-react';
-import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
+import { OptionMenu } from './OptionMenu';
 import {
   VOWEL_PRESETS,
   type CharacterId,
@@ -74,8 +74,6 @@ import {
   LiveParamSliderRow,
   PhysicsEditor,
 } from './StudioEditors';
-import { LanguageSwitcher } from './LanguageSwitcher';
-import { WorkshopShelf } from './WorkshopShelf';
 
 export type MobileSheetId =
   | 'expr'
@@ -108,12 +106,8 @@ interface MobileStudioChromeProps {
   onToggleCursorEyesOnly?: () => void;
   gyroActive?: boolean;
   onResetView: () => void;
-  quickActions: React.ReactNode;
+  onSearch: () => void;
   onOpenTools: () => void;
-  holoCardOpen?: boolean;
-  onToggleHoloCard?: () => void;
-  sarCardOpen?: boolean;
-  onToggleSarCard?: () => void;
   // Expressions & vowels
   activeExpressionId: string;
   onSelectExpression: (id: string) => void;
@@ -163,12 +157,12 @@ interface MobileStudioChromeProps {
   cubismExportBusy: boolean;
 }
 
-const MODE_ITEMS: Array<{ id: TrackingMode; label: string; icon: React.ReactNode }> = [
-  { id: 'cursor', label: '跟随', icon: <Hand className="w-3.5 h-3.5" /> },
-  { id: 'gyro', label: '重力', icon: <Compass className="w-3.5 h-3.5" /> },
-  { id: 'demo', label: '演示', icon: <Sparkles className="w-3.5 h-3.5" /> },
-  { id: 'webcam', label: '面捕', icon: <Video className="w-3.5 h-3.5" /> },
-  { id: 'manual', label: '手动', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+const MODE_ITEMS: Array<{ id: TrackingMode; icon: React.ReactNode }> = [
+  { id: 'cursor', icon: <Hand className="w-3.5 h-3.5" /> },
+  { id: 'gyro', icon: <Compass className="w-3.5 h-3.5" /> },
+  { id: 'demo', icon: <Sparkles className="w-3.5 h-3.5" /> },
+  { id: 'webcam', icon: <Video className="w-3.5 h-3.5" /> },
+  { id: 'manual', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
 ];
 
 
@@ -212,12 +206,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onToggleCursorEyesOnly,
   gyroActive = false,
   onResetView,
-  quickActions,
+  onSearch,
   onOpenTools,
-  holoCardOpen = false,
-  onToggleHoloCard,
-  sarCardOpen = false,
-  onToggleSarCard,
   activeExpressionId,
   onSelectExpression,
   extraExpressions,
@@ -277,6 +267,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   const cameraActive = webcamActive ?? telemetry.active;
   const showPiP = cameraActive;
   const pipExpanded = activeSheet === 'tracking';
+  const mode = MODE_ITEMS.find((item) => item.id === trackingMode);
 
   const handleHeaderTouchStart = (e: React.TouchEvent) => {
     sheetDragStartY.current = e.touches[0].clientY;
@@ -296,12 +287,10 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
       {/* 1. Compact Apple HIG Mobile Top Bar */}
       <header
         data-tour="header"
-        data-editing={!!activeSheet || auxiliaryOpen || undefined}
-        data-camera={showPiP || undefined}
-        className="studio-mobile-header pointer-events-auto fixed left-2.5 right-2.5 z-30 h-12 px-2.5 rounded-[16px] hig-material flex items-center justify-between gap-1.5 overflow-visible"
+        className="studio-mobile-header pointer-events-auto fixed left-2.5 right-2.5 z-30 h-12 px-2.5 rounded-[16px] hig-material flex items-center gap-1.5 overflow-visible"
         style={{ top: 'max(8px, env(safe-area-inset-top))' }}
       >
-        <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex flex-1 items-center gap-1.5 min-w-0">
           <CharacterSwitcher
             activeCharacterId={activeCharacterId}
             onSelectCharacter={onSelectCharacter}
@@ -310,48 +299,14 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           />
         </div>
 
-        {quickActions}
-        <div className="flex items-center gap-1 shrink-0">
-        {onToggleHoloCard && (
-          <button
-            type="button"
-            onClick={onToggleHoloCard}
-            aria-pressed={holoCardOpen}
-            aria-label={t.holoCardModeTooltip}
-            data-tooltip={t.holoCardModeTooltip}
-            className="md3-interactive w-11 h-11 rounded-full flex items-center justify-center cursor-pointer"
-            style={{
-              background: holoCardOpen
-                ? 'var(--md-sys-color-primary)'
-                : 'var(--md-sys-color-surface-container)',
-              color: holoCardOpen
-                ? 'var(--md-sys-color-on-primary)'
-                : 'var(--md-sys-color-on-surface)',
-            }}
-          >
-            <Gem className="w-5 h-5" />
-          </button>
-        )}
-        {onToggleSarCard && (
-          <button
-            type="button"
-            onClick={onToggleSarCard}
-            aria-pressed={sarCardOpen}
-            aria-label={SAR_CARD_COPY[locale].tooltip}
-            data-tooltip={SAR_CARD_COPY[locale].tooltip}
-            className="md3-interactive w-11 h-11 rounded-full flex items-center justify-center cursor-pointer"
-            style={{
-              background: sarCardOpen ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container)',
-              color: sarCardOpen ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface)',
-            }}
-          >
-            <WandSparkles className="w-5 h-5" />
-          </button>
-        )}
-          <LanguageSwitcher />
-          <button type="button" aria-label={t.moreTools} aria-haspopup="dialog" onClick={onOpenTools}
-            className="studio-more md3-interactive"><Ellipsis size={20} /></button>
-        </div>
+        <button type="button" aria-label={t.commandPalette} aria-haspopup="dialog" onClick={onSearch}
+          className="md3-interactive size-11 grid place-items-center rounded-full">
+          <Search size={19} />
+        </button>
+        <button type="button" data-tour="quick-actions" aria-label={t.moreTools} aria-haspopup="dialog"
+          onClick={onOpenTools} className="studio-more md3-interactive">
+          <Ellipsis size={20} />
+        </button>
       </header>
 
       {/* 2. Persistent Webcam / Privacy Landmarks Floating PiP (NEVER unmounts <video>!) */}
@@ -434,52 +389,36 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
         )}
       </div>
 
-      {!activeSheet && !auxiliaryOpen && !holoCardOpen && (
-        <WorkshopShelf placement="mobile" />
-      )}
-
-      {/* 3. Quick Floating Mode Switcher Pill (visible when no bottom sheet is open) */}
+      {/* Keep mode changes and stopping the camera reachable without an editor. */}
       {!activeSheet && !auxiliaryOpen && (
         <div
           data-tour="hud"
           className="mobile-modes pointer-events-auto fixed left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5"
           style={{ bottom: 'calc(max(10px, env(safe-area-inset-bottom)) + 68px)' }}
         >
-          <div
-            className="flex items-center p-1 rounded-full hig-material gap-0.5"
-            role="group"
-            aria-label={t.trackingMode}
-          >
-            {MODE_ITEMS.map((item) => {
-              const active = trackingMode === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={active}
-                  aria-label={getModeLabel(item.id, true)}
-                  onClick={() => onChangeMode(item.id)}
-                  className="md3-interactive relative flex items-center gap-1 px-2.5 h-8 rounded-full text-[11px] font-medium cursor-pointer whitespace-nowrap"
-                  style={{
-                    background: active ? 'var(--md-sys-color-primary)' : 'transparent',
-                    color: active
-                      ? 'var(--md-sys-color-on-primary)'
-                      : 'var(--md-sys-color-on-surface-variant)',
-                  }}
-                >
-                  {item.icon}
-                  <span className="truncate">{getModeLabel(item.id, true)}</span>
-                  {item.id === 'gyro' && gyroActive && (
-                    <span
-                      className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full"
-                      style={{ background: active ? '#6EF24C' : '#238626' }}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
+          <OptionMenu
+            ariaLabel={`${t.trackingMode} · ${getModeLabel(trackingMode)}`}
+            icon={<>
+              {mode?.icon}
+              {trackingMode === 'gyro' && gyroActive && <span className="size-1.5 rounded-full bg-green-600" />}
+              <span>{getModeLabel(trackingMode, true)}</span>
+              <ChevronDown size={15} />
+            </>}
+            highlighted
+            items={MODE_ITEMS.map(({ id }) => ({
+              id,
+              label: getModeLabel(id),
+              active: trackingMode === id,
+              onSelect: () => onChangeMode(id),
+            }))}
+          />
+          {(cameraStarting || cameraActive) && (
+            <button type="button" onClick={onToggleCamera}
+              aria-label={cameraStarting ? t.cancelTracking : t.stopTracking}
+              className="md3-interactive rounded-full grid place-items-center bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)]">
+              <VideoOff size={18} />
+            </button>
+          )}
           {trackingMode === 'cursor' && onToggleCursorEyesOnly && (
             <button
               type="button"

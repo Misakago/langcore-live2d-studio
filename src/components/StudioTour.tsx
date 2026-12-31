@@ -13,13 +13,13 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
   const { t } = useI18n();
   const steps = useMemo(() => [
     { id: 'header', title: t.tourHeaderTitle, body: t.tourHeaderBody },
-    { id: 'quick-actions', title: t.tourQuickTitle, body: t.tourQuickBody },
+    { id: 'quick-actions', title: t.tourQuickTitle, body: isMobile ? t.tourMobileToolsBody : t.tourQuickBody },
     ...(!isMobile ? [{ id: 'dock', title: t.tourDockTitle, body: t.tourDockBody }] : []),
     { id: 'stage', title: t.tourStageTitle, body: isMobile ? t.tourTouchBody : t.tourStageBody },
     ...(!isMobile ? [{ id: 'inspector', title: t.tourInspectorTitle, body: t.tourInspectorBody }] : []),
     { id: 'hud', title: t.tourHudTitle, body: isMobile ? t.tourMobileHudBody : t.tourHudBody },
     ...(isMobile ? [{ id: 'tabs', title: t.tourTabsTitle, body: t.tourTabsBody }] : []),
-    { id: 'workshop', title: t.tourWorkshopTitle, body: t.tourWorkshopBody },
+    ...(!isMobile ? [{ id: 'workshop', title: t.tourWorkshopTitle, body: t.tourWorkshopBody }] : []),
   ], [isMobile, t]);
   const dialog = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState(0);

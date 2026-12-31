@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useI18n, type Locale } from '../i18n/translations';
 import {
-  WORKSHOP_LAYOUT,
   buildWorkshopPanelStyle,
   resolveWorkshopEscapeAction,
   shouldDismissWorkshopOnOutsidePointerDown,
@@ -104,10 +103,9 @@ const COPY: Record<Locale, Copy> = {
   },
 };
 
-interface WorkshopShelfProps {
-  placement: 'desktop' | 'mobile';
-  onOpenChange?: (open: boolean) => void;
-}
+type WorkshopShelfProps =
+  | { placement: 'desktop' }
+  | { placement: 'mobile'; onClose: () => void };
 
 function readViewportHeight(): number {
   if (typeof window === 'undefined') return 900;
@@ -121,20 +119,20 @@ function hasBlockingExternalModal(): boolean {
   return Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
 }
 
-export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenChange }) => {
+export const WorkshopShelf: React.FC<WorkshopShelfProps> = (props) => {
+  const { placement } = props;
   const { locale } = useI18n();
   const copy = COPY[locale];
-  const [open, setOpen] = useState(false);
+  const [desktopOpen, setDesktopOpen] = useState(false);
+  const open = placement === 'mobile' || desktopOpen;
+  const closeDesktop = React.useCallback(() => setDesktopOpen(false), []);
+  const close = props.placement === 'mobile' ? props.onClose : closeDesktop;
   const [promptOpen, setPromptOpen] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(readViewportHeight);
   const pillRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const restoreFocusRef = useRef(false);
-
-  useEffect(() => {
-    onOpenChange?.(open);
-  }, [open, onOpenChange]);
 
   useLayoutEffect(() => {
     if (!open && restoreFocusRef.current) {
@@ -174,7 +172,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
         event.preventDefault();
         event.stopPropagation();
         restoreFocusRef.current = true;
-        setOpen(false);
+        close();
       }
     };
 
@@ -189,7 +187,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
           hasExternalModal: !promptOpen && hasBlockingExternalModal(),
         })
       ) {
-        setOpen(false);
+        close();
       }
     };
 
@@ -199,7 +197,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open, promptOpen]);
+  }, [open, promptOpen, close]);
 
   useLayoutEffect(() => {
     if (placement !== 'desktop' || open) return;
@@ -221,28 +219,23 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
     };
   }, [placement, open, locale, copy.hint, copy.title]);
 
-  const mobileBottom = `calc(max(${WORKSHOP_LAYOUT.mobileMinSafeBottomPx}px, env(safe-area-inset-bottom)) + ${WORKSHOP_LAYOUT.mobileDockedBottomOffsetPx}px)`;
-
   if (!open) {
     return (
       <div
         ref={pillRef}
         data-tour="workshop"
-        className={placement === 'desktop' ? 'desktop-workshop pointer-events-auto fixed bottom-4 left-3 z-40' : 'mobile-workshop pointer-events-auto fixed left-2.5 z-40'}
-        style={placement === 'mobile' ? { bottom: mobileBottom } : undefined}
+        className="desktop-workshop pointer-events-auto fixed bottom-4 left-3 z-40"
       >
         <button
           ref={triggerRef}
           type="button"
           onClick={() => {
             setViewportHeight(readViewportHeight());
-            setOpen(true);
+            setDesktopOpen(true);
           }}
           aria-expanded={false}
           aria-label={`${copy.title}. ${copy.hint}`}
-          className={`md3-interactive rounded-full flex items-center cursor-pointer max-w-[calc(100vw-20px)] ${
-            placement === 'mobile' ? 'h-11 pl-1 pr-3.5 gap-2' : 'h-12 pl-1.5 pr-4 gap-2.5'
-          }`}
+          className="md3-interactive rounded-full flex items-center cursor-pointer max-w-[calc(100vw-20px)] h-12 pl-1.5 pr-4 gap-2.5"
           style={{
             background: 'var(--md-sys-color-primary)',
             color: 'var(--md-sys-color-on-primary)',
@@ -255,9 +248,9 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
                 key={piece.key}
                 src={piece.src}
                 alt=""
-                className={`rounded-full object-cover ${placement === 'mobile' ? 'w-7 h-7' : 'w-8 h-8'}`}
+                className="rounded-full object-cover w-8 h-8"
                 style={{
-                  marginLeft: index === 0 ? 0 : placement === 'mobile' ? -8 : -10,
+                  marginLeft: index === 0 ? 0 : -10,
                   boxShadow: '0 0 0 2px var(--md-sys-color-primary)',
                 }}
                 draggable={false}
@@ -266,9 +259,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
           </span>
           <span className="text-left leading-tight min-w-0">
             <span className="block text-[13px] font-semibold tracking-[-0.01em] truncate">{copy.title}</span>
-            {placement === 'desktop' && (
-              <span className="block text-[10.5px] font-medium opacity-80 truncate">{copy.hint}</span>
-            )}
+            <span className="block text-[10.5px] font-medium opacity-80 truncate">{copy.hint}</span>
           </span>
         </button>
       </div>
@@ -286,7 +277,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
         copy={copy}
         promptOpen={promptOpen}
         onPromptOpenChange={setPromptOpen}
-        onClose={() => setOpen(false)}
+        onClose={close}
       />
     </Suspense>
   );
