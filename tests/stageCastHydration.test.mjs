@@ -454,5 +454,16 @@ test('isTabOnlyCharacter and filterPortableCast strip tab-local actors while pre
 
   const allLocal = decodeCastWithResolver('_~-0.34~0.00~1.00~l,local-zip~0.34~0.00~1.00~l', reg.resolve);
   assert.ok(allLocal);
-  assert.deepEqual(filterPortableCast(allLocal, (id) => id === 'local-zip'), createSoloCast());
+  const filteredSolo = filterPortableCast(allLocal, (id) => id === 'local-zip');
+  assert.deepEqual(filteredSolo, createSoloCast());
+  // Encoding the filtered solo cast overrides a recipient's unrelated stored cast in localStorage.
+  const soloPlan = createInitialCastHydrationPlan({
+    rawUrlCast: encodeCast(filteredSolo),
+    rawStoredCast: '_~-0.34~0.00~1.00~l,sori~0.34~0.00~1.00~l',
+    isObsMode: false,
+    hasInitialPackages: false,
+    resolvePackId: reg.resolve,
+  });
+  assert.deepEqual(soloPlan.initialCast, createSoloCast());
+  assert.equal(soloPlan.pending, null);
 });

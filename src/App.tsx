@@ -261,6 +261,7 @@ import {
   accessoryPartGeometry,
   accessoryPartId,
   augmentRigManifest,
+  fitAccessoryDimensions,
   parseWorn,
   serializeWorn,
   snapshotRigForExport,
@@ -2168,7 +2169,9 @@ export function App() {
             // Refresh the artwork without resetting placement or re-wearing an item removed during startup.
             let next = prev.map((worn) => {
               const item = resolvedAccessories.find((acc) => acc.key === worn.key);
-              return item ? { ...item, placement: worn.placement, anchor: worn.anchor } : worn;
+              return item
+                ? fitAccessoryDimensions({ ...item, placement: worn.placement, anchor: worn.anchor })
+                : worn;
             });
             if (!opts?.autoWear) return next;
             for (const acc of resolvedAccessories) {
@@ -4027,7 +4030,7 @@ export function App() {
       backgroundStyle: renderOptions.backgroundStyle,
       backgroundColorId: renderOptions.backgroundColorId,
       stageThemeKey: visibleStageTheme?.key,
-      encodedCast: cast.guests.length > 0 ? encodeCast(cast) : null,
+      encodedCast: cast.guests.length > 0 || cast !== stageCast ? encodeCast(cast) : null,
       loadedPackageSpecs: loadedPackages.map((p) => p.repo.spec),
       activeAccessoryRepo,
       holoCardOpen,

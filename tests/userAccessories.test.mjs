@@ -11,6 +11,7 @@ import {
   accessoryPartGeometry,
   accessoryPartId,
   augmentRigManifest,
+  fitAccessoryDimensions,
   generateLocalAccessoryKey,
   parseWorn,
   rigEyeUnit,
@@ -185,4 +186,22 @@ test('persistence keeps published accessories only and rejects tampered entries'
   assert.equal(cleaned.length, 1);
   assert.equal(cleaned[0].name, 'img src=x');
   assert.equal(cleaned[0].src, '/api/accessories/a1b2c3d4e5f60718/image');
+});
+
+test('fitAccessoryDimensions normalizes oversized refreshed accessories so serializeWorn/parseWorn preserves them', () => {
+  const oversized = worn({
+    key: 'a1b2c3d4e5f60718',
+    libraryId: null,
+    src: 'https://raw.githubusercontent.com/example/pack/main/pin.png',
+    anchor: 'head',
+    placement: { x: 0.2, y: -0.1, size: 1.3 },
+    width: 1024,
+    height: 512,
+  });
+  assert.deepEqual(parseWorn(serializeWorn([oversized])), []);
+  const refreshed = fitAccessoryDimensions(oversized);
+  assert.equal(refreshed.width, ACCESSORY_LIMITS.maxDimension);
+  assert.equal(refreshed.height, Math.round(ACCESSORY_LIMITS.maxDimension / 2));
+  const restored = parseWorn(serializeWorn([refreshed]));
+  assert.deepEqual(restored, [refreshed]);
 });
