@@ -15,6 +15,25 @@ function extractRuleBody(css, selector) {
   return match[2];
 }
 
+// The source ZIP ships without the card art.
+test('the default card art is small and every referenced file exists', { skip: !fs.existsSync(path.join(ROOT, 'public/sar-card')) }, () => {
+  const names = [...stageTsx.matchAll(/ASSET_BASE \+ '([^']+)'/g)].map((m) => m[1]);
+  assert.equal(names.length, 2);
+  const sarCardDir = path.join(ROOT, 'public/sar-card');
+  assert.deepEqual(
+    fs.readdirSync(sarCardDir).sort(),
+    [...names].sort(),
+    'public/sar-card must contain only the referenced card art files'
+  );
+  for (const name of names) {
+    const { size } = fs.statSync(path.join(sarCardDir, name));
+    assert.ok(size > 0 && size <= 400 * 1024, `${name} is ${size} bytes`);
+  }
+  const viteConfig = fs.readFileSync(path.join(ROOT, 'config/vite.config.ts'), 'utf8');
+  const checked = [...viteConfig.matchAll(/public\/sar-card\/([\w.]+)/g)].map((m) => m[1]);
+  assert.deepEqual(checked, names, 'HAS_SAR_ART must check the files the card loads');
+});
+
 test('SarCardStage mounts .sar-modal outside .sar-stage (after </main>) with dialog semantics', () => {
   const stageOpenIdx = stageTsx.indexOf('className="sar-stage"');
   assert.ok(stageOpenIdx > 0, 'Expected className="sar-stage" in SarCardStage.tsx');

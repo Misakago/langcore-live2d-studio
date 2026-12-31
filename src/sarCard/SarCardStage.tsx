@@ -400,8 +400,8 @@ export const SarCardStage = memo(function SarCardStage({
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json() as Promise<unknown>;
         }),
-        import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'city.png') : null,
-        import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'pose.png') : null,
+        import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'city.webp') : null,
+        import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'pose.webp') : null,
       ]);
       if (disposed) return;
       const manifest = parseRigManifest(raw, pack.id);
