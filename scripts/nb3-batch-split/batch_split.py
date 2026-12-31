@@ -736,7 +736,7 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
     parts_dir.mkdir(parents=True, exist_ok=True)
     native_dir.mkdir(parents=True, exist_ok=True)
     ref_dir.mkdir(parents=True, exist_ok=True)
-    finals, manifest = [], []
+    finals, manifest, pngs = [], [], []
     for fname, ps, idx, lr in PARTS:
         lay = by_pass[ps][idx]
         nat_lay, nat_box = native_by_pass[ps][idx]
@@ -763,13 +763,13 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
             if fn != "00_background" and np.asarray(im)[..., 3].max() < 16:
                 manifest.append({"file": None, "part": fn, "note": "empty"})
                 continue
-            im.save(parts_dir / f"{fn}.png", optimize=True)
+            pngs.append((im, parts_dir / f"{fn}.png"))
             finals.append((fn, im))
             entry = {"file": f"parts/{fn}.png", "part": fn, "pass": ps, "layer": idx, "bbox": robust_bbox(im) if fn != "00_background" else None}
             if fn != "00_background":
                 nat_im, nat_bounds = extract_native_part(nat_lay, nat_box, (W, H), (CW, CH), src_x_clip=x_clip)
                 if nat_im is not None and nat_bounds is not None:
-                    nat_im.save(native_dir / f"{fn}.png", optimize=True)
+                    pngs.append((nat_im, native_dir / f"{fn}.png"))
                     entry["native_file"] = f"parts_native/{fn}.png"
                     entry["native_size"] = [nat_im.width, nat_im.height]
                     entry["native_scale"] = round(nat_im.width / max(1.0, nat_bounds["w"]), 2)
@@ -778,10 +778,14 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
     for fname, ps, idx in REFS:
         im = by_pass[ps][idx]
         im = im.resize((CW, CH), Image.LANCZOS) if k < 1 else im
-        im.save(ref_dir / f"{fname}.png", optimize=True)
+        pngs.append((im, ref_dir / f"{fname}.png"))
 
-    # ---- restack check + contact sheet
-    _write_review_sheets(src, finals, out, CW, CH, status)
+    # ---- PNG files (Pillow compresses outside the GIL) + restack check + contact sheet
+    with ThreadPoolExecutor(4) as ex:
+        saves = [ex.submit(im.save, path, optimize=True) for im, path in pngs]
+        _write_review_sheets(src, finals, out, CW, CH, status)
+        for saved in saves:
+            saved.result()
     status["parts"] = manifest
     status["seconds"] = round(time.time() - t0)
     _atomic_write_bytes(
