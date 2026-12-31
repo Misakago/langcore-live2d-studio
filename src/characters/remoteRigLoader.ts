@@ -1,6 +1,7 @@
 import { parseGitHubRepoSpec } from '../accessories/githubAccessoryRepo.ts';
 import { PACKAGE_LIMITS } from '../packages/packageProtocol.ts';
 import { parseRigManifest } from 'banana-live2d-player';
+import { parseStudioRig } from './studioRig.ts';
 import { resolveLocalRigAssets } from '../packages/localCharacterPack.ts';
 import { isRecord } from './packSpecParsers.ts';
 import type { CharacterPack, ParsedRigManifest } from './types.ts';
@@ -157,9 +158,9 @@ export async function loadCharacterRigWithFallback<
 
   if (pack.localSource) {
     if (isAborted()) return null;
-    const baseData = parseRigManifest(
+    const baseData = parseStudioRig(
       resolveLocalRigAssets(pack.localSource.rigJson, pack.localSource.assetUrls),
-      pack.id,
+      pack,
       {
         maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
         maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
@@ -221,7 +222,7 @@ export async function loadCharacterRigWithFallback<
     let baseData: ParsedRigManifest;
     let editKey: string;
     try {
-      baseData = parseRigManifest(rawJson, pack.id, source.parseOptions);
+      baseData = parseStudioRig(rawJson, pack, source.parseOptions);
       // Compare the successful rig using the same URL base on both attempts. The renderer
       // still needs the actual CDN's texture URLs and cache hash.
       const comparison = rigForEditKey(rawJson);
