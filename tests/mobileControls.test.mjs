@@ -27,6 +27,10 @@ test('mobile stage keeps core controls and moves secondary actions to More in ev
     let copy;
     render(() => { copy = useI18n().t; return null; });
     const home = render(MobileStudioChrome, stage);
+    const settings = render(MobileStudioChrome, { ...stage, activeSheet: 'tracking', micDevices: [] });
+    assert.ok(home.includes(copy.trackingSettings), id);
+    assert.ok(settings.includes(copy.trackingSettings) && settings.includes(copy.startFrontTracking), id);
+    assert.ok(!home.includes(copy.startFrontTracking), id);
     const tools = render(StudioTools, { mobile: true, render: { backgroundStyle: 'studio' }, music: 'off' });
     assert.ok(home.includes(copy.moreTools) && home.includes(copy.switchCharacter), id);
     for (const label of [copy.holoCardMode, copy.switchLanguage, copy.tourWorkshopTitle, copy.qqSupportTitle, copy.sourceZipHint]) {

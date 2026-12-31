@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Undo2,
   Redo2,
+  Settings2,
   Shield,
   Shirt,
   Sliders,
@@ -177,7 +178,7 @@ const PARAM_GROUPS: Array<{ id: ParamGroupId; title: string }> = [
 
 const DOCK_TABS: Array<{ id: Exclude<MobileSheetId, null>; icon: React.ReactNode }> = [
   { id: 'expr', icon: <Smile className="w-[18px] h-[18px]" /> },
-  { id: 'tracking', icon: <Video className="w-[18px] h-[18px]" /> },
+  { id: 'tracking', icon: <Settings2 className="w-[18px] h-[18px]" /> },
   { id: 'speech', icon: <Volume2 className="w-[18px] h-[18px]" /> },
   { id: 'params', icon: <Sliders className="w-[18px] h-[18px]" /> },
   { id: 'parts', icon: <Layers className="w-[18px] h-[18px]" /> },
@@ -407,7 +408,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             highlighted
             items={MODE_ITEMS.map(({ id }) => ({
               id,
-              label: getModeLabel(id),
+              label: id === 'webcam' && !cameraActive && !cameraStarting ? t.startFrontTracking : getModeLabel(id),
               active: trackingMode === id,
               onSelect: () => onChangeMode(id),
             }))}
@@ -474,7 +475,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
               <div className="flex items-center gap-2">
                 <h2 className="text-[13px] font-semibold leading-tight">
                   {activeSheet === 'expr' && t.expressionsTitle}
-                  {activeSheet === 'tracking' && t.liveTracking}
+                  {activeSheet === 'tracking' && t.trackingSettings}
                   {activeSheet === 'speech' && speechDict.title}
                   {activeSheet === 'params' && t.tabParams}
                   {activeSheet === 'parts' && t.tabParts}
@@ -1044,7 +1045,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             tabItem.id === 'expr'
               ? t.expressions
               : tabItem.id === 'tracking'
-                ? t.tracking
+                ? t.trackingSettings
                 : tabItem.id === 'speech'
                   ? speechDict.tab
                   : tabItem.id === 'params'
