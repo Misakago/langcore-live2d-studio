@@ -6976,7 +6976,7 @@ export function App() {
               showMeshWireframe={renderOptions.showMeshWireframe}
               head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
               customBackground={miniStageCustomBackground}
-              webcamActive={webcamActive || cameraStarting}
+              webcamActive={webcamActive}
               cameraStarting={cameraStarting}
               faceDetected={webcamActive && telemetry.faceDetected}
               autoExpressionEnabled={petAutoExpressionEnabled}
