@@ -177,6 +177,8 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 [Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [新規キャラ互換チェックリスト](./CHARACTER_COMPATIBILITY_CHECKLIST.ja.md) · [FAQ（英語）](./FAQ_REMAKE.en.md) · [リギングガイド](./LIVE2D_BEST_PRACTICES.ja.md) · [顔の向きを変える仕組み（英語）](./FACE_TURN.en.md) · [WebGL2](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) · [Physics3](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)
 
+既存の Studio に直接読み込めるローカルキャラ ZIP（**拡張センター → アクセ & ローカル → パック読込 (.zip)**）を作るには、`pnpm run pack:character -- --pack <pack.json> --model <dir> --out <id>-character.zip`（リポジトリ内のキャラは `--id <id>`）で `pack.json`・`rig.json`・`parts/` テクスチャを `<id>-character.zip` にまとめてください。サイト配布用の `*-static.zip` や素材のみの ZIP は直接読み込めません。
+
 <a name="4-パスのパーツ分割"></a>
 
 ### [4 パスのパーツ分割と確認](../scripts/nb3-batch-split/README.en.md)

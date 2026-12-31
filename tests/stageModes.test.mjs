@@ -502,3 +502,19 @@ test('mobile expression names can wrap to more than one line on narrow sheets', 
   assert.match(button, /\bwrap-anywhere\b/);
   assert.doesNotMatch(button, /\b(?:truncate|whitespace-nowrap|line-clamp-\d+)\b/);
 });
+
+test('single-key Studio shortcuts ignore key repeats while still suppressing default Space scroll', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const start = app.indexOf('if (mod || e.altKey) return;');
+  assert.ok(start > 0, 'expected single-key shortcut modifier guard in App.tsx');
+  const end = app.indexOf("window.addEventListener('keydown', onKey);", start);
+  assert.ok(end > start, 'expected end of global keydown handler in App.tsx');
+  const block = app.slice(start, end);
+
+  const interactiveSpaceIdx = block.indexOf("if (e.key === ' ' && e.target instanceof Element");
+  const repeatGuardIdx = block.indexOf('if (e.repeat) {');
+  const dispatchIdx = block.indexOf('const lower = e.key.toLowerCase();');
+  assert.ok(interactiveSpaceIdx > 0 && repeatGuardIdx > interactiveSpaceIdx && dispatchIdx > repeatGuardIdx);
+  assert.match(block.slice(repeatGuardIdx, dispatchIdx), /if \(e\.key === ' '\) e\.preventDefault\(\);/);
+  assert.doesNotMatch(block.slice(dispatchIdx), /!e\.repeat/);
+});

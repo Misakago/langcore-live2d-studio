@@ -34,7 +34,7 @@ import {
   type PluginPermission,
 } from './packageProtocol.ts';
 import { cleanText, parseDeclarativePluginManifest, parseLocalizedField } from '../plugins/declarativePlugins.ts';
-import { itemFromFile, type SarItem } from '../sarCard/sarPresets.ts';
+import { LIMITS as SAR_CARD_LIMITS, itemFromFile, type SarItem } from '../sarCard/sarPresets.ts';
 
 const FULL_COMMIT_SHA_RE = /^[0-9a-f]{40}$/i;
 const GIT_NULL_SHA = '0000000000000000000000000000000000000000';
@@ -367,37 +367,106 @@ function throwIfAborted(signal?: AbortSignal): void {
 const PACKAGE_FETCH_TIMEOUT_MS = 15_000;
 
 function createAttemptSignal(
-  parent: AbortSignal | undefined,
+  parents: readonly (AbortSignal | undefined)[],
   timeoutMs: number
 ): { signal: AbortSignal; cleanup: () => void } {
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
   const onParentAbort = () => controller.abort();
-  if (parent) {
-    if (parent.aborted) {
-      controller.abort();
-    } else {
-      parent.addEventListener('abort', onParentAbort, { once: true });
-    }
+  for (const parent of parents) {
+    if (parent?.aborted) controller.abort();
+    else parent?.addEventListener('abort', onParentAbort, { once: true });
   }
   return {
     signal: controller.signal,
     cleanup: () => {
       globalThis.clearTimeout(timer);
-      if (parent) parent.removeEventListener('abort', onParentAbort);
+      for (const parent of parents) parent?.removeEventListener('abort', onParentAbort);
     },
   };
 }
 
+class ManifestSizeError extends Error {}
+
+interface ManifestByteBudget {
+  /** Aborted once `received` passes the package limit, which stops every running download of the package. */
+  readonly exceeded: AbortController;
+  received: number;
+}
+
+function packageSizeError(): ManifestSizeError {
+  return new ManifestSizeError(
+    `The JSON files of this package exceed ${PACKAGE_LIMITS.maxTotalManifestBytes / (1024 * 1024)} MiB in total`
+  );
+}
+
+/**
+ * The only place that adds to the package total, so every increase is checked. A file counts once, by its largest
+ * download: when another host sends it again, only bytes beyond `file.counted` are added. Nothing is ever taken
+ * off the total, so files that fail on every host still count.
+ */
+function countReceivedBytes(budget: ManifestByteBudget, file: { counted: number }, size: number): void {
+  if (size <= file.counted) return;
+  budget.received += size - file.counted;
+  file.counted = size;
+  if (budget.received > PACKAGE_LIMITS.maxTotalManifestBytes) {
+    budget.exceeded.abort();
+    throw packageSizeError();
+  }
+}
+
+async function readBoundedText(
+  res: Response,
+  url: string,
+  maxBytes: number,
+  budget: ManifestByteBudget,
+  file: { counted: number },
+  signal: AbortSignal
+): Promise<string> {
+  const tooLarge = () => new ManifestSizeError(`${url} exceeds ${maxBytes / (1024 * 1024)} MiB`);
+  const reader = res.body?.getReader();
+  const cancel = () => void reader?.cancel().catch(() => undefined);
+  // Aborting a fetch does not settle a pending read in every runtime, so the reader is cancelled too.
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    signal.throwIfAborted();
+    if (Number(res.headers.get('content-length')) > maxBytes) throw tooLarge();
+    const decoder = new TextDecoder();
+    let text = '';
+    let size = 0;
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      countReceivedBytes(budget, file, size);
+      if (size > maxBytes) throw tooLarge();
+      text += decoder.decode(value, { stream: true });
+    }
+    // A cancelled reader reports `done`, so the text may be incomplete here.
+    signal.throwIfAborted();
+    return text + decoder.decode();
+  } finally {
+    cancel();
+  }
+}
+
+/**
+ * Returns valid JSON text, or null when no URL has it. Throws ManifestSizeError when the file is too large:
+ * the other host serves the same file, so it is not downloaded again.
+ */
 async function fetchJsonWithFallback(
   urls: readonly string[],
   fetchImpl: typeof fetch,
+  maxBytes: number,
+  budget: ManifestByteBudget,
   signal?: AbortSignal,
   cacheMode?: RequestCache
-): Promise<{ json: unknown; baseIndex: number } | null> {
+): Promise<{ text: string; baseIndex: number } | null> {
+  const file = { counted: 0 };
   for (let i = 0; i < urls.length; i++) {
     if (signal?.aborted) return null;
-    const attempt = createAttemptSignal(signal, PACKAGE_FETCH_TIMEOUT_MS);
+    if (budget.exceeded.signal.aborted) throw packageSizeError();
+    const attempt = createAttemptSignal([signal, budget.exceeded.signal], PACKAGE_FETCH_TIMEOUT_MS);
     try {
       const init: RequestInit = { signal: attempt.signal };
       if (cacheMode) init.cache = cacheMode;
@@ -406,10 +475,14 @@ async function fetchJsonWithFallback(
         void res.body?.cancel?.().catch(() => undefined);
         continue;
       }
-      const json = (await res.json()) as unknown;
-      return { json, baseIndex: i };
-    } catch {
+      const text = await readBoundedText(res, urls[i], maxBytes, budget, file, attempt.signal);
+      // Invalid JSON is retried on the next CDN
+      JSON.parse(text);
+      return { text, baseIndex: i };
+    } catch (err) {
       if (signal?.aborted) return null;
+      if (budget.exceeded.signal.aborted) throw packageSizeError();
+      if (err instanceof ManifestSizeError) throw err;
       // Try next CDN
     } finally {
       attempt.cleanup();
@@ -426,7 +499,7 @@ async function fetchTextWithFallback(
 ): Promise<string | null> {
   for (const url of urls) {
     if (signal?.aborted) return null;
-    const attempt = createAttemptSignal(signal, PACKAGE_FETCH_TIMEOUT_MS);
+    const attempt = createAttemptSignal([signal], PACKAGE_FETCH_TIMEOUT_MS);
     try {
       const init: RequestInit = { signal: attempt.signal };
       if (cacheMode) init.cache = cacheMode;
@@ -509,6 +582,42 @@ export async function fetchSandboxPluginSource(
   return source;
 }
 
+const MAX_CONCURRENT_MANIFEST_FETCHES = 6;
+
+function parsePluginId(entry: Record<string, unknown>): string | null {
+  const id = cleanText(entry.id, 48);
+  return /^[A-Za-z0-9._-]+$/.test(id) ? id : null;
+}
+
+/** JSON files that a langcore.json list refers to, either as plain paths or in the given field of its entries. */
+function entryPaths(list: unknown, field: 'pack' | 'entry' | 'file', limit?: number): string[] {
+  return (Array.isArray(list) ? list.slice(0, limit) : [])
+    .map((e: unknown) => (isRecord(e) ? e[field] : e))
+    .filter((path) => isSafeRepoRelativePath(path, ['.json']))
+    .map((path) => path.trim().replace(/^\.\//, ''));
+}
+
+/** Files that langcore.json lists for its characters, declarative plugins and SAR cards, within the package limits. */
+function listManifestPaths(langcore: Record<string, unknown>): string[] {
+  const pluginIds = new Set<string>();
+  const plugins = (Array.isArray(langcore.plugins) ? langcore.plugins : [])
+    .slice(0, PACKAGE_LIMITS.maxPluginsPerRepo)
+    .filter((e: unknown) => {
+      const id = isRecord(e) ? parsePluginId(e) : null;
+      // A repeated id is only needed when the earlier entry fails, so parsing fetches it on demand.
+      if (!isRecord(e) || !id || pluginIds.has(id)) return false;
+      pluginIds.add(id);
+      return e.kind !== 'sandbox';
+    });
+  return [
+    ...new Set([
+      ...entryPaths(langcore.characters, 'pack', PACKAGE_LIMITS.maxCharactersPerRepo),
+      ...entryPaths(plugins, 'entry'),
+      ...entryPaths(langcore.sarCards, 'file', PACKAGE_LIMITS.maxSarCardsPerRepo),
+    ]),
+  ];
+}
+
 /**
  * Fetches and parses a GitHub repository as a unified LangCore package.
  * Discovery order:
@@ -534,17 +643,21 @@ export async function fetchGitHubPackage(
   const repoBases = buildSmartRepoBaseUrls(fetchRepo, 'manifest');
   const manifestCacheMode: RequestCache | undefined = isPinnedGitRef(fetchRepo.ref) ? undefined : 'no-cache';
 
+  const budget: ManifestByteBudget = { exceeded: new AbortController(), received: 0 };
+
   // 1. Try langcore.json
   const langcoreRes = await fetchJsonWithFallback(
     repoBases.map((b) => `${b}/langcore.json`),
     fetchImpl,
+    PACKAGE_LIMITS.maxManifestBytes,
+    budget,
     signal,
     manifestCacheMode
   );
   throwIfAborted(signal);
 
-  if (langcoreRes && isRecord(langcoreRes.json)) {
-    const obj = langcoreRes.json;
+  const obj: unknown = langcoreRes && JSON.parse(langcoreRes.text);
+  if (langcoreRes && isRecord(obj)) {
     if (obj.schema !== 1) {
       throw new Error('Unsupported langcore.json schema (expected schema: 1)');
     }
@@ -556,9 +669,65 @@ export async function fetchGitHubPackage(
     const author = cleanText(obj.author, 48) || repo.owner;
     const license = cleanText(obj.license, 48) || '';
 
+    const packAndPluginPaths = [...new Set(entryPaths(obj.characters, 'pack')), ...entryPaths(obj.plugins, 'entry')];
+    const cardPaths = new Set(entryPaths(obj.sarCards, 'file'));
+    // Files that get the SAR card limit. Characters and plugins past their list limit do not lower it.
+    const largeFiles = new Set(cardPaths);
+    for (const path of [
+      ...entryPaths(obj.characters, 'pack', PACKAGE_LIMITS.maxCharactersPerRepo),
+      ...entryPaths(obj.plugins, 'entry', PACKAGE_LIMITS.maxPluginsPerRepo),
+    ]) {
+      largeFiles.delete(path);
+    }
+    // Entries that still refer to each file, so that a file listed twice is not downloaded twice.
+    const pendingUses = new Map<string, number>();
+    for (const path of [...packAndPluginPaths, ...cardPaths]) {
+      pendingUses.set(path, (pendingUses.get(path) ?? 0) + 1);
+    }
+    // Holds the text, because parsed JSON can take many times the memory of the bytes that the limits count.
+    const manifests = new Map<string, Awaited<ReturnType<typeof fetchJsonWithFallback>>>();
+    const loadManifest = async (path: string) => {
+      let res = manifests.get(path);
+      if (res === undefined) {
+        try {
+          res = await fetchJsonWithFallback(
+            preferredBases.map((b) => `${b}/${path}`),
+            fetchImpl,
+            largeFiles.has(path) ? SAR_CARD_LIMITS.file : PACKAGE_LIMITS.maxManifestBytes,
+            budget,
+            signal,
+            manifestCacheMode
+          );
+        } catch {
+          if (budget.exceeded.signal.aborted) throw packageSizeError();
+          // Skip a single oversized file like any other broken entry
+          res = null;
+        }
+        manifests.set(path, res);
+      }
+      return res;
+    };
+    /** Parses a manifest and drops its text from memory after the last use. */
+    const takeManifest = async (path: string): Promise<{ json: unknown; baseIndex: number } | null> => {
+      const res = await loadManifest(path);
+      const uses = pendingUses.get(path)! - 1;
+      pendingUses.set(path, uses);
+      if (uses === 0) manifests.delete(path);
+      return res && { json: JSON.parse(res.text) as unknown, baseIndex: res.baseIndex };
+    };
+    // Download the listed files side by side. The loops below still read them in list order, and fetch
+    // later entries themselves when a failed one leaves a slot free.
+    const queue = listManifestPaths(obj);
+    const runLane = async (): Promise<void> => {
+      for (let path = queue.shift(); path; path = queue.shift()) await loadManifest(path);
+    };
+    await Promise.all(Array.from({ length: MAX_CONCURRENT_MANIFEST_FETCHES }, runLane));
+    throwIfAborted(signal);
+
     // Parse characters[]
     const characters: CharacterPack[] = [];
     const seenCharIds = new Set<string>();
+    const seenPackPaths = new Set<string>();
     if (Array.isArray(obj.characters)) {
       let order = 100;
       for (const entry of obj.characters) {
@@ -567,12 +736,9 @@ export async function fetchGitHubPackage(
         const rawPackPath = isRecord(entry) ? entry.pack : entry;
         if (!isSafeRepoRelativePath(rawPackPath, ['.json'])) continue;
         const packPath = rawPackPath.trim().replace(/^\.\//, '');
-        const packRes = await fetchJsonWithFallback(
-          preferredBases.map((b) => `${b}/${packPath}`),
-          fetchImpl,
-          signal,
-          manifestCacheMode
-        );
+        if (seenPackPaths.has(packPath)) continue;
+        seenPackPaths.add(packPath);
+        const packRes = await takeManifest(packPath);
         throwIfAborted(signal);
         if (!packRes) continue;
         const packOrigin = selectOriginPair(preferredBases, packRes.baseIndex);
@@ -634,11 +800,12 @@ export async function fetchGitHubPackage(
     const plugins: LoadedPackagePlugin[] = [];
     if (Array.isArray(obj.plugins)) {
       const seenPluginIds = new Set<string>();
+      const invalidPluginPaths = new Set<string>();
       for (const entry of obj.plugins) {
         if (plugins.length >= PACKAGE_LIMITS.maxPluginsPerRepo) break;
         if (!isRecord(entry)) continue;
-        const pluginId = cleanText(entry.id, 48);
-        if (!pluginId || !/^[A-Za-z0-9._-]+$/.test(pluginId) || seenPluginIds.has(pluginId)) continue;
+        const pluginId = parsePluginId(entry);
+        if (!pluginId || seenPluginIds.has(pluginId)) continue;
         const kind = entry.kind === 'sandbox' ? 'sandbox' : 'declarative';
         const fallbackName = parseLocalizedField(entry.name, 40) ?? { fallback: pluginId, localized: {} };
         const fallbackDesc = cleanText(entry.description, 160);
@@ -647,12 +814,8 @@ export async function fetchGitHubPackage(
           throwIfAborted(signal);
           if (!isSafeRepoRelativePath(entry.entry, ['.json'])) continue;
           const entryPath = entry.entry.trim().replace(/^\.\//, '');
-          const pluginRes = await fetchJsonWithFallback(
-            preferredBases.map((b) => `${b}/${entryPath}`),
-            fetchImpl,
-            signal,
-            manifestCacheMode
-          );
+          if (invalidPluginPaths.has(entryPath)) continue;
+          const pluginRes = await takeManifest(entryPath);
           throwIfAborted(signal);
           if (!pluginRes) continue;
           const pluginOrigin = selectOriginPair(preferredBases, pluginRes.baseIndex);
@@ -670,7 +833,8 @@ export async function fetchGitHubPackage(
             seenPluginIds.add(pluginId);
             plugins.push(loaded);
           } catch {
-            // Skip invalid plugin JSON
+            // Skip invalid plugin JSON, and do not parse it again for other entries
+            invalidPluginPaths.add(entryPath);
           }
         } else {
           if (!isSafeRepoRelativePath(entry.entry, ['.html', '.htm', '.js', '.mjs'])) continue;
@@ -733,12 +897,7 @@ export async function fetchGitHubPackage(
         const file = rawPath.trim().replace(/^\.\//, '');
         if (seenFiles.has(file)) continue;
         seenFiles.add(file);
-        const cardRes = await fetchJsonWithFallback(
-          preferredBases.map((b) => `${b}/${file}`),
-          fetchImpl,
-          signal,
-          manifestCacheMode
-        );
+        const cardRes = await takeManifest(file);
         throwIfAborted(signal);
         if (!cardRes) continue;
         const cardOrigin = selectOriginPair(preferredBases, cardRes.baseIndex);
@@ -780,13 +939,15 @@ export async function fetchGitHubPackage(
   const accRes = await fetchJsonWithFallback(
     repoBases.map((b) => `${b}/accessories.json`),
     fetchImpl,
+    PACKAGE_LIMITS.maxManifestBytes,
+    budget,
     signal,
     manifestCacheMode
   );
   throwIfAborted(signal);
   if (accRes) {
     const accOrigin = selectOriginPair(repoBases, accRes.baseIndex);
-    const loaded = parseAccessoriesManifest(accRes.json, repo, accOrigin.primary);
+    const loaded = parseAccessoriesManifest(JSON.parse(accRes.text), repo, accOrigin.primary);
     return {
       repo,
       manifestKind: 'accessories',
@@ -806,13 +967,15 @@ export async function fetchGitHubPackage(
   const packRes = await fetchJsonWithFallback(
     repoBases.map((b) => `${b}/pack.json`),
     fetchImpl,
+    PACKAGE_LIMITS.maxManifestBytes,
+    budget,
     signal,
     manifestCacheMode
   );
   throwIfAborted(signal);
   if (packRes) {
     const packOrigin = selectOriginPair(repoBases, packRes.baseIndex);
-    const charPack = parseRemoteCharacterPack(packRes.json, {
+    const charPack = parseRemoteCharacterPack(JSON.parse(packRes.text), {
       repo,
       fetchRef: fetchRepo.ref,
       packPath: 'pack.json',

@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build --config config/vite.config.ts",
     "build:card": "node scripts/build-holo-card.mjs",
     "check:packs": "node scripts/check-character-decoupling.mjs",
+    "pack:character": "node scripts/pack-local-character.mjs",
     "preview": "vite preview --config config/vite.config.ts",
     "deploy": "wrangler deploy --config config/wrangler.jsonc",
     "test": "pnpm run test:pet",

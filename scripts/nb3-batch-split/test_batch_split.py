@@ -728,6 +728,44 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
             self.assertTrue((out_root / "tiny" / "contact.jpg").is_file())
             self.assertTrue((out_root / "tiny" / "manifest.json").is_file())
 
+    def test_process_writes_pngs_in_parallel_and_fails_when_one_write_fails(self):
+        def run(root, save):
+            src_path = root / "tiny.png"
+            batch_split.Image.new("RGB", (64, 64), (200, 210, 220)).save(src_path)
+            boxes = iter([(16.0, 8.0, 48.0, 32.0), (20.0, 20.0, 44.0, 28.0)])  # head, eyes
+            blank = batch_split.Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            with mock.patch.object(batch_split, "split_pass", side_effect=lambda *a: [blank.copy() for _ in range(a[4])]), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])), \
+                 mock.patch.object(batch_split, "robust_bbox", side_effect=lambda layer: next(boxes)), \
+                 mock.patch.object(batch_split.Image.Image, "save", autospec=True, side_effect=save):
+                batch_split.process(src_path, "tiny", root / "out", threading.Semaphore(1), None, rear_required=False)
+
+        real_save = batch_split.Image.Image.save
+        pair = threading.Barrier(2)
+
+        def save_in_pairs(im, path, *args, **kwargs):
+            if path.parent.name == "reference":
+                pair.wait(timeout=10)
+            real_save(im, path, *args, **kwargs)
+
+        def fail_reference(im, path, *args, **kwargs):
+            if path.name == "ref_eyes_whole.png":
+                raise OSError("disk full")
+            real_save(im, path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            run(root, save_in_pairs)
+            out = root / "out" / "tiny"
+            for name in ("parts/00_background.png", "reference/ref_head_whole.png", "reference/ref_eyes_whole.png", "manifest.json"):
+                self.assertTrue((out / name).is_file(), f"missing {name}")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            with self.assertRaisesRegex(OSError, "disk full"):
+                run(root, fail_reference)
+            self.assertFalse((root / "out" / "tiny" / "manifest.json").exists())
+
     def test_extract_native_part_preserves_high_res_crop_and_logical_bounds(self):
         # Simulate a 1536x1536 local eye pass covering a 300x300 box on a 1752x2336 master -> 1152x1536 canvas
         layer = batch_split.Image.new("RGBA", (1536, 1536), (0, 0, 0, 0))

@@ -35,7 +35,7 @@ export default defineConfig({
   define: {
     'import.meta.env.HAS_DEFAULT_MUSIC': JSON.stringify(existsSync('public/bgm/default.m4a')),
     'import.meta.env.HAS_SAR_ART': JSON.stringify(
-      existsSync('public/sar-card/city.png') && existsSync('public/sar-card/pose.png')
+      existsSync('public/sar-card/city.webp') && existsSync('public/sar-card/pose.webp')
     ),
   },
   plugins: [

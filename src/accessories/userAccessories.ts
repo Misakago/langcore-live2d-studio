@@ -164,19 +164,24 @@ export function generateLocalAccessoryKey(): string {
   return out;
 }
 
+/** Clamps oversized natural image dimensions proportionally to `ACCESSORY_LIMITS.maxDimension`. */
+export function fitAccessoryDimensions(item: WornAccessory): WornAccessory {
+  // Geometry uses the stored aspect ratio. Fit both image dimensions with one scale.
+  const longest = Math.max(item.width, item.height);
+  if (longest <= ACCESSORY_LIMITS.maxDimension) return item;
+  const scale = ACCESSORY_LIMITS.maxDimension / longest;
+  return {
+    ...item,
+    width: Math.max(1, Math.round(item.width * scale)),
+    height: Math.max(1, Math.round(item.height * scale)),
+  };
+}
+
 /** Adds (or replaces) one accessory; returns null when the wearable limit is reached. */
 export function wearAccessory(worn: readonly WornAccessory[], next: WornAccessory): WornAccessory[] | null {
   const without = worn.filter((w) => w.key !== next.key);
   if (without.length >= MAX_WORN_ACCESSORIES) return null;
-  // Geometry uses the stored aspect ratio. Fit both image dimensions with one scale.
-  const longest = Math.max(next.width, next.height);
-  if (longest <= ACCESSORY_LIMITS.maxDimension) return [...without, next];
-  const scale = ACCESSORY_LIMITS.maxDimension / longest;
-  return [...without, {
-    ...next,
-    width: Math.max(1, Math.round(next.width * scale)),
-    height: Math.max(1, Math.round(next.height * scale)),
-  }];
+  return [...without, fitAccessoryDimensions(next)];
 }
 
 /** Persists remote GitHub accessories (and legacy library IDs); local blob drafts stay in memory. */

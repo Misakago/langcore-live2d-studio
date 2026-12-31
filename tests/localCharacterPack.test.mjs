@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { zipSync } from 'fflate';
 import { writeZip } from '../src/export/zipWriter.ts';
 import {
+  LocalPackValidationError,
   loadLocalCharacterZip,
   parseLocalCharacterFiles,
   resolveLocalRigAssets,
@@ -674,4 +675,174 @@ test('parseLocalCharacterFiles rejects unsafe path-traversal expression ids', ()
     const [valid] = parseLocalCharacterFiles(makePackEntries(goodId), opts);
     assert.equal(valid.expressions?.[0]?.id, goodId);
   }
+});
+
+test('parseLocalCharacterFiles distinguishes missing pack.json with rig.json from empty archives', () => {
+  const opts = {
+    sourceId: 'zip:missing-pack',
+    label: 'static-site.zip',
+    createObjectUrl: () => 'blob:missing/0',
+    revokeObjectUrl: () => {},
+  };
+
+  assert.throws(
+    () =>
+      parseLocalCharacterFiles(
+        [
+          { path: 'model/rig.json', bytes: utf8(makeMinimalRigJson('no_pack')) },
+          { path: 'model/parts/tail_base.png', bytes: FAKE_PNG },
+        ],
+        opts
+      ),
+    (err) =>
+      err instanceof LocalPackValidationError &&
+      err.kind === 'missing_pack_with_rig' &&
+      err.rigPaths.includes('model/rig.json') &&
+      /No pack\.json found/.test(err.message)
+  );
+
+  assert.throws(
+    () => parseLocalCharacterFiles([{ path: 'notes.png', bytes: FAKE_PNG }], opts),
+    (err) => !(err instanceof LocalPackValidationError) && /No pack\.json found/.test(err.message)
+  );
+});
+
+test('parseLocalCharacterFiles reports actionable legacy rig diagnostics and revokes allocated URLs', () => {
+  const allocated = [];
+  const revoked = [];
+  let seq = 1;
+  const legacyRig = {
+    version: '2.4',
+    character: 'Legacy Demo',
+    canvas: { width: 1800, height: 2400 },
+    skeleton: {
+      headPivot: { x: 0.5, y: 0.265 },
+      neckPivot: { x: 0.5, y: 0.2875 },
+      leftEyeCenter: { x: 0.54, y: 0.22 },
+      rightEyeCenter: { x: 0.46, y: 0.22 },
+      mouthCenter: { x: 0.5, y: 0.25 },
+    },
+    parts: [
+      {
+        id: 'tail_base',
+        group: 'body',
+        zIndex: 0,
+        pivot: { x: 0.5, y: 0.5 },
+        meshCols: 8,
+        meshRows: 8,
+        src: './model/parts/tail_base.png',
+        bounds: { x: 100, y: 200, w: 300, h: 400 },
+      },
+    ],
+  };
+
+  assert.throws(
+    () =>
+      parseLocalCharacterFiles(
+        [
+          { path: 'demo/pack.json', bytes: utf8(makeMinimalPackJson('legacy_demo')) },
+          { path: 'demo/rig.json', bytes: utf8(legacyRig) },
+          { path: 'demo/parts/tail_base.png', bytes: FAKE_PNG },
+        ],
+        {
+          sourceId: 'zip:legacy',
+          label: 'legacy.zip',
+          createObjectUrl: () => {
+            const url = `blob:legacy/${seq++}`;
+            allocated.push(url);
+            return url;
+          },
+          revokeObjectUrl: (u) => revoked.push(u),
+        }
+      ),
+    (err) =>
+      err instanceof LocalPackValidationError &&
+      err.kind === 'incompatible_legacy_rig' &&
+      err.rigPath === 'demo/rig.json' &&
+      err.legacyKeys.includes('character') &&
+      err.legacyKeys.includes('canvas') &&
+      err.legacyKeys.includes('skeleton') &&
+      err.missingFields.includes('modelName') &&
+      err.missingFields.includes('canvasWidth') &&
+      /modelName/.test(err.detail ?? '')
+  );
+
+  assert.equal(allocated.length, 1);
+  assert.deepEqual(revoked, allocated);
+});
+
+test('parseLocalCharacterFiles does not misclassify standard rig errors as legacy and revokes prior packs on multi-pack failure', () => {
+  // 1. Standard rig missing mouthCenter (no legacy keys) -> original parseRigManifest error, not LocalPackValidationError
+  const missingMouth = makeMinimalRigJson('no_mouth');
+  delete missingMouth.mouthCenter;
+  assert.throws(
+    () =>
+      parseLocalCharacterFiles(
+        [
+          { path: 'pack.json', bytes: utf8(makeMinimalPackJson('no_mouth')) },
+          { path: 'rig.json', bytes: utf8(missingMouth) },
+          { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+          { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+        ],
+        { sourceId: 'zip:no-mouth', label: 'no-mouth.zip', createObjectUrl: () => 'blob:nm/1', revokeObjectUrl: () => {} }
+      ),
+    (err) => !(err instanceof LocalPackValidationError) && /mouthCenter/.test(err.message)
+  );
+
+  // 2. Standard rig with all 7 standard root fields + extra "character" field + invalid part group -> not legacy
+  const badGroup = { ...makeMinimalRigJson('bad_group'), character: 'Extra Note' };
+  badGroup.parts[0] = { ...badGroup.parts[0], group: 'invalid_group' };
+  assert.throws(
+    () =>
+      parseLocalCharacterFiles(
+        [
+          { path: 'pack.json', bytes: utf8(makeMinimalPackJson('bad_group')) },
+          { path: 'rig.json', bytes: utf8(badGroup) },
+          { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+          { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+        ],
+        { sourceId: 'zip:bad-group', label: 'bad-group.zip', createObjectUrl: () => 'blob:bg/1', revokeObjectUrl: () => {} }
+      ),
+    (err) => !(err instanceof LocalPackValidationError) && /Invalid part group/.test(err.message)
+  );
+
+  // 3. Multi-character archive: 1st pack valid, 2nd pack legacy -> ALL allocated blob URLs from both packs revoked
+  const allocated = [];
+  const revoked = [];
+  let seq = 1;
+  assert.throws(
+    () =>
+      parseLocalCharacterFiles(
+        [
+          { path: 'a_valid/pack.json', bytes: utf8(makeMinimalPackJson('valid_first')) },
+          { path: 'a_valid/rig.json', bytes: utf8(makeMinimalRigJson('valid_first')) },
+          { path: 'a_valid/parts/tail_base.png', bytes: FAKE_PNG },
+          { path: 'a_valid/parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+          { path: 'b_legacy/pack.json', bytes: utf8(makeMinimalPackJson('legacy_second')) },
+          {
+            path: 'b_legacy/rig.json',
+            bytes: utf8({
+              character: 'Legacy Two',
+              canvas: { width: 1000, height: 1000 },
+              skeleton: {},
+              parts: [{ id: 'tail_base', group: 'body', zIndex: 0, pivot: { x: 0.5, y: 0.5 }, meshCols: 4, meshRows: 4, src: 'parts/tail_base.png', bounds: { x: 0, y: 0, w: 100, h: 100 } }],
+            }),
+          },
+          { path: 'b_legacy/parts/tail_base.png', bytes: FAKE_PNG },
+        ],
+        {
+          sourceId: 'zip:multi',
+          label: 'multi.zip',
+          createObjectUrl: () => {
+            const url = `blob:multi/${seq++}`;
+            allocated.push(url);
+            return url;
+          },
+          revokeObjectUrl: (u) => revoked.push(u),
+        }
+      ),
+    (err) => err instanceof LocalPackValidationError && err.kind === 'incompatible_legacy_rig'
+  );
+  assert.equal(allocated.length, 3);
+  assert.deepEqual(revoked, allocated);
 });

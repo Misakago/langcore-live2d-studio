@@ -5,7 +5,8 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { CardGuide } from '../components/CardGuide';
 import { createPortal } from 'react-dom';
 import { Library, Maximize2, Minimize2, Pause, Play, RotateCcw, Save, Video, X } from 'lucide-react';
-import { Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
+import { Live2DWebGLRenderer } from 'banana-live2d-player';
+import { parseStudioRig } from '../characters/studioRig';
 import { isRendererManifestActive } from '../stage/guestRuntime';
 import { DEFAULT_CHARACTER_ID, findCharacterPack } from '../characters/registry';
 import { useI18n } from '../i18n/translations';
@@ -400,11 +401,11 @@ export const SarCardStage = memo(function SarCardStage({
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json() as Promise<unknown>;
         }),
-        import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'city.png') : null,
-        import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'pose.png') : null,
+        import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'city.webp') : null,
+        import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'pose.webp') : null,
       ]);
       if (disposed) return;
-      const manifest = parseRigManifest(raw, pack.id);
+      const manifest = parseStudioRig(raw, pack);
       const renderConfig = pack.render;
       renderer = createOffscreenActorRenderer(Live2DWebGLRenderer, actor, () => {
         const activeRenderer = renderer;

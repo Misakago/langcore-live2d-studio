@@ -98,7 +98,7 @@ Push the files and manifest to your public repository. In **Publish to GitHub**,
 ## Safety rules
 
 - Pictures may only be data URLs (png / jpeg / webp), png / jpg / webp on `raw.githubusercontent.com` or `cdn.jsdelivr.net/gh/`, or paths inside the repo (no `..`, only `A-Z a-z 0-9 . _ - /`). SVG and other hosts are refused.
-- Numbers are clamped to the ranges above, colors must be `#rrggbb`, and one picture is at most 12 MB. A card that fails these checks is skipped; the rest of the repo still loads.
+- Numbers are clamped to the ranges above, colors must be `#rrggbb`, one picture is at most 12 MB and one card file at most 40 MB. A card that fails these checks is skipped; the rest of the repo still loads. A repo whose JSON files exceed 192 MB in total does not load, so keep large pictures as separate files.
 - Published items are read-only: use, favourite or export them, or pick "Make my own copy" under In use.
 
 > Third-party cards are maintained by their authors; this project is not responsible for their content.

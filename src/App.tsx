@@ -179,7 +179,7 @@ const loadStudioTools = () => import('./components/StudioTools');
 const LazyQQGroupDialog = lazyPanel(loadStudioTools, 'QQGroupDialog');
 const LazySourceNotice = lazyPanel(loadStudioTools, 'SourceNotice');
 const LazyStudioTools = lazyPanel(loadStudioTools, 'StudioTools');
-const LazyShareFallback = lazy(() => loadStudioTools().then((m) => ({ default: m.ShareFallback })));
+import { ShareFallback } from './components/StudioDialog';
 import { TourInvite, TOUR_DONE_KEY } from './components/StudioTourInvite';
 const studioTourLoader = createRetryableLazy(
   () => import('./components/StudioTour').then((m) => ({ default: m.StudioTour })),
@@ -198,8 +198,10 @@ import {
   createInitialCastHydrationPlan,
   createSoloCast,
   encodeCast,
+  filterPortableCast,
   hydratePendingCastStep,
   isRemoteCharacterFromRepo,
+  isTabOnlyCharacter,
   prunePendingCastRepo,
   readRawStoredCast,
   recoverIfUnlinked,
@@ -254,6 +256,7 @@ import {
   accessoryPartGeometry,
   accessoryPartId,
   augmentRigManifest,
+  fitAccessoryDimensions,
   parseWorn,
   serializeWorn,
   snapshotRigForExport,
@@ -605,6 +608,8 @@ export function App() {
   const resumeLoadedRig = useRef<CharacterId | null>(null);
   const rigLoadControllerRef = useRef<AbortController | null>(null);
   const pendingSwitch = useRef<CharacterId | null>(null);
+  const characterSelectionChanged = useRef(false);
+  const localImportSelection = useRef(0);
   const [shownCharacterId, setShownCharacterId] = useState<CharacterId | null>(null);
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
 
@@ -813,6 +818,14 @@ export function App() {
     }
   });
   const [wornAccessories, setWornAccessories] = useState<WornAccessory[]>(loadStoredWornAccessories);
+  // A package can replace an expired image at a new URL. Only an explicit removal cancels the retry.
+  const startupPlacements = useLazyRef(() => new Map<string, Pick<WornAccessory, 'anchor' | 'placement'> | null>(
+    wornAccessories.map(({ key, anchor, placement }) => [key, { anchor, placement }])
+  ));
+  const takeOffAccessory = useCallback((key: string) => {
+    if (startupPlacements.current.has(key)) startupPlacements.current.set(key, null);
+    setWornAccessories((prev) => prev.filter((item) => item.key !== key));
+  }, [startupPlacements]);
   const wornAccessoriesRef = useRef(wornAccessories);
   wornAccessoriesRef.current = wornAccessories;
   const [loadedPackages, setLoadedPackages] = useState<LoadedGitHubPackage[]>([]);
@@ -858,9 +871,13 @@ export function App() {
   const wornBlobUrlsRef = useRef<Set<string>>(new Set());
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
   const mainHeldParamsRef = useLazyRef(createDefaultParams);
+  const portableCast = useCallback(
+    (cast: StageCast) => filterPortableCast(cast, (id) => isTabOnlyCharacter(findCharacterPack(id))),
+    []
+  );
   useEffect(() => {
-    if (!isObsMode && !pendingCastRef.current) storeCast(stageCast);
-  }, [isObsMode, stageCast]);
+    if (!isObsMode && !pendingCastRef.current) storeCast(portableCast(stageCast));
+  }, [isObsMode, portableCast, stageCast]);
   // Fit newly arranged groups, but leave custom framing and explicit link coordinates alone.
   const castGuestCount = stageCast.guests.length;
   const hasExplicitLinkView =
@@ -1028,7 +1045,8 @@ export function App() {
     startPanY: number;
     startDist: number;
     startZoom: number;
-    lastTapTime: number;
+    tapStart: number | null;
+    lastTap: { time: number; x: number; y: number } | null;
   }>({
     mode: 'none',
     startX: 0,
@@ -1037,7 +1055,8 @@ export function App() {
     startPanY: 0,
     startDist: 1,
     startZoom: 1,
-    lastTapTime: 0,
+    tapStart: null,
+    lastTap: null,
   });
 
   const mockTrackingRef = useRef<MockTrackingState | null>(null);
@@ -1286,19 +1305,28 @@ export function App() {
     pushSharedControl({ trackingConfig: next });
   }, [pushSharedControl]);
 
-  // Capture one undo step per drag or held arrow key, independent of event rate.
-  const rangeEditRef = useRef<{ input: string | number; rangeKey?: string } | null>(null);
+  // Overlapping slider drags edit one pose. Only fingers on sliders keep that edit open.
+  const rangeEditRef = useRef<{ input: string | Set<number>; rangeKey?: string } | null>(null);
   useEffect(() => {
     const begin = (event: PointerEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent && !isSliderKeyboardKey(event.key)) return;
-      const input = event instanceof KeyboardEvent ? event.key : event.pointerId;
-      if (event instanceof KeyboardEvent && event.repeat && rangeEditRef.current?.input === input) return;
-      rangeEditRef.current = event.target instanceof HTMLInputElement && event.target.type === 'range' ? { input } : null;
+      const active = rangeEditRef.current?.input;
+      const slider = event.target instanceof HTMLInputElement && event.target.type === 'range';
+      if (event instanceof KeyboardEvent) {
+        if (!isSliderKeyboardKey(event.key) || (event.repeat && active === event.key)) return;
+        rangeEditRef.current = slider ? { input: event.key } : null;
+      } else if (active instanceof Set && !active.has(event.pointerId)) {
+        if (slider) active.add(event.pointerId);
+      } else {
+        rangeEditRef.current = slider ? { input: new Set([event.pointerId]) } : null;
+      }
     };
     const end = (event: Event) => {
       // A modifier key can be released in the middle of a drag or held arrow.
-      if (event instanceof KeyboardEvent && event.key !== rangeEditRef.current?.input) return;
-      if (event instanceof PointerEvent && event.pointerId !== rangeEditRef.current?.input) return;
+      const active = rangeEditRef.current?.input;
+      if (event instanceof KeyboardEvent && event.key !== active) return;
+      if (event instanceof PointerEvent) {
+        if (!(active instanceof Set) || !active.delete(event.pointerId) || active.size) return;
+      }
       rangeEditRef.current = null;
     };
     window.addEventListener('pointerdown', begin, true);
@@ -1339,9 +1367,10 @@ export function App() {
 
   const pushHistory = useCallback(
     (label: string, rangeKey?: string) => {
-      if (rangeKey && rangeEditRef.current !== null) {
-        if (rangeEditRef.current.rangeKey === rangeKey) return;
-        rangeEditRef.current.rangeKey = rangeKey;
+      const edit = rangeEditRef.current;
+      if (rangeKey && edit) {
+        if (edit.rangeKey && (edit.input instanceof Set || edit.rangeKey === rangeKey)) return;
+        edit.rangeKey = rangeKey;
       } else {
         rangeEditRef.current = null;
       }
@@ -2081,7 +2110,12 @@ export function App() {
 
         if (pkg.characters.length > 0) {
           registerRemoteCharacterPacks(pkg.characters);
-          if (opts?.autoSelectCharacter) {
+          if (
+            opts?.autoSelectCharacter &&
+            // A later return to the initial character is still an explicit selection.
+            !characterSelectionChanged.current &&
+            targetCharacterIdRef.current === initialQueryRef.current.charId
+          ) {
             const rawChar = initialQueryRef.current.rawCharParam;
             const matched =
               (rawChar && pkg.characters.find((c) => c.id === rawChar || c.id.endsWith(`:${rawChar}`))) ||
@@ -2105,7 +2139,7 @@ export function App() {
               stageCastRef.current = hydrated.cast;
               setStageCast(hydrated.cast);
             } else if (!hydrated.nextPending && !isObsMode) {
-              storeCast(stageCastRef.current);
+              storeCast(portableCast(stageCastRef.current));
             }
           }
         }
@@ -2122,9 +2156,18 @@ export function App() {
         }
         if (resolvedAccessories.length > 0) {
           setWornAccessories((prev) => {
-            let next = prev;
+            // Refresh the artwork without resetting placement or re-wearing an item removed during startup.
+            let next = prev.map((worn) => {
+              const item = resolvedAccessories.find((acc) => acc.key === worn.key);
+              return item
+                ? fitAccessoryDimensions({ ...item, placement: worn.placement, anchor: worn.anchor })
+                : worn;
+            });
+            if (!opts?.autoWear) return next;
             for (const acc of resolvedAccessories) {
-              next = wearAccessory(next, acc) ?? next;
+              const saved = startupPlacements.current.get(acc.key);
+              if (saved === null || prev.some((worn) => worn.key === acc.key)) continue;
+              next = wearAccessory(next, { ...acc, ...saved }) ?? next;
             }
             return next;
           });
@@ -2171,7 +2214,7 @@ export function App() {
       stageCastRef.current = nextCast;
       setStageCast(nextCast);
       if (prevPendingCast && !nextPendingCast && !hasMatchingGuest && !isObsMode) {
-        storeCast(nextCast);
+        storeCast(portableCast(nextCast));
       }
       loadedPackagesRef.current = loadedPackagesRef.current.filter((p) => p.repo.spec !== repoSpec);
       setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
@@ -2225,7 +2268,7 @@ export function App() {
           !isObsMode &&
           shouldFlushCastStorageOnAutoLoadComplete(pending.source, hadError, pending.hydratedAny)
         ) {
-          storeCast(stageCastRef.current);
+          storeCast(portableCast(stageCastRef.current));
         }
       }
     );
@@ -2754,12 +2797,14 @@ export function App() {
       }
       return;
     }
-    if (trackerRef.current.isRunning() || cameraStartRef.current) {
+    if (cameraStartRef.current) {
+      clearCamera();
+    } else if (trackerRef.current.isRunning()) {
       stopWebcam();
     } else {
       void startWebcam();
     }
-  }, [restorePrivacyMode, startWebcam, stopWebcam, trackerRef]);
+  }, [clearCamera, restorePrivacyMode, startWebcam, stopWebcam, trackerRef]);
 
   const retryCharacterLoad = useCallback(() => {
     if (rendererRef.current) setContextRestoreTick((n) => n + 1);
@@ -2781,11 +2826,15 @@ export function App() {
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => {
       if (id === targetCharacterId) {
+        characterSelectionChanged.current = true;
+        ++localImportSelection.current;
         if (loadError) retryCharacterLoad();
         return;
       }
       const nextPack = findCharacterPack(id);
       if (!nextPack) return;
+      characterSelectionChanged.current = true;
+      ++localImportSelection.current;
       rigLoadControllerRef.current?.abort();
       rigLoadControllerRef.current = null;
       window.clearTimeout(toastTimerRef.current);
@@ -2823,12 +2872,13 @@ export function App() {
   );
 
   const commitImportedLocalPacks = useCallback(
-    (packs: readonly CharacterPack[]) => {
+    (packs: readonly CharacterPack[], select = true) => {
       const deduped = deduplicateLocalCharacterPacks(packs);
       registerRemoteCharacterPacks(deduped);
       setLocalCharacterPacks(getLocalCharacterPacks());
       if (deduped.length > 0) {
-        handleSelectCharacter(deduped[0].id);
+        if (select) handleSelectCharacter(deduped[0].id);
+        if (petOpenRef.current || petBusyRef.current) return;
         const names = deduped.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
         showToast(LOCAL_PACK_TOAST_COPY[localeRef.current].localPackLoadedToast(names));
       }
@@ -2836,20 +2886,19 @@ export function App() {
     [handleSelectCharacter, showToast]
   );
 
-  const handleImportLocalCharacterZip = useCallback(
-    async (file: File) => {
+  const handleImportLocalCharacter = useCallback(
+    async (source: File | FileList) => {
+      const selection = ++localImportSelection.current;
       const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterZip(file, reserved);
-      commitImportedLocalPacks(packs);
-    },
-    [commitImportedLocalPacks]
-  );
-
-  const handleImportLocalCharacterFolder = useCallback(
-    async (files: FileList) => {
-      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterFolder(files, reserved);
-      commitImportedLocalPacks(packs);
+      const packs = await (source instanceof File
+        ? loadLocalCharacterZip(source, reserved)
+        : loadLocalCharacterFolder(source, reserved));
+      if (unmountedRef.current) {
+        for (const pack of packs) pack.localSource?.revoke();
+        return;
+      }
+      // Keep the packs available without replacing a newer choice on stage.
+      commitImportedLocalPacks(packs, selection === localImportSelection.current);
     },
     [commitImportedLocalPacks]
   );
@@ -2880,6 +2929,16 @@ export function App() {
           const deduped = deduplicateLocalCharacterPacks(packs);
           registerRemoteCharacterPacks(deduped);
           setLocalCharacterPacks(getLocalCharacterPacks());
+          const query = initialQueryRef.current;
+          const local = query.rawCharParam ? deduped.find((pack) => pack.id === query.rawCharParam) : undefined;
+          const canSelect =
+            !characterSelectionChanged.current &&
+            targetCharacterIdRef.current === query.charId &&
+            !petOpenRef.current &&
+            !petBusyRef.current;
+          if (local && canSelect) {
+            setTargetCharacterId(local.id);
+          }
         }
         if (failures.length > 0) {
           console.warn('[avatars] some packs failed to load', failures);
@@ -3215,6 +3274,7 @@ export function App() {
 
       if (mode === 'gyro') {
         if (trackingModeRef.current === 'gyro' && gyroTrackerRef.current.isRunning()) {
+          if (cameraStartRef.current) clearCamera();
           gyroTrackerRef.current.calibrateNeutral();
           showToast(t.toastGyroCalibrated);
           return;
@@ -3275,6 +3335,20 @@ export function App() {
         return;
       }
 
+      // startWebcam commits the mode once the stream is usable. Keep the current driver until then.
+      const effectiveSource = resolveEffectiveTrackingSource({
+        trackingSource: trackingSourceRef.current,
+        isMobile: isMobileRef.current,
+        isObsMode,
+      });
+      if (mode === 'webcam' && effectiveSource === 'webcam' && !trackerRef.current.isRunning()) {
+        if (isMobileRef.current) {
+          setMobileSheet('tracking');
+        }
+        void startWebcam();
+        return;
+      }
+
       stopGyro(false);
 
       if (shouldRestorePrivacyOnModeChange(mode) && (trackerRef.current.isRunning() || cameraStartRef.current)) {
@@ -3297,17 +3371,6 @@ export function App() {
       }
       trackingModeRef.current = mode;
       setTrackingMode(mode);
-      const effectiveSource = resolveEffectiveTrackingSource({
-        trackingSource: trackingSourceRef.current,
-        isMobile: isMobileRef.current,
-        isObsMode,
-      });
-      if (mode === 'webcam' && effectiveSource === 'webcam' && !trackerRef.current.isRunning()) {
-        if (isMobileRef.current) {
-          setMobileSheet('tracking');
-        }
-        void startWebcam();
-      }
     },
     [
       clearCamera,
@@ -3951,6 +4014,8 @@ export function App() {
   }, [showToast]);
 
   const handleCopyShareUrl = useCallback(() => {
+    if (isTabOnlyCharacter(activePack)) return showToast(t.sharePrivateLead);
+    const cast = portableCast(stageCast);
     const shareUrl = buildStudioShareUrl({
       baseHref: window.location.href,
       characterId: activePack.id,
@@ -3961,7 +4026,7 @@ export function App() {
       backgroundStyle: renderOptions.backgroundStyle,
       backgroundColorId: renderOptions.backgroundColorId,
       stageThemeKey: visibleStageTheme?.key,
-      encodedCast: stageCast.guests.length > 0 ? encodeCast(stageCast) : null,
+      encodedCast: cast.guests.length > 0 || cast !== stageCast ? encodeCast(cast) : null,
       loadedPackageSpecs: loadedPackages.map((p) => p.repo.spec),
       activeAccessoryRepo,
       holoCardOpen,
@@ -3969,26 +4034,31 @@ export function App() {
     });
     const importedCard = holoCardOpen && (holoCardSettings.subjectMode === 'imported' || holoCardSettings.bgPreset === 'custom');
     const localMedia = importedCard || renderOptions.backgroundStyle === 'image' || musicChoice === 'custom' || wornAccessories.length > 0;
-    void copyStudioLink(shareUrl, t.shareLink, t.toastShareCopied, localMedia ? t.shareLocalNote : undefined);
+    const note = [cast !== stageCast && t.sharePrivateGuests, localMedia && t.shareLocalNote].filter(Boolean).join(' ');
+    void copyStudioLink(shareUrl, t.shareLink, t.toastShareCopied, note || undefined);
   }, [
     activeAccessoryRepo,
     visibleStageTheme,
     holoCardOpen,
     holoCardSettings,
     loadedPackages,
+    portableCast,
     renderOptions.backgroundColorId,
     renderOptions.backgroundStyle,
     renderOptions.panX,
     renderOptions.panY,
     renderOptions.zoom,
     copyStudioLink,
+    showToast,
     stageCast,
     t.shareLink,
     t.toastShareCopied,
     t.shareLocalNote,
+    t.sharePrivateLead,
+    t.sharePrivateGuests,
     musicChoice,
     wornAccessories.length,
-    activePack.id,
+    activePack,
     trackingMode,
   ]);
 
@@ -5197,6 +5267,11 @@ export function App() {
 
   const handleStageDoubleClick = (e: React.MouseEvent) => {
     if (e.target !== canvasRef.current) return;
+    // Some browsers also emit a mouse double-click for taps already handled on touchend.
+    const { sourceCapabilities } = e.nativeEvent as MouseEvent & {
+      sourceCapabilities?: { firesTouchEvents: boolean } | null;
+    };
+    if (sourceCapabilities?.firesTouchEvents) return;
     handleResetView();
   };
 
@@ -5204,16 +5279,11 @@ export function App() {
   const handleStageTouchStart = (e: React.TouchEvent) => {
     if (e.target !== canvasRef.current) return;
     const g = touchGestureRef.current;
-    if (e.touches.length === 1) {
-      const touch = e.touches[0];
-      const now = Date.now();
-      if (now - g.lastTapTime < 280 && Math.hypot(touch.clientX - g.startX, touch.clientY - g.startY) < 24) {
-        handleResetView();
-        g.lastTapTime = 0;
-        g.mode = 'none';
-        return;
-      }
-      g.lastTapTime = now;
+    // A second finger on the editor belongs to the editor, not to a stage pinch.
+    const touches = e.targetTouches;
+    if (touches.length === 1) {
+      const touch = touches[0];
+      g.tapStart = e.touches.length === 1 ? e.timeStamp : null;
       g.mode = 'single';
       g.startX = touch.clientX;
       g.startY = touch.clientY;
@@ -5229,10 +5299,9 @@ export function App() {
           y: Math.max(-1, Math.min(1, ny)),
         };
       }
-    } else if (e.touches.length === 2) {
-      const [t0, t1] = [e.touches[0], e.touches[1]];
+    } else if (touches.length === 2) {
+      const [t0, t1] = [touches[0], touches[1]];
       const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-      g.lastTapTime = 0;
       g.mode = 'pinch';
       g.startDist = Math.max(10, dist);
       g.startZoom = renderOptionsRef.current.zoom;
@@ -5244,10 +5313,12 @@ export function App() {
   };
 
   const handleStageTouchMove = (e: React.TouchEvent) => {
+    if (e.target !== canvasRef.current) return;
     const g = touchGestureRef.current;
-    if (g.mode === 'single' && e.touches.length === 1) {
-      const touch = e.touches[0];
-      if (Math.hypot(touch.clientX - g.startX, touch.clientY - g.startY) > 12) g.lastTapTime = 0;
+    const touches = e.targetTouches;
+    if (g.mode === 'single' && touches.length === 1) {
+      const touch = touches[0];
+      if (Math.hypot(touch.clientX - g.startX, touch.clientY - g.startY) > 12) g.tapStart = null;
       if (trackingModeRef.current === 'cursor') {
         pointerClientRef.current = { x: touch.clientX, y: touch.clientY, active: true };
         const nx = (touch.clientX / window.innerWidth) * 2 - 1;
@@ -5258,15 +5329,15 @@ export function App() {
         };
       } else {
         const dx = ((touch.clientX - g.startX) / (canvasRef.current?.clientWidth || window.innerWidth)) * 2;
-        const dy = -((touch.clientY - g.startY) / window.innerHeight) * 2;
+        const dy = -((touch.clientY - g.startY) / (canvasRef.current?.clientHeight || window.innerHeight)) * 2;
         setRenderOptions((prev) => ({
           ...prev,
           panX: clampPan(g.startPanX + dx, prev.zoom),
           panY: clampPan(g.startPanY + dy, prev.zoom),
         }));
       }
-    } else if (g.mode === 'pinch' && e.touches.length === 2) {
-      const [t0, t1] = [e.touches[0], e.touches[1]];
+    } else if (g.mode === 'pinch' && touches.length === 2) {
+      const [t0, t1] = [touches[0], touches[1]];
       const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
       const midX = (t0.clientX + t1.clientX) * 0.5;
       const midY = (t0.clientY + t1.clientY) * 0.5;
@@ -5285,9 +5356,21 @@ export function App() {
   };
 
   const handleStageTouchEnd = (e: React.TouchEvent) => {
-    if (e.touches.length === 0) {
-      touchGestureRef.current.mode = 'none';
+    if (e.target !== canvasRef.current || e.targetTouches.length > 0) return;
+    const g = touchGestureRef.current;
+    // Wait for release. A second contact can still turn into a drag, pinch or cancellation.
+    const previous = g.lastTap;
+    g.lastTap = null;
+    if (g.mode === 'single' && e.type === 'touchend' && !e.touches.length &&
+        g.tapStart !== null && e.timeStamp - g.tapStart < 280) {
+      if (previous && g.tapStart - previous.time < 280 &&
+          Math.hypot(g.startX - previous.x, g.startY - previous.y) < 24) {
+        handleResetView();
+      } else {
+        g.lastTap = { time: g.tapStart, x: g.startX, y: g.startY };
+      }
     }
+    g.mode = 'none';
   };
 
   const stageCopy = STAGE_COPY[locale];
@@ -5427,6 +5510,9 @@ export function App() {
     return () => document.removeEventListener('pointerdown', dismiss, true);
   }, [accessoryPanelOpen, castPanelOpen]);
 
+  // A held Enter belongs to the original control, even when a dialog or menu moves focus.
+  const enterTarget = useRef<EventTarget | null>(null);
+
   // Global keyboard-first studio shortcuts
   useEffect(() => {
     if (isObsMode || sarCardOpen) return;
@@ -5483,6 +5569,12 @@ export function App() {
       }
       if (mod || e.altKey) return;
       if (e.key === ' ' && e.target instanceof Element && e.target.closest('button, [role="button"], a, summary, input')) return;
+      // Holding a single-key shortcut must not repeat the action, while still
+      // suppressing default Space scroll on repeat.
+      if (e.repeat) {
+        if (e.key === ' ') e.preventDefault();
+        return;
+      }
 
       const lower = e.key.toLowerCase();
       if (e.key === '?') {
@@ -5491,10 +5583,10 @@ export function App() {
       } else if (lower === 'm' && CHARACTER_PACKS.length > 1) {
         e.preventDefault();
         handleSelectCharacter(getNextCharacterId(targetCharacterId));
-      } else if (lower === 'r' && !e.repeat) {
+      } else if (lower === 'r') {
         e.preventDefault();
         handleResetParams();
-      } else if (lower === 'c' && !e.repeat) {
+      } else if (lower === 'c') {
         e.preventDefault();
         handleCalibrate();
       } else if (lower === 'w') {
@@ -5515,13 +5607,13 @@ export function App() {
         handleToggleChrome();
       } else if (lower === 'a' && outfitAccessoryIds.length > 0) {
         e.preventDefault();
-        if (!e.repeat) handleToggleOutfitAccessories();
+        handleToggleOutfitAccessories();
       } else if (e.key === '0') {
         e.preventDefault();
         handleResetView();
       } else if (e.key === ' ') {
         e.preventDefault();
-        if (!e.repeat) handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
+        handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
       } else {
         const idx = parseInt(e.key, 10);
         const presets = listExpressionPresets(activePackRef.current);
@@ -5608,6 +5700,24 @@ export function App() {
           : 'fixed inset-0 overflow-hidden select-none'
       }
       style={safariBleed.active ? { height: safariBleed.bandH } : undefined}
+      onKeyDownCapture={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) {
+          // Ignoring Escape alone still lets the browser cancel the native dialog.
+          if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('dialog[open]')) {
+            event.preventDefault();
+          }
+          return;
+        }
+        if (event.key !== 'Enter') return;
+        if (!event.repeat) enterTarget.current = event.target;
+        else if (enterTarget.current && event.target !== enterTarget.current) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onKeyUpCapture={(event) => {
+        if (event.key === 'Enter') enterTarget.current = null;
+      }}
     >
       {/* Preserve the camera stream while the card editor replaces the tracking panel. */}
       {(isObsMode || holoCardOpen) && (
@@ -6399,8 +6509,8 @@ export function App() {
           }}
           onUnloadRepo={handleUnloadPackageRepo}
           localCharacterPacks={localCharacterPacks}
-          onImportLocalCharacterZip={handleImportLocalCharacterZip}
-          onImportLocalCharacterFolder={handleImportLocalCharacterFolder}
+          onImportLocalCharacterZip={handleImportLocalCharacter}
+          onImportLocalCharacterFolder={handleImportLocalCharacter}
           onOpenLayerAssembler={() => setAssemblerOpen(true)}
           onUnloadLocalCharacterPack={handleUnloadLocalCharacterPack}
           activeCharacterId={activePack.id}
@@ -6418,6 +6528,7 @@ export function App() {
           }}
           worn={wornAccessories}
           onChangeWorn={setWornAccessories}
+          onTakeOff={takeOffAccessory}
           activeMotionKey={activeMotionKey}
           onPlayMotion={(motion: DeclarativeMotionPreset) => {
             activePluginMotionRef.current = {
@@ -6645,11 +6756,7 @@ export function App() {
           onClose={() => setToolsOpen(false)}
         />
       )}
-      {manualShare && (
-        <Suspense fallback={null}>
-          <LazyShareFallback {...manualShare} onClose={() => setManualShare(null)} />
-        </Suspense>
-      )}
+      {manualShare && <ShareFallback {...manualShare} onClose={() => setManualShare(null)} />}
 
       {/* Command Palette (⌘K / Ctrl+K) */}
       {!isObsMode && commandPaletteOpen && (
@@ -6852,7 +6959,7 @@ export function App() {
             showMeshWireframe={renderOptions.showMeshWireframe}
             head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
             customBackground={miniStageCustomBackground}
-            webcamActive={webcamActive || cameraStarting}
+            webcamActive={webcamActive}
             cameraStarting={cameraStarting}
             faceDetected={webcamActive && telemetry.faceDetected}
             autoExpressionEnabled={petAutoExpressionEnabled}

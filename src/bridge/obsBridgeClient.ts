@@ -9,6 +9,7 @@ import {
   type ObsStageSnapshot,
 } from '../types/obsBridge.ts';
 import type { WornAccessory } from '../accessories/userAccessories.ts';
+import { ReconnectingBridgeSocket } from './bridgeSocket.ts';
 
 /**
  * Probes whether the local Vite OBS mirror bridge is active.
@@ -41,20 +42,8 @@ export interface ObsBridgeSocketOptions {
   replayPendingOnReconnect?: boolean;
 }
 
-const MAX_CONSECUTIVE_RECONNECT_FAILURES = 6;
-
-export class ObsBridgeSocket {
-  private readonly role: ObsBridgeRole;
-  private readonly onMessage: (msg: ObsBridgeMessage) => void;
-  private readonly onConnectionChange?: (connected: boolean) => void;
+export class ObsBridgeSocket extends ReconnectingBridgeSocket<ObsBridgeMessage> {
   private readonly replayPendingOnReconnect: boolean;
-  private ws: WebSocket | null = null;
-  private disposed = false;
-  private reconnectTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
-  private retryDelayMs = 600;
-  private consecutiveFailures = 0;
-  private reconnectPaused = false;
-  private visibilityListener: (() => void) | null = null;
   private latestPendingState: ObsStageSnapshot | null = null;
 
   constructor(
@@ -63,164 +52,45 @@ export class ObsBridgeSocket {
     onConnectionChange?: (connected: boolean) => void,
     options?: ObsBridgeSocketOptions
   ) {
-    this.role = role;
-    this.onMessage = onMessage;
-    this.onConnectionChange = onConnectionChange;
+    super({
+      wsPath: `${OBS_WS_PATH}?role=${role}`,
+      maxRetryDelayMs: 5000,
+      retryBackoffFactor: 1.6,
+      onMessage,
+      onConnectionChange,
+    });
     this.replayPendingOnReconnect = options?.replayPendingOnReconnect ?? true;
-    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-      this.visibilityListener = () => {
-        if (!document.hidden && this.reconnectPaused && !this.disposed && !this.ws) {
-          this.reconnect();
-        }
-      };
-      document.addEventListener('visibilitychange', this.visibilityListener);
-    }
-    this.connect();
+    this.start();
   }
 
-  private getWsUrl(): string {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${window.location.host}${OBS_WS_PATH}?role=${this.role}`;
-  }
-
-  private connect(): void {
-    if (this.disposed) return;
-    try {
-      const ws = new WebSocket(this.getWsUrl());
-      this.ws = ws;
-
-      ws.addEventListener('open', () => {
-        if (this.disposed || this.ws !== ws) return;
-        this.retryDelayMs = 600;
-        this.consecutiveFailures = 0;
-        this.reconnectPaused = false;
-        if (!this.replayPendingOnReconnect) {
-          this.latestPendingState = null;
-        }
-        this.onConnectionChange?.(true);
-        if (this.latestPendingState) {
-          const pending = this.latestPendingState;
-          this.latestPendingState = null;
-          this.sendState(pending);
-        }
-      });
-
-      ws.addEventListener('message', (event) => {
-        if (this.disposed || this.ws !== ws) return;
-        try {
-          const parsed = JSON.parse(String(event.data)) as ObsBridgeMessage;
-          if (parsed && typeof parsed.type === 'string') {
-            this.onMessage(parsed);
-          }
-        } catch {
-          // Ignore malformed JSON frames
-        }
-      });
-
-      ws.addEventListener('close', () => {
-        if (this.ws !== ws) return;
-        this.ws = null;
-        if (this.disposed) return;
-        this.onConnectionChange?.(false);
-        this.scheduleReconnect();
-      });
-
-      ws.addEventListener('error', () => {
-        try {
-          ws.close();
-        } catch {
-          // ignore
-        }
-      });
-    } catch {
-      this.ws = null;
-      this.scheduleReconnect();
+  protected handleOpen(): void {
+    if (!this.replayPendingOnReconnect) this.latestPendingState = null;
+    this.notifyConnected();
+    if (this.latestPendingState) {
+      const pending = this.latestPendingState;
+      this.latestPendingState = null;
+      this.sendState(pending);
     }
   }
 
-  private scheduleReconnect(): void {
-    if (this.disposed || this.reconnectTimer !== null) return;
-    if (this.consecutiveFailures >= MAX_CONSECUTIVE_RECONNECT_FAILURES) {
-      this.reconnectPaused = true;
-      return;
-    }
-    this.consecutiveFailures += 1;
-    const delay = this.retryDelayMs;
-    this.retryDelayMs = Math.min(5000, Math.round(this.retryDelayMs * 1.6));
-    this.reconnectTimer = globalThis.setTimeout(() => {
-      this.reconnectTimer = null;
-      this.connect();
-    }, delay);
-  }
-
-  public reconnect(): void {
-    if (this.disposed) return;
-    this.reconnectPaused = false;
-    this.consecutiveFailures = 0;
-    this.retryDelayMs = 600;
-    if (this.reconnectTimer !== null) {
-      globalThis.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
-      return;
-    }
-    this.connect();
+  protected handleDispose(): void {
+    this.latestPendingState = null;
   }
 
   public clearPendingState(): void {
     this.latestPendingState = null;
   }
 
-  public isOpen(): boolean {
-    return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
-  }
-
   public sendState(state: ObsStageSnapshot): void {
-    if (this.disposed) return;
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      try {
-        this.ws.send(JSON.stringify({ type: 'state:sync', state }));
-      } catch {
-        this.latestPendingState = state;
-      }
-      return;
+    if (this.isDisposed) return;
+    if (!this.sendJson({ type: 'state:sync', state })) {
+      this.latestPendingState = state;
     }
-    this.latestPendingState = state;
   }
 
   public sendFrame(frame: ObsLiveFrame): void {
-    if (this.disposed) return;
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     // Drop live frames if socket backpressure builds up rather than queueing latency
-    if (this.ws.bufferedAmount > 64 * 1024) return;
-    try {
-      this.ws.send(JSON.stringify({ type: 'frame:params', frame }));
-    } catch {
-      // Drop transient send error; next animation tick will resend
-    }
-  }
-
-  public dispose(): void {
-    this.disposed = true;
-    this.reconnectPaused = false;
-    this.latestPendingState = null;
-    if (this.visibilityListener && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-      document.removeEventListener('visibilitychange', this.visibilityListener);
-      this.visibilityListener = null;
-    }
-    if (this.reconnectTimer !== null) {
-      globalThis.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-    if (this.ws) {
-      try {
-        this.ws.close();
-      } catch {
-        // ignore
-      }
-      this.ws = null;
-    }
+    this.sendJson({ type: 'frame:params', frame }, 64 * 1024);
   }
 }
 

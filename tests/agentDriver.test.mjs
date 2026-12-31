@@ -1416,13 +1416,10 @@ test('Bridge excludes paused clients from primary routing, handles audio read er
     assert.equal(pausedRes.statusCode, 503);
     assert.equal(pausedRes.getJson().error, 'NO_CONNECTED_CLIENT');
 
-    // Pet connects -> becomes primary; paused Studio state reply must not zero out Pet's queueLength
+    // Pet connects -> becomes primary. Real queued playback is covered by agentPlaybackOwnership.
     const petWs = new MockWs();
     const petId = coreRouting.handleWsConnection(petWs, 'pet');
     assert.equal(coreRouting.getStatus().primaryClientId, petId);
-    petWs.receive({ type: 'event', event: 'queued', requestId: 'pet-q', queueLength: 2, ts: Date.now() });
-    studioWs.receive({ type: 'event', event: 'state', requestId: 'st-1', queueLength: 0, ts: Date.now() });
-    assert.equal(coreRouting.getStatus().queueLength, 2);
 
     // Pet closes and Studio resumes -> Studio becomes primary again
     petWs.close();
@@ -2727,4 +2724,84 @@ test('AgentDriverEngine.startRecording stops canvas.captureStream tracks on comp
     globalThis.MediaRecorder = origMediaRecorder;
     globalThis.fetch = origFetch;
   }
+});
+
+async function runMcpServerWithStdin(chunks, timeoutMs = 5000) {
+  const scriptPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'agent-mcp-server.mjs');
+  const child = spawn(process.execPath, [scriptPath], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (c) => {
+    stdout += c.toString('utf8');
+  });
+  child.stderr.on('data', (c) => {
+    stderr += c.toString('utf8');
+  });
+
+  const exited = new Promise((resolve) => {
+    child.once('close', (code) => resolve(code));
+  });
+
+  let timer;
+  try {
+    for (const chunk of chunks) {
+      child.stdin.write(chunk);
+    }
+    child.stdin.end();
+    const code = await Promise.race([
+      exited,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('agent-mcp-server timed out on EOF')), timeoutMs);
+      }),
+    ]);
+    assert.equal(code, 0, `expected clean exit; stderr=${stderr}`);
+    const rawLines = stdout.split(/\r?\n/);
+    // Ensure stdout contains only JSON-RPC response lines (trailing empty element after final \n is normal).
+    assert.equal(rawLines.at(-1), '', `expected newline-terminated JSON-RPC stdout, got ${JSON.stringify(stdout)}`);
+    const nonEmpty = rawLines.slice(0, -1);
+    const messages = nonEmpty.map((line) => {
+      const parsed = JSON.parse(line);
+      assert.equal(parsed.jsonrpc, '2.0', `stdout must be JSON-RPC only, got ${line}`);
+      return parsed;
+    });
+    return { code, stdout, stderr, messages };
+  } finally {
+    clearTimeout(timer);
+    if (child.exitCode === null) child.kill('SIGKILL');
+  }
+}
+
+test('agent-mcp-server stdin EOF optional compatibility handles ping, split UTF-8, malformed, oversized, and newline-terminated inputs', async () => {
+  // 1. Single request without trailing newline
+  const ping = await runMcpServerWithStdin(['{"jsonrpc":"2.0","id":1,"method":"ping"}']);
+  assert.deepEqual(ping.messages, [{ jsonrpc: '2.0', id: 1, result: {} }]);
+
+  // 2. Multi-byte UTF-8 sequence split across stdin chunks without trailing newline
+  const utf8Buf = Buffer.from('{"jsonrpc":"2.0","id":"你好-2","method":"ping"}', 'utf8');
+  const splitAt = utf8Buf.indexOf(Buffer.from('你', 'utf8')) + 1;
+  assert.ok(splitAt > 1 && splitAt < utf8Buf.length);
+  const splitUtf8 = await runMcpServerWithStdin([utf8Buf.subarray(0, splitAt), utf8Buf.subarray(splitAt)]);
+  assert.deepEqual(splitUtf8.messages, [{ jsonrpc: '2.0', id: '你好-2', result: {} }]);
+
+  // 3. Malformed / truncated final JSON data at EOF without trailing newline
+  const malformed = await runMcpServerWithStdin(['{"jsonrpc":"2.0","id":3,"method":"pi']);
+  assert.equal(malformed.messages.length, 1);
+  assert.equal(malformed.messages[0].id, null);
+  assert.equal(malformed.messages[0].error?.code, -32700);
+
+  // 4. Oversized final line at EOF (> 10 MiB, no trailing newline) produces exactly one error
+  const oversizedPrefix = '{"jsonrpc":"2.0","id":4,"method":"ping","pad":"';
+  const filler = Buffer.alloc(10 * 1024 * 1024 + 64, 0x61);
+  const oversized = await runMcpServerWithStdin([oversizedPrefix, filler, '"}']);
+  assert.equal(oversized.messages.length, 1);
+  assert.equal(oversized.messages[0].id, null);
+  assert.equal(oversized.messages[0].error?.code, -32600);
+  assert.match(oversized.messages[0].error?.message ?? '', /exceeds/i);
+
+  // 5. Standard newline-terminated request followed by EOF produces no duplicate output
+  const standard = await runMcpServerWithStdin(['{"jsonrpc":"2.0","id":5,"method":"ping"}\n']);
+  assert.deepEqual(standard.messages, [{ jsonrpc: '2.0', id: 5, result: {} }]);
 });

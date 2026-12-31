@@ -552,3 +552,27 @@ export function applyLookShift(params: ParamValues, shift: number): void {
   params.ParamBodyAngleZ = clampCastValue(params.ParamBodyAngleZ + s * -5.5, -10, 10);
   params.ParamEyeBallX = clampCastValue(params.ParamEyeBallX + s * 0.88, -1, 1);
 }
+
+/**
+ * Returns true when a character pack exists only in the current browser tab
+ * (local ZIP/folder/assembled import) rather than a built-in, GitHub, or
+ * self-hosted `avatars/` pack reachable from other tabs or shared links.
+ */
+export function isTabOnlyCharacter(
+  pack: { readonly localSource?: { readonly sourceId: string } } | undefined
+): boolean {
+  return Boolean(pack?.localSource && !pack.localSource.sourceId.startsWith('avatars:'));
+}
+
+/**
+ * Removes tab-only local guests from a cast before persisting to localStorage
+ * or encoding into a share URL, recovering linked state if needed.
+ */
+export function filterPortableCast(
+  cast: StageCast,
+  isPrivate: (id: CharacterId) => boolean
+): StageCast {
+  const guests = cast.guests.filter((guest) => !isPrivate(guest.characterId));
+  if (guests.length === cast.guests.length) return cast;
+  return guests.length ? recoverIfUnlinked({ main: cast.main, guests }) : createSoloCast();
+}
