@@ -18,8 +18,10 @@ export async function loadPhysics(root) {
 }
 
 // A damped step must lose at least 5% of its peak-to-trough swing across turning points.
-// Comparing consecutive turning-point swings is independent of both nonzero resting pose
-// and arbitrary recording-half phase boundaries.
+// Comparing turning-point swings is independent of both nonzero resting pose and
+// arbitrary recording-half phase boundaries. When fewer than two turning points appear
+// in the recording window, no complete peak-to-trough swing exists, so the probe returns
+// false rather than comparing phase-sensitive half-window ranges.
 export function hasSustainedMotion(samples) {
   if (!samples || samples.length < 3) return false;
   if (!samples.every(Number.isFinite)) return true;
@@ -36,19 +38,21 @@ export function hasSustainedMotion(samples) {
     dir = nextDir;
   }
 
-  if (turns.length >= 3) {
-    const swings = [];
-    for (let i = 1; i < turns.length; i++) {
-      swings.push(Math.abs(turns[i] - turns[i - 1]));
-    }
-    const peakSwing = Math.max(...swings.slice(0, -1));
-    const lastSwing = swings[swings.length - 1];
-    return peakSwing > 1e-9 && lastSwing > 0.95 * peakSwing;
+  // Fewer than two turning points means not even one complete peak-to-trough half-cycle was
+  // observed; treat insufficient extrema explicitly instead of comparing incomparable halves.
+  if (turns.length < 2) return false;
+
+  const tailSwing = Math.abs(samples[samples.length - 1] - turns[turns.length - 1]);
+  if (turns.length === 2) {
+    const swing = Math.abs(turns[1] - turns[0]);
+    return swing > 1e-9 && tailSwing > 0.95 * swing;
   }
 
-  const half = Math.ceil(samples.length / 2);
-  const range = (window) => Math.max(...window) - Math.min(...window);
-  const early = range(samples.slice(0, half));
-  const late = range(samples.slice(-half));
-  return early > 1e-9 && late > 0.95 * early;
+  const swings = [];
+  for (let i = 1; i < turns.length; i++) {
+    swings.push(Math.abs(turns[i] - turns[i - 1]));
+  }
+  const peakSwing = Math.max(...swings.slice(0, -1));
+  const lastSwing = swings[swings.length - 1];
+  return peakSwing > 1e-9 && Math.max(lastSwing, tailSwing) > 0.95 * peakSwing;
 }

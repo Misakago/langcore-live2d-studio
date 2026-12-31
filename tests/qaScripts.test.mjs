@@ -47,8 +47,9 @@ test('30 Hz step distinguishes settling hair from sustained and growing motion',
   assert.equal(hasSustainedMotion(settling.toReversed()), true);
   assert.equal(hasSustainedMotion(response(0)), true);
 
-  // Decay detection must be independent of oscillation phase on slow 3-second recordings.
-  for (const phase of [-Math.PI / 4, 0, Math.PI / 4, Math.PI / 2]) {
+  // Decay detection must be independent of oscillation phase on slow 3-second recordings,
+  // including sub-cycle responses with fewer than three turning points.
+  for (const phase of [-Math.PI, -Math.PI / 2, -Math.PI / 4, 0, Math.PI / 4, Math.PI / 2]) {
     const damped = Array.from({ length: 91 }, (_, i) => {
       const t = i / 30;
       return Math.exp(-0.1 * t) * Math.sin(Math.PI * t + phase);
@@ -56,8 +57,27 @@ test('30 Hz step distinguishes settling hair from sustained and growing motion',
     const undamped = Array.from({ length: 91 }, (_, i) => Math.sin(Math.PI * (i / 30) + phase));
     assert.equal(hasSustainedMotion(damped), false, `damped wave should settle for phase=${phase}`);
     assert.equal(hasSustainedMotion(undamped), true, `undamped wave should fail for phase=${phase}`);
+
+    for (const omega of [0.25 * Math.PI, 0.5 * Math.PI, 0.75 * Math.PI]) {
+      const slowDamped = Array.from({ length: 91 }, (_, i) => {
+        const t = i / 30;
+        return Math.exp(-0.1 * t) * Math.sin(omega * t + phase);
+      });
+      assert.equal(
+        hasSustainedMotion(slowDamped),
+        false,
+        `slow damped wave should not false-positive (omega=${omega / Math.PI}pi, phase=${phase})`
+      );
+    }
   }
+  // A 2-turning-point growing oscillation still exceeds 95% of its completed swing on the tail.
+  const slowGrowing = Array.from({ length: 91 }, (_, i) => {
+    const t = i / 30;
+    return Math.exp(0.2 * t) * Math.sin(0.75 * Math.PI * t - Math.PI);
+  });
+  assert.equal(hasSustainedMotion(slowGrowing), true);
   assert.equal(hasSustainedMotion(Array.from({ length: 91 }, () => 12.5)), false);
+  assert.equal(hasSustainedMotion([0, 1, Number.NaN]), true);
 });
 
 test('check-physics --json reports every gate condition and exits with its verdict', () => {
