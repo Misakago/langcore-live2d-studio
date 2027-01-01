@@ -64,3 +64,36 @@ test('a one-shot failure recovers but a deleted asset still fails across retries
     assert.equal((await fetch(withChunkRetryQuery(target, attempt))).status, 404);
   }
 });
+
+test('interactive lazy Studio panels use retryable LazyChunkBoundary isolation and TourInvite preserves invitation on load failure', () => {
+  const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  for (const name of [
+    'LazyCommandPalette',
+    'LazyExtensionHubPanel',
+    'LazyLayerAssemblerModal',
+    'LazyStudioTools',
+    'LazyQQGroupDialog',
+    'LazySourceNotice',
+    'LazyHoloCardStage',
+    'LazySarCardStage',
+    'LazyStageCastPanel',
+    'LazyMiniStagePipView',
+    'LazyPluginConsentModal',
+    'LazyPluginWidgetDock',
+  ]) {
+    assert.match(
+      appSource,
+      new RegExp(`const ${name} = lazyPanel\\(`),
+      `${name} should be wrapped with lazyPanel for isolated retry/dismiss recovery`
+    );
+  }
+  assert.match(appSource, /const studioTourLoader = createRetryableLazy\(/);
+  assert.match(appSource, /onDismiss=\{\(\) => handleCloseTour\(false\)\}/);
+  assert.match(appSource, /fallbackContainer=\{pipWindow\.document\.body\}/);
+
+  const promptSource = readFileSync(new URL('../src/components/PromptDialog.tsx', import.meta.url), 'utf8');
+  assert.match(promptSource, /portalContainer \?\? document\.body/);
+
+  const tourInviteSource = readFileSync(new URL('../src/components/StudioTourInvite.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(tourInviteSource, /onClick=\{\(\) => \{\s*dismiss\(\);\s*onStart\(\);\s*\}\}/);
+});
