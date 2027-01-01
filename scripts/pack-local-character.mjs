@@ -512,6 +512,8 @@ function parseCliArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    // Unlike npm, pnpm passes the `--` separator on to the script.
+    if (i === 0 && arg === '--') continue;
     if (arg === '--help' || arg === '-h') opts.help = true;
     else if (arg === '--convert-legacy') opts.convertLegacy = true;
     else if (arg === '--id') opts.id = argv[++i] ?? null;
