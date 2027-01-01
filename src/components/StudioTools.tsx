@@ -54,7 +54,7 @@ const qqGroupImage = import.meta.glob<string>('../../docs/qq-group.png', {
   eager: true, import: 'default',
 })['../../docs/qq-group.png'];
 
-const QQ_GROUP_NUMBER = '1137322972';
+const QQ_GROUP_NUMBER = '1136555205';
 
 export function QQGroupDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
@@ -72,7 +72,7 @@ export function QQGroupDialog({ onClose }: { onClose: () => void }) {
   return (
     <StudioDialog title={t.qqSupportTitle} onClose={onClose}>
       <div className={qqGroupImage ? 'qq-invite' : 'text-center'}>
-        {qqGroupImage && <img src={qqGroupImage} alt={t.qqTooltip} width="1068" height="1472" />}
+        {qqGroupImage && <img src={qqGroupImage} alt={t.qqTooltip} width="1280" height="2276" />}
         <div className="flex flex-col gap-2.5">
           {qqGroupImage && <p className="text-[13px] leading-relaxed">{t.qqGuide}</p>}
           <textarea ref={number} rows={1} readOnly value={QQ_GROUP_NUMBER} aria-label={t.qqLabel}

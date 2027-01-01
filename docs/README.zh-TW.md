@@ -34,7 +34,7 @@
 
 **[開啟語核醬公益站](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[國內站](https://live2d.misakamikoto.tech/)**　·　[快速開始](#start-here)　·　[角色膠囊](#characters)　·　[創意工坊](#showcase)
 
-**[QQ 交流群 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[B 站](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
+**[QQ 交流群 · 1136555205](https://qm.qq.com/q/6lHAoBYtfq)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[B 站](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./previews/studio-desktop.webp" alt="桌面版工作台 · 語核醬 · 角色選擇、表情切換與線框預覽" width="76.04%" /></a>
@@ -47,10 +47,10 @@
 
 <p align="center">
 <a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="LangCore"></a>
-<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
+<a href="https://qm.qq.com/q/6lHAoBYtfq"><img src="./previews/qq-group.webp" alt="QQ · 1136555205" width="15.04%" /></a>
 </p>
 
-[**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　用 QQ 掃描右側二維碼，或點擊圖片加入交流群（支援客製）。
+[**QQ · 1136555205**](https://qm.qq.com/q/6lHAoBYtfq)　用 QQ 掃描右側二維碼，或點擊圖片加入交流群（支援客製）。
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 

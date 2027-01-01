@@ -1,11 +1,12 @@
-import { Component, Suspense, useId, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Suspense, useId, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
 import { useI18n } from '../i18n/translations';
-import { LAZY_CHUNK_COPY, type LazyChunkCopy } from './lazyChunkLoader';
+import { createRetryableLazy, LAZY_CHUNK_COPY, type LazyChunkCopy } from './lazyChunkLoader';
 import { PromptDialog } from './PromptDialog';
 
 export interface LazyChunkBoundaryProps {
   variant: 'modal' | 'chrome';
   safetyNote?: string;
+  portalContainer?: Element | null;
   onRetry: () => void;
   onDismiss?: () => void;
   children: ReactNode;
@@ -118,7 +119,12 @@ class LazyChunkErrorBoundary extends Component<BoundaryProps, BoundaryState> {
     // 加载和失败期间也使用原生模态栈。切换到刷新确认时让焦点落在取消按钮上。
     if (modal) {
       return (
-        <PromptDialog key={confirmReload ? 'confirm' : 'panel'} titleId={titleId} onClose={this.dismiss}>
+        <PromptDialog
+          key={confirmReload ? 'confirm' : 'panel'}
+          titleId={titleId}
+          onClose={this.dismiss}
+          portalContainer={this.props.portalContainer}
+        >
           {content}
         </PromptDialog>
       );
@@ -146,4 +152,31 @@ class LazyChunkErrorBoundary extends Component<BoundaryProps, BoundaryState> {
 export function LazyChunkBoundary(props: LazyChunkBoundaryProps) {
   const { locale } = useI18n();
   return <LazyChunkErrorBoundary {...props} titleId={useId()} copy={LAZY_CHUNK_COPY[locale]} />;
+}
+
+/** Keep a lazy panel's close action available while its code is loading or unavailable. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function lazyPanel<K extends string, M extends Record<K, ComponentType<any>>>(
+  load: () => Promise<M>,
+  exportName: K
+) {
+  type PanelProps = ComponentProps<M[K]> & { onClose: () => void };
+  type Props = PanelProps & { fallbackContainer?: Element | null };
+  const loader = createRetryableLazy<ComponentType<PanelProps>>(
+    async () => ({ default: (await load())[exportName] }),
+    { exportName }
+  );
+  return function LazyPanel({ fallbackContainer, ...panelProps }: Props) {
+    const [Panel, setPanel] = useState(loader.getComponent);
+    return (
+      <LazyChunkBoundary
+        variant="modal"
+        portalContainer={fallbackContainer}
+        onDismiss={panelProps.onClose}
+        onRetry={() => setPanel(loader.reset())}
+      >
+        <Panel {...(panelProps as PanelProps)} />
+      </LazyChunkBoundary>
+    );
+  };
 }
