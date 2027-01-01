@@ -52,6 +52,8 @@ export interface ExtensionHubCopy {
   localPackFileTooLarge: (path: string, mb: number) => string;
   localPackTotalTooLarge: (mb: number) => string;
   localPackTooManyFiles: (count: number) => string;
+  localPackMissingManifestWithRig: (rigPaths: string) => string;
+  localPackIncompatibleLegacyRig: (rigPath: string, missingFields: string, detail: string) => string;
   assembler: LayerAssemblerCopy;
   permissions: Record<PluginPermission, string>;
 }
@@ -150,7 +152,7 @@ const ZH_CN: ExtensionHubCopy = {
   widgetExpand: '展开',
   widgetStop: '停止插件',
   localPackTitle: '本地私有角色包（零上传离线渲染）',
-  localPackHint: '直接导入本地 .zip 交付包或角色文件夹，全程浏览器本地解码渲染，不上传任何素材。',
+  localPackHint: '直接导入包含 pack.json、rig.json 和 parts/ 贴图的本地角色 .zip 或文件夹（请勿导入网站部署包 *-static.zip）。全程浏览器本地解码渲染，不上传任何素材。',
   localPackPickZip: '导入角色包 (.zip)',
   localPackPickFolder: '导入角色文件夹',
   localPackAssemble: '拼装图层…',
@@ -160,6 +162,10 @@ const ZH_CN: ExtensionHubCopy = {
   localPackFileTooLarge: (path, mb) => `「${path}」解压后超过单文件 ${mb} MB 上限，已拒绝导入。`,
   localPackTotalTooLarge: (mb) => `角色素材解压后总计超过 ${mb} MB 上限，已拒绝导入。`,
   localPackTooManyFiles: (count) => `文件数量超过 ${count} 个上限，已拒绝导入。`,
+  localPackMissingManifestWithRig: (rigPaths) =>
+    `缺少 pack.json（检测到 ${rigPaths}）。请选择包含 pack.json、rig.json 和贴图的角色 ZIP，或让生成工具重新导出角色包（网站部署包 *-static.zip 不可直接导入）。`,
+  localPackIncompatibleLegacyRig: (rigPath, missingFields, detail) =>
+    `角色骨架「${rigPath}」使用了不兼容的旧格式（缺少标准字段：${missingFields}）。请重新导出标准 rig.json 后再导入。原始错误：${detail}`,
   assembler: {
     title: '本地图层拼装',
     subtitle: '将同一画布尺寸的 PNG / WebP 图层在浏览器本地拼装为角色包，不上传任何素材。',
@@ -270,7 +276,7 @@ const ZH_TW: ExtensionHubCopy = {
   widgetExpand: '展開',
   widgetStop: '停止外掛',
   localPackTitle: '本地私有角色包（零上傳離線渲染）',
-  localPackHint: '直接匯入本地 .zip 交付包或角色資料夾，全程瀏覽器本地解碼渲染，不上傳任何素材。',
+  localPackHint: '直接匯入包含 pack.json、rig.json 與 parts/ 貼圖的本地角色 .zip 或資料夾（請勿匯入網站部署包 *-static.zip）。全程瀏覽器本地解碼渲染，不上傳任何素材。',
   localPackPickZip: '匯入角色包 (.zip)',
   localPackPickFolder: '匯入角色資料夾',
   localPackAssemble: '拼裝圖層…',
@@ -280,6 +286,10 @@ const ZH_TW: ExtensionHubCopy = {
   localPackFileTooLarge: (path, mb) => `「${path}」解壓後超過單檔 ${mb} MB 上限，已拒絕匯入。`,
   localPackTotalTooLarge: (mb) => `角色素材解壓後總計超過 ${mb} MB 上限，已拒絕匯入。`,
   localPackTooManyFiles: (count) => `檔案數量超過 ${count} 個上限，已拒絕匯入。`,
+  localPackMissingManifestWithRig: (rigPaths) =>
+    `缺少 pack.json（偵測到 ${rigPaths}）。請選擇包含 pack.json、rig.json 與貼圖的角色 ZIP，或讓產生工具重新匯出角色包（網站部署包 *-static.zip 不可直接匯入）。`,
+  localPackIncompatibleLegacyRig: (rigPath, missingFields, detail) =>
+    `角色骨架「${rigPath}」使用了不相容的舊格式（缺少標準欄位：${missingFields}）。請重新匯出標準 rig.json 後再匯入。原始錯誤：${detail}`,
   assembler: {
     title: '本地圖層拼裝',
     subtitle: '將相同畫布尺寸的 PNG / WebP 圖層在瀏覽器本地拼裝為角色包，不上傳任何素材。',
@@ -390,7 +400,7 @@ const EN: ExtensionHubCopy = {
   widgetExpand: 'Expand',
   widgetStop: 'Stop plugin',
   localPackTitle: 'Local Private Character Pack (Zero Upload)',
-  localPackHint: 'Import a local .zip archive or character folder. Decoded and rendered 100% locally in your browser without uploading assets.',
+  localPackHint: 'Import a local character .zip or folder containing pack.json, rig.json, and parts/ textures (not a static site bundle *-static.zip). Decoded and rendered 100% locally in your browser without uploading assets.',
   localPackPickZip: 'Import Pack (.zip)',
   localPackPickFolder: 'Import Folder',
   localPackAssemble: 'Assemble Layers…',
@@ -400,6 +410,10 @@ const EN: ExtensionHubCopy = {
   localPackFileTooLarge: (path, mb) => `"${path}" is larger than ${mb} MB when unpacked. Import rejected.`,
   localPackTotalTooLarge: (mb) => `The character files are larger than ${mb} MB in total when unpacked. Import rejected.`,
   localPackTooManyFiles: (count) => `The package has more than ${count} files. Import rejected.`,
+  localPackMissingManifestWithRig: (rigPaths) =>
+    `Missing pack.json (found ${rigPaths}). Choose a character ZIP containing pack.json, rig.json, and textures, or re-export the character pack (static site bundles *-static.zip cannot be imported directly).`,
+  localPackIncompatibleLegacyRig: (rigPath, missingFields, detail) =>
+    `Incompatible legacy rig format in "${rigPath}" (missing standard fields: ${missingFields}). Re-export a standard rig.json before importing. Details: ${detail}`,
   assembler: {
     title: 'Assemble Local Layers',
     subtitle: 'Combine same-size PNG or WebP RGBA layers into a local character pack entirely in your browser.',
@@ -510,7 +524,7 @@ const JA: ExtensionHubCopy = {
   widgetExpand: '展開する',
   widgetStop: 'プラグインを停止',
   localPackTitle: 'ローカル非公開キャラパック（アップロードなし）',
-  localPackHint: 'ローカルの .zip またはフォルダを直接読み込みます。ブラウザ内で完結し、素材は外部送信されません。',
+  localPackHint: 'pack.json・rig.json・parts/ テクスチャを含むローカルのキャラ .zip またはフォルダを読み込みます（サイト配布用の *-static.zip は対象外）。ブラウザ内で完結し、素材は外部送信されません。',
   localPackPickZip: 'パック読込 (.zip)',
   localPackPickFolder: 'フォルダ読込',
   localPackAssemble: 'レイヤーを組立て…',
@@ -520,6 +534,10 @@ const JA: ExtensionHubCopy = {
   localPackFileTooLarge: (path, mb) => `「${path}」は展開後に上限の ${mb} MB を超えるため、読み込みを中止しました。`,
   localPackTotalTooLarge: (mb) => `キャラ素材の展開後の合計が上限の ${mb} MB を超えるため、読み込みを中止しました。`,
   localPackTooManyFiles: (count) => `ファイル数が上限の ${count} 個を超えるため、読み込みを中止しました。`,
+  localPackMissingManifestWithRig: (rigPaths) =>
+    `pack.json が見つかりません（${rigPaths} を検出）。pack.json・rig.json・テクスチャを含むキャラ ZIP を選択するか、生成ツールでキャラパックとして再出力してください（サイト用の *-static.zip は直接読み込めません）。`,
+  localPackIncompatibleLegacyRig: (rigPath, missingFields, detail) =>
+    `「${rigPath}」は非互換の旧リグ形式です（不足している標準フィールド: ${missingFields}）。標準の rig.json として再出力してから読み込んでください。詳細: ${detail}`,
   assembler: {
     title: 'ローカルレイヤー組立て',
     subtitle: '同じキャンバスサイズの PNG / WebP レイヤーをブラウザ内でキャラパックに組み立てます。素材は外部送信されません。',
@@ -630,7 +648,7 @@ const KO: ExtensionHubCopy = {
   widgetExpand: '펼치기',
   widgetStop: '플러그인 중지',
   localPackTitle: '로컬 비공개 캐릭터 팩 (업로드 없음)',
-  localPackHint: '로컬 .zip 파일이나 폴더를 직접 불러옵니다. 브라우저 내부에서만 처리되며 에셋이 외부로 전송되지 않습니다.',
+  localPackHint: 'pack.json, rig.json 및 parts/ 텍스처가 포함된 로컬 캐릭터 .zip 또는 폴더를 불러옵니다(웹사이트 배포용 *-static.zip 제외). 브라우저 내부에서만 처리되며 에셋은 업로드되지 않습니다.',
   localPackPickZip: '팩 불러오기 (.zip)',
   localPackPickFolder: '폴더 불러오기',
   localPackAssemble: '레이어 조립…',
@@ -640,6 +658,10 @@ const KO: ExtensionHubCopy = {
   localPackFileTooLarge: (path, mb) => `"${path}" 파일이 압축 해제 후 ${mb} MB 제한을 초과하여 불러오지 않았습니다.`,
   localPackTotalTooLarge: (mb) => `캐릭터 파일의 압축 해제 후 총 크기가 ${mb} MB 제한을 초과하여 불러오지 않았습니다.`,
   localPackTooManyFiles: (count) => `파일 수가 ${count}개 제한을 초과하여 불러오지 않았습니다.`,
+  localPackMissingManifestWithRig: (rigPaths) =>
+    `pack.json이 없습니다(${rigPaths} 감지됨). pack.json, rig.json, 텍스처가 포함된 캐릭터 ZIP을 선택하거나 생성 도구에서 캐릭터 팩으로 다시 내보내세요(웹사이트 배포용 *-static.zip은 직접 가져올 수 없습니다).`,
+  localPackIncompatibleLegacyRig: (rigPath, missingFields, detail) =>
+    `"${rigPath}"이(가) 호환되지 않는 구형 리깅 형식입니다(누락된 표준 필드: ${missingFields}). 표준 rig.json으로 다시 내보낸 뒤 가져오세요. 상세: ${detail}`,
   assembler: {
     title: '로컬 레이어 조립',
     subtitle: '같은 캔버스 크기의 PNG / WebP 레이어를 브라우저 내부에서 캐릭터 팩으로 조립합니다. 에셋은 업로드되지 않습니다.',

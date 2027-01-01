@@ -7,6 +7,7 @@
 
 <p>
   <a href="../README.md">简体中文</a> ·
+  <a href="./README.zh-TW.md">繁體中文</a> ·
   <a href="../README.en.md">English</a> ·
   <a href="./README.ja.md">日本語</a> ·
   <strong>한국어</strong>
@@ -47,7 +48,6 @@
 <p align="center">
 <a name="langcore-캐릭터-설정화"></a>
 <a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="LangCore 캐릭터 설정화"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="어핵과기 공식 위챗 인터뷰" width="37.48%" /></a>
 <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
 
@@ -176,6 +176,8 @@ pnpm run deploy
 Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2가 메시를 변형하고 MediaPipe가 52개 표정 신호를 로컬에서 추적합니다.
 
 [Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [신규 캐릭터 호환 체크리스트](./CHARACTER_COMPATIBILITY_CHECKLIST.ko.md) · [FAQ](./FAQ_REMAKE.md) · [리깅 가이드](./LIVE2D_BEST_PRACTICES.ko.md) · [Head turns](./FACE_TURN.en.md) · [WebGL2](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) · [Physics3](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)
+
+기존 Studio에 바로 가져올 수 있는 로컬 캐릭터 ZIP(**확장 센터 → 액세서리 & 로컬 → 팩 불러오기 (.zip)**)을 만들려면 `pnpm run pack:character -- --pack <pack.json> --model <dir> --out <id>-character.zip`(저장소 내 캐릭터는 `--id <id>`)으로 `pack.json`, `rig.json`, `parts/` 텍스처를 `<id>-character.zip`으로 패키징하세요. 정적 사이트 배포용 `*-static.zip`이나 에셋만 담긴 ZIP은 캐릭터 팩으로 직접 가져올 수 없습니다.
 
 ### [4단계 레이어 분리](../scripts/nb3-batch-split/README.md)
 

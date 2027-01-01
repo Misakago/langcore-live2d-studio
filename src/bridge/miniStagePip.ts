@@ -312,3 +312,28 @@ export function canSyncMiniStagePartStates(input: MiniStagePartSyncInput): boole
     input.loadedManifest === input.activeManifest
   );
 }
+
+export type MiniStageCameraAction = 'start' | 'cancel' | 'stop';
+
+export interface MiniStageCameraControlState {
+  readonly action: MiniStageCameraAction;
+  readonly busy: boolean;
+  readonly active: boolean;
+}
+
+/**
+ * Resolves the Mini Stage camera button state so users can cancel a pending
+ * camera request instead of seeing a disabled active control.
+ */
+export function resolveMiniStageCameraControl(
+  webcamActive: boolean,
+  cameraStarting: boolean
+): MiniStageCameraControlState {
+  if (cameraStarting) {
+    return { action: 'cancel', busy: true, active: false };
+  }
+  if (webcamActive) {
+    return { action: 'stop', busy: false, active: true };
+  }
+  return { action: 'start', busy: false, active: false };
+}

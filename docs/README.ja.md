@@ -7,6 +7,7 @@
 
 <p>
   <a href="../README.md">简体中文</a> ·
+  <a href="./README.zh-TW.md">繁體中文</a> ·
   <a href="../README.en.md">English</a> ·
   <strong>日本語</strong> ·
   <a href="./README.ko.md">한국어</a>
@@ -47,7 +48,6 @@
 <a name="langcore-キャラクター設定画"></a>
 <p align="center">
 <a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="語核ちゃんのキャラクター設定画"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="語核科技公式 WeChat インタビュー" width="37.48%" /></a>
 <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
 
@@ -176,6 +176,8 @@ GitHub Actions では `main` への push や Release の公開時に自動デプ
 Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、MediaPipe が 52 種類の表情信号をローカルで追跡します。
 
 [Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [新規キャラ互換チェックリスト](./CHARACTER_COMPATIBILITY_CHECKLIST.ja.md) · [FAQ（英語）](./FAQ_REMAKE.en.md) · [リギングガイド](./LIVE2D_BEST_PRACTICES.ja.md) · [顔の向きを変える仕組み（英語）](./FACE_TURN.en.md) · [WebGL2](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) · [Physics3](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)
+
+既存の Studio に直接読み込めるローカルキャラ ZIP（**拡張センター → アクセ & ローカル → パック読込 (.zip)**）を作るには、`pnpm run pack:character -- --pack <pack.json> --model <dir> --out <id>-character.zip`（リポジトリ内のキャラは `--id <id>`）で `pack.json`・`rig.json`・`parts/` テクスチャを `<id>-character.zip` にまとめてください。サイト配布用の `*-static.zip` や素材のみの ZIP は直接読み込めません。
 
 <a name="4-パスのパーツ分割"></a>
 

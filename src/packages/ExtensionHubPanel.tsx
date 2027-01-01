@@ -54,6 +54,7 @@ import {
 } from './packageProtocol';
 import { EXTENSION_HUB_COPY, type ExtensionHubCopy } from './packageI18n';
 import { LocalPackLimitError } from './localZipEntries';
+import { LocalPackValidationError } from './localCharacterPack';
 
 function localPackErrorMessage(err: unknown, copy: ExtensionHubCopy): string {
   if (err instanceof LocalPackLimitError) {
@@ -67,6 +68,18 @@ function localPackErrorMessage(err: unknown, copy: ExtensionHubCopy): string {
         return copy.localPackTotalTooLarge(mb);
       case 'entries':
         return copy.localPackTooManyFiles(err.limit);
+    }
+  }
+  if (err instanceof LocalPackValidationError) {
+    switch (err.kind) {
+      case 'missing_pack_with_rig':
+        return copy.localPackMissingManifestWithRig(err.rigPaths.join(', '));
+      case 'incompatible_legacy_rig':
+        return copy.localPackIncompatibleLegacyRig(
+          err.rigPath ?? 'rig.json',
+          err.missingFields.join(', '),
+          err.detail ?? err.message
+        );
     }
   }
   return err instanceof Error ? err.message : String(err);
@@ -91,6 +104,7 @@ export interface ExtensionHubPanelProps {
   onAddCharacterToStage: (id: CharacterId) => void;
   worn: readonly WornAccessory[];
   onChangeWorn: (updater: (prev: WornAccessory[]) => WornAccessory[]) => void;
+  onTakeOff: (key: string) => void;
   activeMotionKey: string | null;
   onPlayMotion: (motion: DeclarativeMotionPreset) => void;
   onStopMotion: () => void;
@@ -125,6 +139,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     onAddCharacterToStage,
     worn,
     onChangeWorn,
+    onTakeOff,
     activeMotionKey,
     onPlayMotion,
     onStopMotion,
@@ -214,7 +229,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     const handleToggleWear = useCallback(
       async (item: RepoAccessoryItem) => {
         if (worn.some((w) => w.key === item.key)) {
-          onChangeWorn((prev) => prev.filter((w) => w.key !== item.key));
+          onTakeOff(item.key);
           return;
         }
         wearProbeAbortRef.current?.abort();
@@ -262,7 +277,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
           }
         }
       },
-      [worn, onChangeWorn, locale, onNotify, accCopy.limitReached, accCopy.repoLoadFailed]
+      [worn, onChangeWorn, onTakeOff, locale, onNotify, accCopy.limitReached, accCopy.repoLoadFailed]
     );
 
     const updateWornItem = useCallback(
@@ -402,7 +417,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         </div>
 
         {/* Body */}
-        <div key={tab} className="overflow-y-auto overscroll-contain min-h-0 flex-1 flex flex-col gap-3 pr-0.5">
+        <div key={tab} className="extension-hub-body overflow-y-auto overscroll-contain min-h-0 flex-1 flex flex-col gap-3 pr-0.5">
           {tab === 'repo' && (
             <>
               <details className="rounded-[12px] px-2.5 py-2 text-xs leading-relaxed shrink-0 bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface-variant)]">
@@ -1131,7 +1146,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       </div>
                       <button
                         type="button"
-                        onClick={() => onChangeWorn((prev) => prev.filter((w) => w.key !== item.key))}
+                        onClick={() => onTakeOff(item.key)}
                         aria-label={copy.takeOff}
                         className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
                         style={{ color: 'var(--md-sys-color-on-surface-variant)' }}

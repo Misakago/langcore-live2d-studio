@@ -7,6 +7,7 @@
 
 <p>
   <a href="./README.md">简体中文</a> ·
+  <a href="./docs/README.zh-TW.md">繁體中文</a> ·
   <strong>English</strong> ·
   <a href="./docs/README.ja.md">日本語</a> ·
   <a href="./docs/README.ko.md">한국어</a>
@@ -48,7 +49,6 @@ One character sheet, 47 layers. Turn on your camera and watch LangCore follow yo
 
 <p align="center">
 <a href="./docs/langcore-design.jpg"><img src="./docs/previews/langcore-design.webp" width="40.11%" alt="LangCore"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="LangCore Tech interview on WeChat" width="37.48%" /></a>
 <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./docs/previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
 
@@ -191,6 +191,8 @@ For GitHub Actions deployments, set the repository secrets `CLOUDFLARE_API_TOKEN
 The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3. WebGL2 deforms the layers, and MediaPipe tracks 52 facial signals locally.
 
 [Agent Skill](./.agents/skills/nb3-live2d-studio/SKILL.md) · [Character compatibility checklist](./docs/CHARACTER_COMPATIBILITY_CHECKLIST.en.md) · [FAQ](./docs/FAQ_REMAKE.en.md) · [Rigging guide](./docs/LIVE2D_BEST_PRACTICES.en.md) · [Head turns](./docs/FACE_TURN.en.md) · [AI Girls sources and editable layers](./artwork/ai-girls/README.en.md) · [WebGL2](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) · [Physics3](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)
+
+To deliver a character ZIP that imports directly into an existing Studio (**Extensions → Accessories → Import Pack (.zip)**), package `pack.json`, `rig.json`, and `parts/` textures into `<id>-character.zip` with `pnpm run pack:character -- --pack <pack.json> --model <dir> --out <id>-character.zip` (or `--id <id>` for repository characters). Do not deliver a full static site bundle (`*-static.zip`) or asset-only archive as an importable character pack.
 
 ### [Four-pass layer split](./scripts/nb3-batch-split/README.en.md)
 

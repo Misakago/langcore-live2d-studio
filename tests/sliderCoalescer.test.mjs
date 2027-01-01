@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import { createLiveParamStore } from '../src/engine/liveParamStore.ts';
@@ -124,4 +125,16 @@ test('offscreen controls refresh at the slower cadence while a sibling is visibl
   assert.equal(store.getFrame('ParamAngleX'), 6);
   assert.deepEqual(seen, [6]);
   stop();
+});
+
+test('stage touch handling uses targetTouches, completed taps, touch-dblclick guard, and multi-pointer slider history', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /sourceCapabilities\?\.firesTouchEvents/);
+  assert.match(app, /const touches = e\.targetTouches;/);
+  assert.match(app, /g\.mode === 'single' && e\.type === 'touchend'/);
+  assert.match(app, /rangeEditRef = useRef<\{\s*input: string \| Set<number>/);
+
+  const mobile = readFileSync(new URL('../src/components/MobileStudioChrome.tsx', import.meta.url), 'utf8');
+  assert.match(mobile, /e\.touches\.length === 1 \? e\.touches\[0\]\.clientY : null/);
+  assert.match(mobile, /function revealParamGroup\(/);
 });

@@ -1,3 +1,4 @@
+import { traditionalPartLabel } from './partLabels.zh-TW';
 import type { CommandTab } from '../components/commandMenu';
 import type { Md3Backdrop } from '../stage/md3Backdrops';
 import type { PetMenuLabels } from '../types/petBridge';
@@ -38,7 +39,9 @@ export function detectInitialLocale(): Locale {
     // ignore storage errors
   }
   const nav = (navigator.language || 'zh-CN').toLowerCase();
-  if (nav.startsWith('zh-tw') || nav.startsWith('zh-hk') || nav.startsWith('zh-hant')) return 'zh-TW';
+  // Script takes priority over region (e.g. zh-Hans-HK is Simplified).
+  if (/^zh(?:-[a-z]{3})?-hans(?:-|$)/.test(nav)) return 'zh-CN';
+  if (/^zh(?:-[a-z]{3})?-hant(?:-|$)/.test(nav) || /^zh-(?:tw|hk|mo)(?:-|$)/.test(nav)) return 'zh-TW';
   if (nav.startsWith('zh')) return 'zh-CN';
   if (nav.startsWith('ja')) return 'ja';
   if (nav.startsWith('ko')) return 'ko';
@@ -151,6 +154,8 @@ export interface TranslationDict {
   invalidMusic: string;
   playbackFailed: string;
   shareLocalNote: string;
+  sharePrivateLead: string;
+  sharePrivateGuests: string;
   feedbackGuide: string;
   feedbackUnavailable: string;
   recenter: string;
@@ -301,6 +306,7 @@ export interface TranslationDict {
   importLook: string;
   toastLookExported: string;
   toastLookImported: string;
+  lookUnchanged: string;
   toastImportFailed: string;
   toastGyroOn: string;
   toastGyroOff: string;
@@ -553,6 +559,8 @@ const ZH_CN: TranslationDict = {
   invalidMusic: "无法读取音频，请选择可播放的 MP3 或 WAV 文件。",
   playbackFailed: "未能播放音乐，请在「音乐」中重新选择。",
   shareLocalNote: "链接不包含本地图片、配饰或音乐。可用快照保存画面。",
+  sharePrivateLead: '本地主角仅在当前页面可用。请用快照保存画面，或切换主角后分享链接。',
+  sharePrivateGuests: '链接不包含本地导入的客串角色。',
   feedbackGuide: '点「框选提意见」，在模型上拖框并写下建议，复制图文后粘贴给 AI。不会自动发送。',
   feedbackUnavailable: '先将角色从小窗或桌宠召回，再框选提意见。',
   recenter: '居中',
@@ -696,6 +704,7 @@ const ZH_CN: TranslationDict = {
   importLook: '导入造型',
   toastLookExported: '造型已导出',
   toastLookImported: '造型已恢复',
+  lookUnchanged: '当前造型没有变化。',
   toastImportFailed: '导入失败：文件格式无效',
   toastGyroOn: '陀螺仪重力感应已开启（双击居中校准）',
   toastGyroOff: '已关闭陀螺仪重力感应',
@@ -1034,6 +1043,8 @@ const ZH_TW: TranslationDict = {
   invalidMusic: "無法讀取音訊，請選擇可播放的 MP3 或 WAV 檔案。",
   playbackFailed: "未能播放音樂，請在「音樂」中重新選擇。",
   shareLocalNote: "連結不包含本機圖片、配飾或音樂。可用快照儲存畫面。",
+  sharePrivateLead: '本機主角僅在目前頁面可用。請用快照儲存畫面，或切換主角後分享連結。',
+  sharePrivateGuests: '連結不包含從本機匯入的客串角色。',
   feedbackGuide: '點「框選提意見」，在模型上拖框並寫下建議，複製圖文後貼給 AI。不會自動傳送。',
   feedbackUnavailable: '請先從小窗或桌寵召回角色，再框選提意見。',
   recenter: '置中',
@@ -1177,6 +1188,7 @@ const ZH_TW: TranslationDict = {
   importLook: '匯入造型',
   toastLookExported: '造型已匯出',
   toastLookImported: '造型已還原',
+  lookUnchanged: '目前造型沒有變化。',
   toastImportFailed: '匯入失敗：檔案格式無效',
   toastGyroOn: '陀螺儀重力感應已開啟（雙擊置中校準）',
   toastGyroOff: '已關閉陀螺儀重力感應',
@@ -1515,6 +1527,8 @@ const EN: TranslationDict = {
   invalidMusic: "Cannot open this audio. Try an MP3 or WAV file.",
   playbackFailed: "Playback failed. Choose a track in Music to try again.",
   shareLocalNote: "The link excludes local images, accessories and music. Use Snapshot to save the scene.",
+  sharePrivateLead: 'This local character is only available in the current tab. Use Snapshot or switch the main character to share a link.',
+  sharePrivateGuests: 'The link excludes locally imported guest characters.',
   feedbackGuide: 'Use Box feedback to mark the model and add a note. Copy and paste it into an AI chat. Nothing is sent automatically.',
   feedbackUnavailable: 'Bring the model back from the mini window or desktop pet to mark it.',
   recenter: 'Reset',
@@ -1658,6 +1672,7 @@ const EN: TranslationDict = {
   importLook: 'Import look',
   toastLookExported: 'Look exported',
   toastLookImported: 'Look restored',
+  lookUnchanged: 'No changes to the current look.',
   toastImportFailed: 'Import failed: invalid file format',
   toastGyroOn: 'Gyroscope & gravity enabled (double-tap to recenter)',
   toastGyroOff: 'Gyroscope & gravity disabled',
@@ -1996,6 +2011,8 @@ const JA: TranslationDict = {
   invalidMusic: "音声を開けません。MP3 または WAV でお試しください。",
   playbackFailed: "再生できません。「音楽」で曲を選び直してください。",
   shareLocalNote: "ローカル画像、アクセサリー、音楽はリンクに含まれません。スナップで画面を保存できます。",
+  sharePrivateLead: 'ローカルのメインキャラクターはこのタブでのみ使えます。スナップで保存するか、メインキャラクターを切り替えてからリンクを共有してください。',
+  sharePrivateGuests: 'ローカルから読み込んだゲストはリンクに含まれません。',
   feedbackGuide: '「範囲フィードバック」で気になる箇所を囲み、コメントを添えてコピーします。AI への送信はご自身で行ってください。',
   feedbackUnavailable: '小窓やデスクトップペットからモデルを戻してから範囲を選択してください。',
   recenter: '中央',
@@ -2139,6 +2156,7 @@ const JA: TranslationDict = {
   importLook: 'ルックを読み込み',
   toastLookExported: 'ルックを書き出しました',
   toastLookImported: 'ルックを復元しました',
+  lookUnchanged: '現在のルックに変更はありません。',
   toastImportFailed: '読み込み失敗：ファイル形式が無効です',
   toastGyroOn: 'ジャイロ・重力センサーを有効にしました（ダブルタップで再調整）',
   toastGyroOff: 'ジャイロ・重力センサーを無効にしました',
@@ -2477,6 +2495,8 @@ const KO: TranslationDict = {
   invalidMusic: "오디오를 열 수 없어요. MP3 또는 WAV 파일을 선택하세요.",
   playbackFailed: "음악을 재생할 수 없어요. 음악 메뉴에서 다시 선택하세요.",
   shareLocalNote: "링크에 로컬 이미지, 액세서리와 음악이 포함되지 않아요. 스냅샷으로 화면을 저장하세요.",
+  sharePrivateLead: '이 로컬 캐릭터는 현재 탭에서만 사용할 수 있어요. 스냅샷을 저장하거나 메인 캐릭터를 바꾼 후 링크를 공유하세요.',
+  sharePrivateGuests: '링크에 로컬에서 가져온 게스트 캐릭터는 포함되지 않아요.',
   feedbackGuide: '영역 피드백에서 모델의 일부를 드래그해 의견을 적고 복사한 다음 AI 채팅에 붙여 넣으세요. 자동으로 전송되지 않습니다.',
   feedbackUnavailable: '미니 창이나 데스크톱 펫에서 모델을 불러온 뒤 영역을 선택하세요.',
   recenter: '중앙',
@@ -2620,6 +2640,7 @@ const KO: TranslationDict = {
   importLook: '룩 가져오기',
   toastLookExported: '룩을 내보냈습니다',
   toastLookImported: '룩을 복원했습니다',
+  lookUnchanged: '현재 룩에 변경 사항이 없어요.',
   toastImportFailed: '가져오기 실패: 파일 형식이 올바르지 않습니다',
   toastGyroOn: '자이로·중력 센서가 켜졌습니다 (두 번 탭하여 재보정)',
   toastGyroOff: '자이로·중력 센서가 꺼졌습니다',
@@ -2906,7 +2927,8 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       getPartLabel: (part) => {
         if (locale === 'zh-CN' || locale === 'zh-TW') {
-          return part.nameZh.replace(/（[^）]*）/g, '').trim();
+          const name = part.nameZh.replace(/（[^）]*）/g, '').trim();
+          return locale === 'zh-TW' ? traditionalPartLabel(name) : name;
         }
         return part.name;
       },

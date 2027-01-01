@@ -5,6 +5,11 @@
  * Bridges standard MCP tool calls from Coding Agents (Claude Code, Codex, Cursor, OpenClaw)
  * or Neuro-sama-style orchestrators to the local Agent Driver HTTP bridge (`/api/agent/*`).
  *
+ * Framing:
+ *   Standard stdio MCP uses newline-delimited JSON-RPC messages (`\n`). As optional
+ *   compatibility for callers that close stdin without a trailing newline, a final
+ *   buffered message is flushed once on stdin EOF (`end`).
+ *
  * Environment:
  *   AGENT_DRIVER_URL  Base URL of the running Vite dev server (default: http://127.0.0.1:5179)
  */
@@ -367,6 +372,26 @@ function handleStdinChunk(chunk) {
   }
 }
 
+// Optional compatibility: stdio MCP normally uses newline-delimited messages,
+// but callers that close stdin without a trailing '\n' still get their final line processed once.
+function flushPendingStdinLine() {
+  if (droppingOversizedLine) {
+    droppingOversizedLine = false;
+    lineChunks = [];
+    lineBytes = 0;
+    return;
+  }
+  if (lineBytes === 0) return;
+  const full = Buffer.concat(lineChunks, lineBytes).toString('utf8');
+  lineChunks = [];
+  lineBytes = 0;
+  processLine(full);
+}
+
 process.stdin.on('data', (chunk) => {
   handleStdinChunk(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
+});
+
+process.stdin.on('end', () => {
+  flushPendingStdinLine();
 });
