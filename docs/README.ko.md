@@ -34,7 +34,7 @@
 
 **[어핵짱 스튜디오 열기](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[중국 본토 사이트](https://live2d.misakamikoto.tech/)**　·　[빠른 시작](#start-here)　·　[캐릭터 갤러리](#characters)　·　[커뮤니티 작품](#showcase)
 
-**[QQ 그룹 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
+**[QQ 그룹 · 1136555205](https://qm.qq.com/q/6lHAoBYtfq)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./previews/studio-desktop.webp" alt="데스크톱 Studio · 랑코어 · 캐릭터 선택, 표정 전환 및 메시 보기" width="76.04%" /></a>
@@ -48,10 +48,10 @@
 <p align="center">
 <a name="langcore-캐릭터-설정화"></a>
 <a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="LangCore 캐릭터 설정화"></a>
-<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
+<a href="https://qm.qq.com/q/6lHAoBYtfq"><img src="./previews/qq-group.webp" alt="QQ · 1136555205" width="15.04%" /></a>
 </p>
 
-[**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　오른쪽 QR 코드를 QQ로 스캔하거나 이미지를 눌러 그룹에 참여하세요.
+[**QQ · 1136555205**](https://qm.qq.com/q/6lHAoBYtfq)　오른쪽 QR 코드를 QQ로 스캔하거나 이미지를 눌러 그룹에 참여하세요.
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 

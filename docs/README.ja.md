@@ -34,7 +34,7 @@
 
 **[語核ちゃんのスタジオを開く](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[中国本土向けサイト](https://live2d.misakamikoto.tech/)**　·　[クイックスタート](#start-here)　·　[キャラクター一覧](#characters)　·　[作品ギャラリー](#showcase)
 
-**[QQ グループ · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
+**[QQ グループ · 1136555205](https://qm.qq.com/q/6lHAoBYtfq)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./previews/studio-desktop.webp" alt="PC 版 Studio · 語核ちゃん · キャラクター選択、表情切り替え、メッシュ表示" width="76.04%" /></a>
@@ -48,10 +48,10 @@
 <a name="langcore-キャラクター設定画"></a>
 <p align="center">
 <a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="語核ちゃんのキャラクター設定画"></a>
-<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
+<a href="https://qm.qq.com/q/6lHAoBYtfq"><img src="./previews/qq-group.webp" alt="QQ · 1136555205" width="15.04%" /></a>
 </p>
 
-[**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　右の QR コードを QQ で読み取るか、画像をクリックしてグループに参加できます。
+[**QQ · 1136555205**](https://qm.qq.com/q/6lHAoBYtfq)　右の QR コードを QQ で読み取るか、画像をクリックしてグループに参加できます。
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 

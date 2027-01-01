@@ -34,7 +34,7 @@ One character sheet, 47 layers. Turn on your camera and watch LangCore follow yo
 
 **[Open LangCore Studio](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[Mainland China site](https://live2d.misakamikoto.tech/)**　·　[Quick Start](#start-here)　·　[Character gallery](#characters)　·　[Community Workshop](#showcase)
 
-**[QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
+**[QQ group · 1136555205](https://qm.qq.com/q/6lHAoBYtfq)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./docs/previews/studio-desktop.webp" alt="Desktop Studio · LangCore · Character picker, expressions and mesh view" width="76.04%" /></a>
@@ -49,10 +49,10 @@ One character sheet, 47 layers. Turn on your camera and watch LangCore follow yo
 
 <p align="center">
 <a href="./docs/langcore-design.jpg"><img src="./docs/previews/langcore-design.webp" width="40.11%" alt="LangCore"></a>
-<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./docs/previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
+<a href="https://qm.qq.com/q/6lHAoBYtfq"><img src="./docs/previews/qq-group.webp" alt="QQ · 1136555205" width="15.04%" /></a>
 </p>
 
-[**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　Scan the code on the right with QQ or click it to join the group.
+[**QQ · 1136555205**](https://qm.qq.com/q/6lHAoBYtfq)　Scan the code on the right with QQ or click it to join the group.
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
