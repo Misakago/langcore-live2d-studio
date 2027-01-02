@@ -16,6 +16,7 @@ import {
   validateAnatomy,
 } from '../scripts/rigkit/index.mjs';
 import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
+import { probeReveals } from '../scripts/rigkit/reveal.mjs';
 import { resolvePartFile } from '../scripts/packPaths.mjs';
 import { writeZip } from '../src/export/zipWriter.ts';
 
@@ -1386,5 +1387,64 @@ test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', asy
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('reveal diagnostics identify the offending rule even for malformed input and layer errors', () => {
+  const part = { bounds: { x: 0, y: 0, w: 1, h: 1 }, png: makePng(1, 1, () => [0, 0, 0, 255]) };
+  const layers = new Map([
+    ['front', part],
+    ['base', part],
+    ['empty', { ...part, bounds: { ...part.bounds, w: 0 } }],
+  ]);
+  const valid = { top: 'front', backing: 'base', region: [0, 0, 1, 1], offsets: [[1, 0]] };
+  const probe = (invalid) => probeReveals([valid, invalid], layers, 1, 1);
+  for (const invalid of [null, [], 'front']) {
+    assert.throws(() => probe(invalid), /Reveal rule 2: expected a rule object/);
+  }
+  assert.throws(() => probe({ ...valid, top: 'missing' }), /Reveal rule 2: Expected a decoded PNG part, got "missing"/);
+  assert.throws(() => probe({ ...valid, backing: 'empty' }), /Reveal rule 2: Invalid bounds for empty/);
+});
+
+test('reveal CLI distinguishes missing backing, covered pixels and inconclusive shifts', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-reveal-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  makeCleanSyntheticRigFixture(dir);
+  const revealPath = path.join(dir, 'reveal.json');
+  // Jacket starts at x=86 and ends at x=170. Body covers [88,168).
+  const rule = { top: 'jacket_torso', backing: 'body_inner', region: [86, 140, 170, 142] };
+  fs.writeFileSync(revealPath, JSON.stringify([{ ...rule, offsets: [[3, 0], [-3, 0], [0, 1]] }]));
+  const cli = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
+  const result = JSON.parse(execFileSync(process.execPath, [cli, dir, '--json', '--reveal', revealPath]));
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.metrics.reveals[0].probes, [
+    { offset: [3, 0], exposedPx: 6, gapPx: 4, gapRect: [86, 140, 88, 142] },
+    { offset: [-3, 0], exposedPx: 6, gapPx: 4, gapRect: [168, 140, 170, 142] },
+    { offset: [0, 1], exposedPx: 0, gapPx: 0, gapRect: null },
+  ]);
+  assert.ok(result.notes.some((note) => note.includes('inconclusive')));
+  assert.equal(auditRigDirectory(dir).metrics.reveals, undefined);
+
+  // At 2x density, only the six pixel centers under the left strip have backing.
+  const base = makePng(192, 280, (x, y) => [
+    100, 100, 100, [13, 15, 17].includes(x) && [41, 43].includes(y) ? 160 : 0,
+  ]);
+  fs.writeFileSync(path.join(dir, 'parts/body_inner.png'), PNG.sync.write(base));
+  const covered = auditRigDirectory(dir, { revealPath });
+  assert.deepEqual(covered.metrics.reveals[0].probes[0],
+    { offset: [3, 0], exposedPx: 6, gapPx: 0, gapRect: null });
+
+  base.data[(43 * base.width + 17) * 4 + 3] = 159;
+  fs.writeFileSync(path.join(dir, 'parts/body_inner.png'), PNG.sync.write(base));
+  const hole = auditRigDirectory(dir, { revealPath });
+  assert.deepEqual(hole.metrics.reveals[0].probes[0],
+    { offset: [3, 0], exposedPx: 6, gapPx: 1, gapRect: [88, 141, 89, 142] });
+
+  for (const invalid of [[], [{ ...rule, offsets: [[0, 0]] }],
+    [{ ...rule, offsets: [[1, 0]], region: [0, 0, 1, 1] }],
+    [{ ...rule, offsets: [[1, 0]], backing: 'prop_badge_L' }]]) {
+    fs.writeFileSync(revealPath, JSON.stringify(invalid));
+    const audit = auditRigDirectory(dir, { revealPath });
+    assert.ok(audit.errors.some((error) => error.code === 'INVALID_REVEAL'));
   }
 });

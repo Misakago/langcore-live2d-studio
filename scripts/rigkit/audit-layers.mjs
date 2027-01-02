@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { probeReveals } from './reveal.mjs';
 import { PNG } from 'pngjs';
 import { parseRigManifest, resolveRole } from 'banana-live2d-player';
 import {
@@ -515,6 +516,7 @@ export function auditRigDirectory(rigDir, opts = {}) {
   const minOverlapArea = Math.max(4, Math.floor(gridW * gridH * 0.0002));
 
   const seenPngFiles = new Set();
+  const revealLayers = cfg.revealPath !== undefined ? new Map() : null;
   const decodedCache = new Map();
   const projectedParts = [];
   let rawVramMipBytes = 0;
@@ -714,6 +716,7 @@ export function auditRigDirectory(rigDir, opts = {}) {
     }
 
     metrics.pngPartCount++;
+    revealLayers?.set(partId, { png, bounds: part.bounds });
 
     if (!seenPngFiles.has(resolved.filePath)) {
       seenPngFiles.add(resolved.filePath);
@@ -858,6 +861,22 @@ export function auditRigDirectory(rigDir, opts = {}) {
     });
   }
 
+  if (revealLayers) {
+    try {
+      const rules = JSON.parse(fs.readFileSync(cfg.revealPath, 'utf8'));
+      metrics.reveals = probeReveals(rules, revealLayers, canvasWidth, canvasHeight);
+      for (const { top, backing, probes } of metrics.reveals) {
+        for (const { offset, exposedPx, gapPx, gapRect } of probes) {
+          const label = `Reveal ${top} over ${backing} at [${offset}]`;
+          const detail = exposedPx ? `${gapPx}/${exposedPx} exposed pixels lack backing` : 'no exposure (inconclusive)';
+          notes.push(`${label}: ${detail}` + (gapRect ? ` in [${gapRect}]` : ''));
+        }
+      }
+    } catch (err) {
+      errors.push({ code: 'INVALID_REVEAL', message: `Cannot probe reveals: ${err.message}` });
+    }
+  }
+
   // Optional Phase 0 anatomy.json contract validation
   if (cfg.anatomy !== undefined || cfg.anatomyPath) {
     let anatomyObj = cfg.anatomy;
@@ -901,6 +920,7 @@ function parseCliArgs(argv) {
   let jsonMode = false;
   let overlapWarn;
   let anatomyPath;
+  let revealPath;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -913,6 +933,9 @@ function parseCliArgs(argv) {
         throw new Error(`Invalid --overlap-warn value "${next}": expected number in (0, 1]`);
       }
       overlapWarn = val;
+    } else if (arg === '--reveal') {
+      revealPath = argv[++i];
+      if (!revealPath || revealPath.startsWith('--')) throw new Error('Missing path after --reveal');
     } else if (arg === '--anatomy') {
       const next = argv[++i];
       if (!next) {
@@ -927,9 +950,9 @@ function parseCliArgs(argv) {
   }
 
   if (!rigDir) {
-    throw new Error('Usage: node scripts/rigkit/audit-layers.mjs <rigDir> [--json] [--overlap-warn 0.35] [--anatomy <path>]');
+    throw new Error('Usage: node scripts/rigkit/audit-layers.mjs <rigDir> [--json] [--overlap-warn 0.35] [--anatomy <path>] [--reveal <path>]');
   }
-  return { rigDir, jsonMode, overlapWarn, anatomyPath };
+  return { rigDir, jsonMode, overlapWarn, anatomyPath, revealPath };
 }
 
 function runCli() {
@@ -943,13 +966,15 @@ function runCli() {
 
   const opts = {
     ...(parsed.overlapWarn !== undefined ? { overlapWarn: parsed.overlapWarn } : {}),
+    ...(parsed.revealPath !== undefined ? { revealPath: parsed.revealPath } : {}),
     ...(parsed.anatomyPath !== undefined ? { anatomyPath: parsed.anatomyPath } : {}),
   };
   const result = auditRigDirectory(parsed.rigDir, opts);
 
   if (parsed.jsonMode) {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    process.exit(result.ok ? 0 : 1);
+    process.exitCode = result.ok ? 0 : 1;
+    return;
   }
 
   const { metrics } = result;
