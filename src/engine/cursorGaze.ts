@@ -31,6 +31,45 @@ export function normalizeCursorTarget(x: number, y: number): Point2D {
   };
 }
 
+/**
+ * Resolves the stage-centered cursor eye anchor in client pixels.
+ * When multi-actor Stage Cast is active, removes `cast.main.offsetX`'s horizontal clip shift
+ * from `renderer.faceClientPoint()` so shared `working` gaze targets stay centered at stage
+ * origin (`offsetX = 0`) before each actor applies its own `applyLookShift`.
+ */
+export function resolveStageCursorEyeAnchor(input: {
+  facePoint: Point2D | null;
+  stageWidth: number;
+  stageHeight: number;
+  castActive: boolean;
+  mainOffsetX: number;
+  stageZoom: number;
+}): EyeGazeAnchor | null {
+  if (
+    !input.facePoint ||
+    !Number.isFinite(input.facePoint.x) ||
+    !Number.isFinite(input.facePoint.y) ||
+    !Number.isFinite(input.stageWidth) ||
+    !Number.isFinite(input.stageHeight) ||
+    input.stageWidth <= 0 ||
+    input.stageHeight <= 0
+  ) {
+    return null;
+  }
+  const horizontalShiftPx =
+    input.castActive &&
+    Number.isFinite(input.mainOffsetX) &&
+    Number.isFinite(input.stageZoom)
+      ? input.mainOffsetX * input.stageZoom * 0.5 * input.stageWidth
+      : 0;
+  return {
+    x: input.facePoint.x - horizontalShiftPx,
+    y: input.facePoint.y,
+    radiusX: Math.max(120, input.stageWidth * 0.45),
+    radiusY: Math.max(120, input.stageHeight * 0.45),
+  };
+}
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
