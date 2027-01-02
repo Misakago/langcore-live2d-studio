@@ -1388,3 +1388,108 @@ test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', asy
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test('createAtomicPackWriter isolates concurrent writers and restores targetDir when sanity preview write fails', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-writer-concurrent-'));
+  try {
+    const target = path.join(dir, 'pack');
+    const makeArm = (color) => ({
+      id: 'arm_L',
+      name: 'Arm',
+      nameZh: 'Arm',
+      group: 'body',
+      png: makePng(16, 16, (x, y) => (x > 3 && x < 12 && y > 3 && y < 12 ? color : [0, 0, 0, 0])),
+      pivotPx: [8, 8],
+    });
+    const header = { modelName: 'Test', headPivot: [8, 6], eyeLCenter: [10, 4], eyeRCenter: [6, 4], mouthCenter: [8, 5] };
+
+    // Install initial valid pack
+    const initial = createAtomicPackWriter(target, 'pack', 16, 16);
+    initial.registerPart(makeArm([255, 0, 0, 255]));
+    initial.commit(header);
+
+    // Two writers created in the same millisecond must get isolated staging directories
+    const w1 = createAtomicPackWriter(target, 'pack', 16, 16);
+    const w2 = createAtomicPackWriter(target, 'pack', 16, 16);
+    w1.registerPart(makeArm([0, 255, 0, 255]));
+    w2.registerPart(makeArm([0, 0, 255, 255]));
+    w1.abort();
+
+    // Writing sanity preview to a non-existent parent directory must fail and roll back targetDir
+    const impossibleSanity = path.join(dir, 'missing-parent-dir', 'sanity.png');
+    assert.throws(() => w2.commit(header, impossibleSanity));
+    w2.abort();
+
+    const preserved = PNG.sync.read(fs.readFileSync(path.join(target, 'parts', 'arm_L.png')));
+    assert.deepEqual(readPixel(preserved, 6, 6), [255, 0, 0, 255]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('auditRigDirectory rejects non-object rig JSON and notes fully disabled open-mouth layers', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-mouth-note-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'rig.json'), '[]');
+    const bad = auditRigDirectory(dir);
+    assert.equal(bad.ok, false);
+    assert.ok(bad.errors.some((e) => e.code === 'INVALID_RIG_JSON'));
+
+    const partsDir = path.join(dir, 'parts');
+    fs.mkdirSync(partsDir, { recursive: true });
+    const dot = makePng(16, 16, (x, y) => (x >= 4 && x <= 11 && y >= 4 && y <= 11 ? [200, 120, 120, 255] : [0, 0, 0, 0]));
+    fs.writeFileSync(path.join(partsDir, 'mouth_closed.png'), PNG.sync.write(dot));
+    fs.writeFileSync(path.join(partsDir, 'mouth_cavity.png'), PNG.sync.write(dot));
+    fs.writeFileSync(
+      path.join(dir, 'rig.json'),
+      JSON.stringify({
+        schema: 2,
+        modelName: 'DisabledMouth',
+        canvasWidth: 64,
+        canvasHeight: 64,
+        headPivot: [32, 32],
+        eyeLCenter: [40, 20],
+        eyeRCenter: [24, 20],
+        mouthCenter: [32, 40],
+        parts: [
+          {
+            id: 'mouth_closed',
+            name: 'Mouth Closed',
+            nameZh: '闭嘴',
+            group: 'face',
+            zIndex: 0,
+            pivot: [32, 40],
+            meshCols: 2,
+            meshRows: 2,
+            src: './parts/mouth_closed.png',
+            bounds: { x: 24, y: 32, w: 16, h: 16 },
+            visible: true,
+            opacity: 1,
+          },
+          {
+            id: 'mouth_cavity',
+            name: 'Mouth Cavity',
+            nameZh: '口腔',
+            group: 'face',
+            zIndex: 1,
+            pivot: [32, 40],
+            meshCols: 2,
+            meshRows: 2,
+            src: './parts/mouth_cavity.png',
+            bounds: { x: 24, y: 32, w: 16, h: 16 },
+            visible: false,
+            opacity: 0,
+          },
+        ],
+      })
+    );
+    const res = auditRigDirectory(dir);
+    assert.equal(res.ok, true, JSON.stringify(res.errors));
+    assert.ok(
+      res.notes.some((n) => n.includes('All open-mouth layers') && n.includes('mouth_cavity')),
+      `expected disabled open-mouth note, got ${JSON.stringify(res.notes)}`
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
