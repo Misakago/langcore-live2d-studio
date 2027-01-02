@@ -33,6 +33,98 @@ export interface CachedMediaAudioGraph {
 const MEDIA_AUDIO_GRAPH_CACHE = new WeakMap<HTMLAudioElement, CachedMediaAudioGraph>();
 const UNUSABLE_AUDIO_ELEMENTS = new WeakSet<HTMLAudioElement>();
 
+type MediaAudioDesiredState = 'running' | 'suspended' | 'closed';
+
+interface MediaAudioTransitionState {
+  desired: MediaAudioDesiredState;
+  inFlight: Promise<void> | null;
+  closeStarted: boolean;
+}
+
+const MEDIA_AUDIO_TRANSITION_STATES = new WeakMap<
+  CachedMediaAudioGraph,
+  MediaAudioTransitionState
+>();
+
+function getTransitionState(graph: CachedMediaAudioGraph): MediaAudioTransitionState {
+  let state = MEDIA_AUDIO_TRANSITION_STATES.get(graph);
+  if (!state) {
+    state = {
+      desired:
+        graph.ctx.state === 'closed'
+          ? 'closed'
+          : graph.ctx.state === 'suspended'
+            ? 'suspended'
+            : 'running',
+      inFlight: null,
+      closeStarted: graph.ctx.state === 'closed',
+    };
+    MEDIA_AUDIO_TRANSITION_STATES.set(graph, state);
+  }
+  return state;
+}
+
+function reconcileMediaAudioGraph(
+  graph: CachedMediaAudioGraph,
+  state: MediaAudioTransitionState
+): void {
+  const { ctx } = graph;
+  if (ctx.state === 'closed') {
+    state.desired = 'closed';
+    state.closeStarted = true;
+    return;
+  }
+
+  if (state.desired === 'closed') {
+    if (state.closeStarted) return;
+    state.closeStarted = true;
+    try {
+      void Promise.resolve(ctx.close()).catch(() => undefined);
+    } catch {
+      // ignore synchronous close errors
+    }
+    return;
+  }
+
+  if (state.inFlight || state.closeStarted) return;
+
+  let kind: 'running' | 'suspended' | null = null;
+  let op: Promise<void> | undefined;
+  try {
+    if (state.desired === 'running' && ctx.state === 'suspended') {
+      kind = 'running';
+      op = ctx.resume();
+    } else if (state.desired === 'suspended' && ctx.state === 'running') {
+      kind = 'suspended';
+      op = ctx.suspend();
+    }
+  } catch (error) {
+    if (kind === 'suspended' && (ctx.state as AudioContextState) !== 'closed') {
+      console.warn('Failed to suspend music playback', error);
+    }
+    return;
+  }
+  if (!kind) return;
+
+  const activeKind = kind;
+  state.inFlight = Promise.resolve(op)
+    .catch((error) => {
+      if (activeKind === 'suspended' && ctx.state !== 'closed') {
+        console.warn('Failed to suspend music playback', error);
+      }
+    })
+    .finally(() => {
+      state.inFlight = null;
+      if (ctx.state === 'closed' || state.closeStarted || state.desired === 'closed') {
+        state.desired = 'closed';
+        return;
+      }
+      if (state.desired !== activeKind) {
+        reconcileMediaAudioGraph(graph, state);
+      }
+    });
+}
+
 /**
  * Acquire (or reuse) the cached Web Audio graph for `audioEl`.
  * Returns `null` if Web Audio is unavailable, the context was closed, or binding failed.
@@ -74,6 +166,15 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
     source.connect(analyser);
     analyser.connect(ctx.destination);
 
+    const graph: CachedMediaAudioGraph = {
+      ctx,
+      source,
+      analyser,
+      audioEl,
+      midSide: null,
+      midSideFailed: false,
+    };
+
     if (typeof ctx.addEventListener === 'function') {
       const boundCtx = ctx;
       let resumeInFlight = false;
@@ -90,6 +191,10 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
         }
         if (boundCtx.state === 'running') {
           lastResumeAttemptAt = 0;
+          return;
+        }
+        const transition = MEDIA_AUDIO_TRANSITION_STATES.get(graph);
+        if (transition && (transition.desired !== 'running' || transition.inFlight)) {
           return;
         }
         if (
@@ -128,14 +233,6 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
       ctx.addEventListener('statechange', onStateChange);
     }
 
-    const graph: CachedMediaAudioGraph = {
-      ctx,
-      source,
-      analyser,
-      audioEl,
-      midSide: null,
-      midSideFailed: false,
-    };
     MEDIA_AUDIO_GRAPH_CACHE.set(audioEl, graph);
     return graph;
   } catch {
@@ -279,7 +376,28 @@ export function ensureMidSideBranch(graph: CachedMediaAudioGraph): MidSideAudioB
  * after toggling groove or singing lip sync off -> pause -> play.
  */
 export function resumeMediaAudioGraph(graph: CachedMediaAudioGraph | null): void {
-  if (graph && graph.ctx.state === 'suspended') {
-    void graph.ctx.resume().catch(() => undefined);
-  }
+  if (!graph || graph.ctx.state === 'closed') return;
+  const state = getTransitionState(graph);
+  if (state.desired === 'closed') return;
+  state.desired = 'running';
+  reconcileMediaAudioGraph(graph, state);
+}
+
+/** Keep the single-use element binding for replay, but stop the audio clock while idle. */
+export function suspendMediaAudioGraph(audioEl: HTMLAudioElement): void {
+  const graph = MEDIA_AUDIO_GRAPH_CACHE.get(audioEl);
+  if (!graph || graph.ctx.state === 'closed') return;
+  const state = getTransitionState(graph);
+  if (state.desired === 'closed') return;
+  state.desired = 'suspended';
+  reconcileMediaAudioGraph(graph, state);
+}
+
+/** Only the owner of a permanently detached element may close its shared graph. */
+export function closeMediaAudioGraph(audioEl: HTMLAudioElement): void {
+  const graph = MEDIA_AUDIO_GRAPH_CACHE.get(audioEl);
+  if (!graph || graph.ctx.state === 'closed') return;
+  const state = getTransitionState(graph);
+  state.desired = 'closed';
+  reconcileMediaAudioGraph(graph, state);
 }
