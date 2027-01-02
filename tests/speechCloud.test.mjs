@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SpeechEngine } from '../src/engine/speech.ts';
+import { SpeechEngine, splitCloudText } from '../src/engine/speech.ts';
 
 function createFakeAudioBuffer(durationSec = 0.5, sampleRate = 16000) {
   const length = Math.max(1, Math.round(durationSec * sampleRate));
@@ -636,4 +636,178 @@ test('failed authorization reports the status and never reads the provider error
   assert.equal(bodyRead, false);
   assert.equal(instances[0].closeCalls, 1);
   engine.stop();
+});
+
+const withoutSpace = (s) => s.replace(/\s+/g, '');
+const pieceLimit = (i) => Math.min(400, 100 * 2 ** i);
+
+function assertPieces(text, pieces, limit = pieceLimit) {
+  assert.ok(pieces.length > 1);
+  pieces.forEach((piece, i) => assert.ok(piece.length <= limit(i), `piece ${i} has ${piece.length}`));
+  assert.equal(withoutSpace(pieces.join('')), withoutSpace(text));
+}
+
+test('splitCloudText keeps short text in one piece', () => {
+  assert.deepEqual(splitCloudText('Hello world.'), ['Hello world.']);
+  assert.deepEqual(splitCloudText('  Hi there.\nHow are you?  '), ['Hi there.\nHow are you?']);
+});
+
+test('splitCloudText cuts long English and Chinese text at sentence boundaries', () => {
+  const english = 'Version 3.5 of the narrator keeps talking for a while longer. '.repeat(30);
+  const englishPieces = splitCloudText(english);
+  assertPieces(english, englishPieces);
+  for (const piece of englishPieces) assert.match(piece, /^Version 3\.5 .*longer\.$/);
+
+  const chinese = '这是一段用来测试云端语音分段的中文句子。'.repeat(60);
+  const chinesePieces = splitCloudText(chinese);
+  assertPieces(chinese, chinesePieces);
+  for (const piece of chinesePieces) assert.match(piece, /^这是.*句子。$/);
+});
+
+test('splitCloudText breaks an oversized sentence between words', () => {
+  const text = 'alpha '.repeat(300).trim();
+  const pieces = splitCloudText(text);
+  assertPieces(text, pieces, () => 400);
+  for (const piece of pieces) assert.match(piece, /^alpha( alpha)*$/);
+});
+
+test('splitCloudText never makes a piece out of bare punctuation or emoji', () => {
+  for (const tail of ['……', '😀']) {
+    const text = `${'好'.repeat(99)}。\n${tail}`;
+    assert.deepEqual(splitCloudText(text), [text]);
+  }
+  const ruled = `${'='.repeat(60)}\n${'好'.repeat(50)}。`;
+  assert.deepEqual(splitCloudText(ruled), [ruled]);
+});
+
+test('splitCloudText keeps a title and the name after it in one piece', () => {
+  const text = `The whole research team travelled for two days to meet Dr. Smith at the ${'old '.repeat(10)}school. `;
+  for (const piece of splitCloudText(text.repeat(4))) assert.doesNotMatch(piece, /Dr\.$/);
+});
+
+test('splitCloudText does not send a very short opening sentence on its own', () => {
+  const long = `The ${'word '.repeat(23)}end.`;
+  assert.deepEqual(splitCloudText(`Sure! ${long} ${long}`), [`Sure! ${long}`, long]);
+});
+
+const LONG_TEXT = Array.from(
+  { length: 10 },
+  (_, i) => `Sentence number ${i} keeps the narrator talking for a while longer.`
+).join(' ');
+
+const okResponse = () => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(16) });
+const flush = () => new Promise((r) => setTimeout(r, 10));
+const hangUntilAbort = (signal) =>
+  new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+  });
+
+function startLongSpeech(respond = okResponse, options = {}) {
+  const { MockAudioContext, instances } = createMockAudioContextHarness({ initialState: 'running' });
+  const calls = [];
+  const engine = makeCloudEngine({
+    audioContextCtor: MockAudioContext,
+    cloudTimeoutMs: 5000,
+    fetchImpl: async (_url, init) => {
+      calls.push({ input: JSON.parse(init.body).input, signal: init.signal });
+      return respond(calls.length, init.signal);
+    },
+    ...options,
+  });
+  const done = engine.speak(LONG_TEXT);
+  const endCurrent = async () => {
+    instances[0].startedSources.at(-1).source.onended();
+    await flush();
+  };
+  return { engine, instances, calls, done, endCurrent };
+}
+
+test('long text is requested in pieces, one ahead of playback, on a single AudioContext', async () => {
+  const { engine, instances, calls, done, endCurrent } = startLongSpeech();
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].input.length <= 100 && LONG_TEXT.startsWith(calls[0].input));
+
+  await done;
+  assert.equal(engine.getSnapshot().status, 'speaking');
+  await flush();
+  assert.equal(calls.length, 2);
+  assert.equal(instances[0].startedSources.length, 1);
+
+  let played = 1;
+  while (engine.getSnapshot().status === 'speaking') {
+    await endCurrent();
+    if (engine.getSnapshot().status !== 'speaking') break;
+    played += 1;
+    assert.equal(instances[0].startedSources.length, played);
+    assert.ok(calls.length <= played + 1);
+  }
+
+  assert.ok(calls.length >= 3);
+  assert.equal(played, calls.length);
+  assert.equal(calls.map((c) => c.input).join(' '), LONG_TEXT);
+  assert.equal(engine.getSnapshot().status, 'idle');
+  assert.equal(instances.length, 1);
+  assert.equal(instances[0].closeCalls, 1);
+});
+
+test('waits in speaking status when the next piece is not ready yet', async () => {
+  let resolveSecond;
+  const { engine, instances, done, endCurrent } = startLongSpeech((n) =>
+    n === 2 ? new Promise((resolve) => (resolveSecond = () => resolve(okResponse()))) : okResponse()
+  );
+  await done;
+
+  await endCurrent();
+  assert.equal(engine.getSnapshot().status, 'speaking');
+  assert.equal(engine.isSpeaking(), false);
+  assert.equal(instances[0].startedSources.length, 1);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(engine.sampleMouth({ open: 0, form: 0, funnel: 0, pucker: 0 }, 0.016), true);
+
+  resolveSecond();
+  await flush();
+  assert.equal(engine.isSpeaking(), true);
+  assert.equal(instances[0].startedSources.length, 2);
+  engine.stop();
+});
+
+for (const [label, code, respond, options] of [
+  ['HTTP 500', 'network', () => ({ ok: false, status: 500 }), {}],
+  ['timeout', 'timeout', (signal) => hangUntilAbort(signal), { cloudTimeoutMs: 40 }],
+]) {
+  test(`a later piece failing with ${label} surfaces only after the current piece ends`, async () => {
+    const { engine, instances, calls, done, endCurrent } = startLongSpeech(
+      (n, signal) => (n === 2 ? respond(signal) : okResponse()),
+      options
+    );
+    await done;
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(calls.length, 2);
+    assert.equal(engine.getSnapshot().status, 'speaking');
+    assert.equal(engine.getSnapshot().error, null);
+
+    await endCurrent();
+    assert.equal(engine.getSnapshot().status, 'error');
+    assert.equal(engine.getSnapshot().error?.code, code);
+    assert.equal(calls.length, 2);
+    assert.equal(instances[0].startedSources.length, 1);
+    assert.equal(instances[0].closeCalls, 1);
+  });
+}
+
+test('stop() during the first piece aborts the prefetch and plays nothing else', async () => {
+  const { engine, instances, calls, done } = startLongSpeech((n, signal) =>
+    n === 2 ? hangUntilAbort(signal) : okResponse()
+  );
+  await done;
+  assert.equal(calls.length, 2);
+
+  engine.stop();
+  await flush();
+  assert.equal(calls[1].signal.aborted, true);
+  assert.equal(calls.length, 2);
+  assert.equal(instances[0].startedSources.length, 1);
+  assert.equal(engine.getSnapshot().status, 'idle');
+  assert.equal(engine.getSnapshot().error, null);
+  assert.equal(instances[0].closeCalls, 1);
 });
