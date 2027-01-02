@@ -5,6 +5,7 @@
  *   visemes come from the text timeline in banana-live2d-player's `viseme.ts` and are realigned by `boundary` events.
  * - `cloud`: an OpenAI-compatible `/audio/speech` endpoint. Real audio lets the timeline scale
  *   to the actual duration and the AnalyserNode loudness envelope gives the most accurate mouth.
+ *   Long text is requested in sentence-aligned pieces, the next one fetched while the current one plays.
  *
  * The render loop calls `sampleMouth()` every frame; it never fights face tracking or audio lip sync.
  */
@@ -84,7 +85,7 @@ export interface SpeechUiState {
 }
 
 export interface SpeechEngineOptions {
-  /** Timeout in ms for the cloud TTS request (including reading the body); default 30000 */
+  /** Timeout in ms for each cloud TTS request (including reading the body); default 30000 */
   cloudTimeoutMs?: number;
   /** Maximum wait in ms for AudioContext.resume(); default 1500 */
   audioResumeTimeoutMs?: number;
@@ -125,8 +126,14 @@ const POLL_MS = 60;
 /** After speech starts, how long the synthesizer may stay quiet before the chunk counts as done */
 const QUIET_END_MS = 700;
 const MAX_START_RETRIES = 3;
-/** Upper bound for the cloud TTS request and response body read */
+/** Upper bound for each cloud TTS request and response body read */
 export const CLOUD_REQUEST_TIMEOUT_MS = 30_000;
+/** The first cloud piece is short so sound starts early; later ones grow to leave fewer seams */
+const CLOUD_FIRST_PIECE_CHARS = 100;
+const CLOUD_MAX_PIECE_CHARS = 400;
+const HAS_WORD = /[\p{L}\p{N}]/u;
+/** Intl.Segmenter ends a sentence after "Dr." or an initial, which would split a name across two requests */
+const ENDS_WITH_TITLE = /\b(?:Mr|Mrs|Ms|Dr|Prof|St|[A-Z])\.\s*$/;
 /** Protective cap for AudioContext.resume() when Safari/iOS is outside a gesture */
 export const AUDIO_RESUME_TIMEOUT_MS = 1_500;
 const CLOUD_SUSPEND_TIMEOUT_MS = 2_000;
@@ -246,9 +253,49 @@ function splitChunks(text: string, maxLen = 110): string[] {
   return out.filter((s) => s.trim().length > 0);
 }
 
+/** Group sentences into the pieces sent to `/audio/speech`, one request each */
+export function splitCloudText(text: string): string[] {
+  const pieces: string[] = [];
+  let buf = '';
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(text)) {
+    const parts = segment.length > CLOUD_MAX_PIECE_CHARS ? splitChunks(segment, CLOUD_MAX_PIECE_CHARS) : [segment];
+    for (const part of parts) {
+      const limit = Math.min(CLOUD_MAX_PIECE_CHARS, CLOUD_FIRST_PIECE_CHARS * 2 ** pieces.length);
+      // A very short piece would end before the next one is ready, and punctuation or emoji alone is not speech
+      const canCut = buf.length >= limit / 2 && HAS_WORD.test(buf) && HAS_WORD.test(part) && !ENDS_WITH_TITLE.test(buf);
+      if (canCut && buf.length + part.length > limit) {
+        pieces.push(buf.trim());
+        buf = '';
+      }
+      buf += part;
+    }
+  }
+  if (buf.trim()) pieces.push(buf.trim());
+  return pieces;
+}
+
 interface SpeechChunk {
   text: string;
   timeline: VisemeTimeline;
+}
+
+/** Shared by every piece of one cloud utterance */
+interface CloudSession {
+  token: number;
+  ctx: AudioContext;
+  controller: AbortController;
+  endpoint: string;
+  key: string;
+  model: string;
+  voice: string;
+  rate: number;
+}
+
+interface CloudPiece {
+  audio: AudioBuffer;
+  durationMs: number;
+  timeline: VisemeTimeline;
+  audioAnalysis: AudioLipAnalysis | null;
 }
 
 export class SpeechEngine {
@@ -395,11 +442,15 @@ export class SpeechEngine {
         await this.speakBrowser(trimmed, token);
       }
     } catch (err) {
-      if (token !== this.token) return;
-      this.teardownPlayback();
-      this.endAt = performance.now();
-      this.setStatus('error', toSpeechError(err));
+      this.fail(token, err);
     }
+  }
+
+  private fail(token: number, err: unknown): void {
+    if (token !== this.token) return;
+    this.teardownPlayback();
+    this.endAt = performance.now();
+    this.setStatus('error', toSpeechError(err));
   }
 
   public stop(): void {
@@ -867,93 +918,17 @@ export class SpeechEngine {
 
     const controller = new AbortController();
     this.cloudAbortController = controller;
-    let timedOut = false;
-    let timeoutTimer: ReturnType<typeof setTimeout> | null = globalThis.setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, this.cloudTimeoutMs);
-    this.cloudTimeoutTimer = timeoutTimer;
 
-    const clearLocalTimeout = (): void => {
-      if (timeoutTimer !== null) {
-        globalThis.clearTimeout(timeoutTimer);
-        if (this.cloudTimeoutTimer === timeoutTimer) {
-          this.cloudTimeoutTimer = null;
-        }
-        timeoutTimer = null;
-      }
-    };
-
-    const { model: requestModel, voice: requestVoice } = resolveCloudSpeechPayload({
+    const { model, voice } = resolveCloudSpeechPayload({
       cloudBaseUrl,
       cloudModel,
       cloudVoice,
     });
-    const requestInit: RequestInit = {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        model: requestModel,
-        voice: requestVoice,
-        input: text,
-        response_format: 'mp3',
-        speed: clamp(rate, 0.25, 4),
-      }),
-      signal: controller.signal,
-    };
-    let buffer: ArrayBuffer;
-    try {
-      const res = await (this.fetchImpl
-        ? this.fetchImpl(endpoint, requestInit)
-        : globalThis.fetch(endpoint, requestInit));
+    const session: CloudSession = { token, ctx, controller, endpoint, key, model, voice, rate };
 
-      if (token !== this.token || controller.signal.aborted) {
-        void res.body?.cancel?.().catch(() => undefined);
-        if (timedOut && token === this.token) {
-          throw new SpeechError('timeout', 'cloud TTS request timed out');
-        }
-        return;
-      }
-
-      if (!res.ok) {
-        // An error response can echo the private text or provider credential.
-        void res.body?.cancel?.().catch(() => undefined);
-        const code = res.status === 401 || res.status === 403 ? 'auth' : 'network';
-        throw new SpeechError(code, `HTTP ${res.status}`);
-      }
-
-      buffer = await res.arrayBuffer();
-    } catch (err) {
-      if (err instanceof SpeechError) throw err;
-      if (timedOut && token === this.token) throw new SpeechError('timeout', 'cloud TTS request timed out');
-      if (token !== this.token || controller.signal.aborted) return;
-      throw new SpeechError('network', 'Speech request failed');
-    } finally {
-      clearLocalTimeout();
-    }
-
-    if (timedOut) {
-      if (token !== this.token) return;
-      throw new SpeechError('timeout', 'cloud TTS request timed out');
-    }
-    if (token !== this.token || controller.signal.aborted) return;
-
-    let decoded: AudioBuffer;
-    try {
-      decoded = await ctx.decodeAudioData(buffer);
-    } catch (err) {
-      if (token !== this.token || controller.signal.aborted) return;
-      const msg = err instanceof Error && err.message ? err.message : 'failed to decode cloud audio';
-      throw new SpeechError('unknown', msg);
-    }
-    if (token !== this.token || controller.signal.aborted) return;
-
-    const analysis = analyzeAudioBuffer(decoded, 10);
-    const baseTimeline = await buildVisemeTimeline(text, rate);
-    if (token !== this.token || controller.signal.aborted) return;
+    const [firstText, ...rest] = splitCloudText(text);
+    const first = await this.loadCloudPiece(firstText, session);
+    if (!first) return;
 
     if (ctx.state !== 'running') {
       const pendingResume =
@@ -968,39 +943,12 @@ export class SpeechEngine {
       throw new SpeechError('timeout', 'AudioContext remained suspended (autoplay blocked)');
     }
 
-    if (this.cloudAbortController === controller) {
-      this.cloudAbortController = null;
-    }
-
-    const hasVoicedVisemes =
-      baseTimeline.totalMs > 0 && baseTimeline.segments.some((seg) => seg.viseme !== 'REST');
-    const useScaledTimelineFallback =
-      analysis.islands.length === 0 && hasVoicedVisemes && hasAudibleEnergy(analysis);
-    this.audioAnalysis = useScaledTimelineFallback ? null : analysis;
-    this.timeline =
-      analysis.islands.length > 0
-        ? alignTimelineToAudio(baseTimeline, analysis)
-        : baseTimeline.totalMs > 0
-          ? scaleTimeline(baseTimeline, analysis.durationMs / baseTimeline.totalMs)
-          : baseTimeline;
-    this.shiftMs = 0;
-
-    const source = ctx.createBufferSource();
-    source.buffer = decoded;
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
     analyser.smoothingTimeConstant = 0.45;
-    source.connect(analyser);
     analyser.connect(ctx.destination);
-
-    this.source = source;
     this.analyser = analyser;
     this.freqDb = new Float32Array(new ArrayBuffer(analyser.frequencyBinCount * 4));
-
-    source.onended = () => {
-      if (token !== this.token) return;
-      this.finish();
-    };
 
     const clearSuspendTimer = () => {
       if (this.cloudSuspendTimer !== null) {
@@ -1030,23 +978,174 @@ export class SpeechEngine {
       this.cloudStateChangeListener = onStateChange;
       ctx.addEventListener('statechange', onStateChange);
     }
-    const decodedDurationMs = Math.max(
-      0,
-      Number.isFinite(decoded.duration) && decoded.duration > 0
-        ? decoded.duration * 1000
-        : analysis.durationMs
-    );
-    this.cloudPlaybackWatchdog = globalThis.setTimeout(() => {
-      this.cloudPlaybackWatchdog = null;
+
+    this.playCloudPiece(first, rest, session);
+  }
+
+  /** Request, decode and analyse one piece; resolves to null once the utterance is cancelled */
+  private async loadCloudPiece(text: string, session: CloudSession): Promise<CloudPiece | null> {
+    const { token, ctx, controller, endpoint, key, model, voice, rate } = session;
+    let timedOut = false;
+    let timeoutTimer: ReturnType<typeof setTimeout> | null = globalThis.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.cloudTimeoutMs);
+    this.cloudTimeoutTimer = timeoutTimer;
+
+    const clearLocalTimeout = (): void => {
+      if (timeoutTimer !== null) {
+        globalThis.clearTimeout(timeoutTimer);
+        if (this.cloudTimeoutTimer === timeoutTimer) {
+          this.cloudTimeoutTimer = null;
+        }
+        timeoutTimer = null;
+      }
+    };
+
+    const requestInit: RequestInit = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model,
+        voice,
+        input: text,
+        response_format: 'mp3',
+        speed: clamp(rate, 0.25, 4),
+      }),
+      signal: controller.signal,
+    };
+    let buffer: ArrayBuffer;
+    try {
+      const res = await (this.fetchImpl
+        ? this.fetchImpl(endpoint, requestInit)
+        : globalThis.fetch(endpoint, requestInit));
+
+      if (token !== this.token || controller.signal.aborted) {
+        void res.body?.cancel?.().catch(() => undefined);
+        if (timedOut && token === this.token) {
+          throw new SpeechError('timeout', 'cloud TTS request timed out');
+        }
+        return null;
+      }
+
+      if (!res.ok) {
+        // An error response can echo the private text or provider credential.
+        void res.body?.cancel?.().catch(() => undefined);
+        const code = res.status === 401 || res.status === 403 ? 'auth' : 'network';
+        throw new SpeechError(code, `HTTP ${res.status}`);
+      }
+
+      buffer = await res.arrayBuffer();
+    } catch (err) {
+      if (err instanceof SpeechError) throw err;
+      if (timedOut && token === this.token) throw new SpeechError('timeout', 'cloud TTS request timed out');
+      if (token !== this.token || controller.signal.aborted) return null;
+      throw new SpeechError('network', 'Speech request failed');
+    } finally {
+      clearLocalTimeout();
+    }
+
+    if (timedOut) {
+      if (token !== this.token) return null;
+      throw new SpeechError('timeout', 'cloud TTS request timed out');
+    }
+    if (token !== this.token || controller.signal.aborted) return null;
+
+    let decoded: AudioBuffer;
+    try {
+      decoded = await ctx.decodeAudioData(buffer);
+    } catch (err) {
+      if (token !== this.token || controller.signal.aborted) return null;
+      const msg = err instanceof Error && err.message ? err.message : 'failed to decode cloud audio';
+      throw new SpeechError('unknown', msg);
+    }
+    if (token !== this.token || controller.signal.aborted) return null;
+
+    const analysis = analyzeAudioBuffer(decoded, 10);
+    const baseTimeline = await buildVisemeTimeline(text, rate);
+    if (token !== this.token || controller.signal.aborted) return null;
+
+    const hasVoicedVisemes =
+      baseTimeline.totalMs > 0 && baseTimeline.segments.some((seg) => seg.viseme !== 'REST');
+    const useScaledTimelineFallback =
+      analysis.islands.length === 0 && hasVoicedVisemes && hasAudibleEnergy(analysis);
+    return {
+      audio: decoded,
+      durationMs: Math.max(
+        0,
+        Number.isFinite(decoded.duration) && decoded.duration > 0
+          ? decoded.duration * 1000
+          : analysis.durationMs
+      ),
+      audioAnalysis: useScaledTimelineFallback ? null : analysis,
+      timeline:
+        analysis.islands.length > 0
+          ? alignTimelineToAudio(baseTimeline, analysis)
+          : baseTimeline.totalMs > 0
+            ? scaleTimeline(baseTimeline, analysis.durationMs / baseTimeline.totalMs)
+            : baseTimeline,
+    };
+  }
+
+  /** Play one piece and, while it sounds, load the one after it */
+  private playCloudPiece(piece: CloudPiece, rest: string[], session: CloudSession): void {
+    const { token, ctx } = session;
+    this.timeline = piece.timeline;
+    this.audioAnalysis = piece.audioAnalysis;
+    this.shiftMs = 0;
+
+    const source = ctx.createBufferSource();
+    source.buffer = piece.audio;
+    source.connect(this.analyser!);
+    this.source = source;
+
+    let next: Promise<CloudPiece | null> | null = null;
+    const onDone = () => {
       if (token !== this.token) return;
-      this.finish();
-    }, Math.max(decodedDurationMs + CLOUD_PLAYBACK_WATCHDOG_GRACE_MS, 3_000));
+      // Whichever of onended and the watchdog comes first wins
+      source.onended = null;
+      if (this.cloudPlaybackWatchdog !== null) {
+        globalThis.clearTimeout(this.cloudPlaybackWatchdog);
+        this.cloudPlaybackWatchdog = null;
+      }
+      if (!next) {
+        this.finish();
+        return;
+      }
+      source.stop();
+      // While waiting, speech keeps control of the mouth and holds it closed
+      this.awaitingStart = true;
+      this.speaking = false;
+      this.endAt = performance.now();
+      next
+        .then((loaded) => {
+          if (loaded && token === this.token) this.playCloudPiece(loaded, rest.slice(1), session);
+        })
+        .catch((err) => this.fail(token, err));
+    };
+
+    source.onended = onDone;
+    this.cloudPlaybackWatchdog = globalThis.setTimeout(
+      onDone,
+      Math.max(piece.durationMs + CLOUD_PLAYBACK_WATCHDOG_GRACE_MS, 3_000)
+    );
 
     this.audioStartCtxTime = ctx.currentTime;
     source.start(this.audioStartCtxTime);
     this.startedAt = performance.now();
+    this.awaitingStart = false;
     this.speaking = true;
-    this.setStatus('speaking', null);
+    if (this.status !== 'speaking') this.setStatus('speaking', null);
+
+    // A status listener may have stopped playback just now
+    if (rest.length > 0 && token === this.token) {
+      next = this.loadCloudPiece(rest[0], session);
+      // A failure is reported only once the current piece has finished
+      next.catch(() => undefined);
+    }
   }
 
   private readFormantCues() {
