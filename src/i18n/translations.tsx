@@ -306,6 +306,8 @@ export interface TranslationDict {
   importLook: string;
   toastLookExported: string;
   toastLookImported: string;
+  characterNotReady: string;
+  lookTargetChanged: string;
   lookUnchanged: string;
   toastImportFailed: string;
   toastGyroOn: string;
@@ -704,6 +706,8 @@ const ZH_CN: TranslationDict = {
   importLook: '导入造型',
   toastLookExported: '造型已导出',
   toastLookImported: '造型已恢复',
+  characterNotReady: '请先加载所选角色，再试一次。',
+  lookTargetChanged: '角色或图层已变化，请重新选择造型文件。',
   lookUnchanged: '当前造型没有变化。',
   toastImportFailed: '导入失败：文件格式无效',
   toastGyroOn: '陀螺仪重力感应已开启（双击居中校准）',
@@ -1188,6 +1192,8 @@ const ZH_TW: TranslationDict = {
   importLook: '匯入造型',
   toastLookExported: '造型已匯出',
   toastLookImported: '造型已還原',
+  characterNotReady: '請先載入所選角色，再試一次。',
+  lookTargetChanged: '角色或圖層已變更，請重新選擇造型檔案。',
   lookUnchanged: '目前造型沒有變化。',
   toastImportFailed: '匯入失敗：檔案格式無效',
   toastGyroOn: '陀螺儀重力感應已開啟（雙擊置中校準）',
@@ -1672,6 +1678,8 @@ const EN: TranslationDict = {
   importLook: 'Import look',
   toastLookExported: 'Look exported',
   toastLookImported: 'Look restored',
+  characterNotReady: 'Load the selected character, then try again.',
+  lookTargetChanged: 'The character or layers changed. Choose the look file again.',
   lookUnchanged: 'No changes to the current look.',
   toastImportFailed: 'Import failed: invalid file format',
   toastGyroOn: 'Gyroscope & gravity enabled (double-tap to recenter)',
@@ -2156,6 +2164,8 @@ const JA: TranslationDict = {
   importLook: 'ルックを読み込み',
   toastLookExported: 'ルックを書き出しました',
   toastLookImported: 'ルックを復元しました',
+  characterNotReady: '選択したキャラクターの読み込みが完了してから、もう一度お試しください。',
+  lookTargetChanged: 'キャラクターまたはレイヤーが変更されました。ルックファイルをもう一度選んでください。',
   lookUnchanged: '現在のルックに変更はありません。',
   toastImportFailed: '読み込み失敗：ファイル形式が無効です',
   toastGyroOn: 'ジャイロ・重力センサーを有効にしました（ダブルタップで再調整）',
@@ -2640,6 +2650,8 @@ const KO: TranslationDict = {
   importLook: '룩 가져오기',
   toastLookExported: '룩을 내보냈습니다',
   toastLookImported: '룩을 복원했습니다',
+  characterNotReady: '선택한 캐릭터를 불러온 후 다시 시도하세요.',
+  lookTargetChanged: '캐릭터나 레이어가 변경되었어요. 룩 파일을 다시 선택하세요.',
   lookUnchanged: '현재 룩에 변경 사항이 없어요.',
   toastImportFailed: '가져오기 실패: 파일 형식이 올바르지 않습니다',
   toastGyroOn: '자이로·중력 센서가 켜졌습니다 (두 번 탭하여 재보정)',
