@@ -326,6 +326,13 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
               aria-label={extras.searchLayersPlaceholder}
               value={partQuery}
               onChange={(e) => setLayerView(filterLayerView(layerView, partFilter, e.target.value))}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229 && partQuery) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setLayerView(filterLayerView(layerView, partFilter, ''));
+                }
+              }}
               placeholder={extras.searchLayersPlaceholder}
               className="flex-1 bg-transparent text-[11.5px] outline-none min-w-0 placeholder:text-[var(--md-sys-color-on-surface-variant)]"
               style={{ color: 'var(--md-sys-color-on-surface)' }}

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useLayoutEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   Compass,
   Crosshair,
@@ -94,6 +94,7 @@ interface MobileStudioChromeProps {
   head9AxisEnabled: boolean;
   onToggleHead9Axis: () => void;
   revealGroup?: ParamGroupId;
+  editorRef?: React.Ref<HTMLDivElement>;
   characterProps: readonly CharacterPropSpec[];
   onToggleProp: (propId: string) => void;
   onToggleAllProps: (visible: boolean) => void;
@@ -213,6 +214,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   head9AxisEnabled,
   onToggleHead9Axis,
   revealGroup,
+  editorRef,
   characterProps,
   onToggleProp,
   onToggleAllProps,
@@ -281,6 +283,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   const { locale, t, getModeLabel } = useI18n();
   const speechDict = SPEECH_LABELS[locale];
   const extras = useStudioExtras(locale);
+  const sheetTitle = useId();
   const [paramGroup, setParamGroup] = useState<ParamGroupId>('head');
   useLayoutEffect(() => {
     if (revealGroup) setParamGroup(revealGroup);
@@ -548,7 +551,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             <div className="w-9 h-1 rounded-full mx-auto bg-[var(--md-sys-color-outline)] opacity-35" />
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <h2 className="text-[13px] font-semibold leading-tight">
+                <h2 id={sheetTitle} className="text-[13px] font-semibold leading-tight">
                   {activeSheet === 'expr' && t.expressionsTitle}
                   {activeSheet === 'tracking' && t.liveTracking}
                   {activeSheet === 'speech' && speechDict.title}
@@ -623,7 +626,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           </div>
 
           {/* Sheet Scrollable Content */}
-          <div key={activeSheet} className="flex-1 overflow-y-auto studio-scroll p-3 overscroll-contain">
+          <div key={activeSheet} ref={editorRef} tabIndex={-1} role="group" aria-labelledby={sheetTitle}
+            className="flex-1 overflow-y-auto studio-scroll p-3 overscroll-contain">
             {/* TAB: Expressions & AIUEO */}
             {activeSheet === 'expr' && (
               <div className="@container flex flex-col gap-3">

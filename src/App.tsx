@@ -119,6 +119,11 @@ import {
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
 import { MAX_SESSION_MOTION_CLIPS, motionClipPlaybackKey, type LocalMotionClip } from './engine/motionClipIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
+import {
+  attachPendingEditorFocus,
+  shouldCancelPendingEditorKey,
+  type PendingEditorFocusHandle,
+} from './components/commandMenu';
 import type { HoloCardFrameInput } from './components/HoloCardStage';
 
 // Loaded on demand so the WebGL2 Holo Card showcase, procedural textures, and offline exporter
@@ -623,7 +628,14 @@ export function App() {
   const [mobileSheet, setMobileSheet] = useState<MobileSheetId>(null);
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
   const [chromeHidden, setChromeHidden] = useState(false);
-  const [parameterTarget, setParameterTarget] = useState<ParamDefinition | null>(null);
+  const [editorTarget, setEditorTarget] = useState<ParamDefinition | InspectorTab | null>(null);
+  const editorTargetRef = useRef<ParamDefinition | InspectorTab | null>(null);
+  const pendingEditorFocusRef = useRef<PendingEditorFocusHandle | null>(null);
+  const updateEditorTarget = useCallback((next: ParamDefinition | InspectorTab | null) => {
+    editorTargetRef.current = next;
+    setEditorTarget(next);
+  }, []);
+  const revealGroup = typeof editorTarget === 'string' ? undefined : editorTarget?.group;
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('params');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
@@ -1738,6 +1750,9 @@ export function App() {
           setTrackingMode('cursor');
         }
       }
+      pendingEditorFocusRef.current?.cleanup();
+      pendingEditorFocusRef.current = null;
+      updateEditorTarget(null);
       if (!e.matches) setMobileSheet(null);
       reframe();
     };
@@ -1747,7 +1762,7 @@ export function App() {
       mq.removeEventListener('change', onChange);
       orientation.removeEventListener('change', rotate);
     };
-  }, [isObsMode, trackerRef]);
+  }, [isObsMode, trackerRef, updateEditorTarget]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -5220,7 +5235,7 @@ export function App() {
     });
   }, []);
 
-  const handleOpenEditor = useCallback((tab: InspectorTab, parameter?: ParamDefinition) => {
+  const handleOpenEditor = useCallback((tab: InspectorTab, parameter?: ParamDefinition, fromSearch = false) => {
     setChromeHidden(false);
     setCastPanelOpen(false);
     setAccessoryPanelOpen(false);
@@ -5230,25 +5245,63 @@ export function App() {
       setInspectorOpen(true);
       setInspectorTab(tab);
     }
-    setParameterTarget(parameter ?? null);
-  }, []);
+    updateEditorTarget(parameter ?? (fromSearch ? tab : null));
+  }, [updateEditorTarget]);
+
+  // Wait for the actual editor, including lazy tabs and the mobile sheet, before scheduling focus.
+  const revealEditor = useCallback((editor: HTMLDivElement | null) => {
+    pendingEditorFocusRef.current?.cleanup();
+    pendingEditorFocusRef.current = null;
+    if (!editorTarget || !editor) return;
+    let handle: PendingEditorFocusHandle | null = null;
+    handle = attachPendingEditorFocus({
+      editor,
+      target: editorTarget,
+      onSettled: () => {
+        if (handle && pendingEditorFocusRef.current === handle) {
+          pendingEditorFocusRef.current = null;
+        }
+        updateEditorTarget(null);
+      },
+    });
+    if (!handle) return;
+    pendingEditorFocusRef.current = handle;
+    return () => {
+      handle?.cleanup();
+      if (pendingEditorFocusRef.current === handle) {
+        pendingEditorFocusRef.current = null;
+      }
+    };
+  }, [editorTarget, updateEditorTarget]);
 
   useEffect(() => {
-    if (!parameterTarget) return;
-    const frame = requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`[data-parameter="${parameterTarget.id}"]`);
-      // Only scroll the editor. Scrolling the full ancestor chain moves the iOS stage as well.
-      const editor = row?.closest<HTMLElement>('.studio-scroll');
-      if (row && editor) {
-        const item = row.getBoundingClientRect();
-        const panel = editor.getBoundingClientRect();
-        editor.scrollTop += item.top - panel.top + (item.height - panel.height) / 2;
+    if (!editorTarget) return;
+    // Only explicit dismiss/navigation keys or pointer input cancel a pending jump.
+    // Other keys (like `r` before a lazy Speech chunk mounts) stay guarded from stage shortcuts.
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!shouldCancelPendingEditorKey(e)) return;
+      const handle = pendingEditorFocusRef.current;
+      pendingEditorFocusRef.current = null;
+      if (e.key === 'Escape' && handle) {
+        handle.cancelAndRestore();
+      } else {
+        handle?.cleanup();
+        updateEditorTarget(null);
       }
-      (row?.querySelector<HTMLInputElement>('input:enabled') ?? row)?.focus({ preventScroll: true });
-      setParameterTarget(null);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [parameterTarget]);
+    };
+    const onPointerDown = () => {
+      const handle = pendingEditorFocusRef.current;
+      pendingEditorFocusRef.current = null;
+      handle?.cleanup();
+      updateEditorTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [editorTarget, updateEditorTarget]);
 
   const handleOpenCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const handleCloseCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
@@ -5617,10 +5670,15 @@ export function App() {
           setMotionClipsOpen(false);
           document.querySelector<HTMLElement>(trigger + ', .studio-more')?.focus({ preventScroll: true });
         } else if (mobileSheet) {
+          if (e.target instanceof Element && e.target.closest('.studio-sheet')) {
+            document.querySelector<HTMLButtonElement>('[data-tour="tabs"] button[aria-expanded="true"]')
+              ?.focus({ preventScroll: true });
+          }
           setMobileSheet(null);
         }
         return;
       }
+      if (editorTargetRef.current) return;
       if (e.target instanceof Element && e.target.closest('textarea, input:not([type=range]), select, [contenteditable=true]')) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -5892,7 +5950,8 @@ export function App() {
               />
 
               <InspectorPanel
-                revealGroup={parameterTarget?.group}
+                editorRef={revealEditor}
+                revealGroup={revealGroup}
                 open={inspectorOpen}
                 onToggleOpen={handleToggleInspector}
                 tab={inspectorTab}
@@ -5937,7 +5996,8 @@ export function App() {
         <MobileChrome
           key={mobileStudioChromeLoader.getAttempt()}
           quickActions={quickActions}
-          revealGroup={parameterTarget?.group}
+          editorRef={revealEditor}
+          revealGroup={revealGroup}
           activeCharacterId={activePack.id}
           onSelectCharacter={handleSelectCharacter}
           characterLoading={isSwitchingCharacter}
