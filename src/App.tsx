@@ -117,6 +117,11 @@ import {
 } from './engine/petAutoExpression';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
+import {
+  attachPendingEditorFocus,
+  shouldCancelPendingEditorKey,
+  type PendingEditorFocusHandle,
+} from './components/commandMenu';
 import type { HoloCardFrameInput } from './components/HoloCardStage';
 
 // Loaded on demand so the WebGL2 Holo Card showcase, procedural textures, and offline exporter
@@ -626,6 +631,12 @@ export function App() {
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
   const [chromeHidden, setChromeHidden] = useState(false);
   const [editorTarget, setEditorTarget] = useState<ParamDefinition | InspectorTab | null>(null);
+  const editorTargetRef = useRef<ParamDefinition | InspectorTab | null>(null);
+  const pendingEditorFocusRef = useRef<PendingEditorFocusHandle | null>(null);
+  const updateEditorTarget = useCallback((next: ParamDefinition | InspectorTab | null) => {
+    editorTargetRef.current = next;
+    setEditorTarget(next);
+  }, []);
   const revealGroup = typeof editorTarget === 'string' ? undefined : editorTarget?.group;
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('params');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
@@ -1692,7 +1703,9 @@ export function App() {
           setTrackingMode('cursor');
         }
       }
-      setEditorTarget(null);
+      pendingEditorFocusRef.current?.cleanup();
+      pendingEditorFocusRef.current = null;
+      updateEditorTarget(null);
       if (!e.matches) setMobileSheet(null);
       reframe();
     };
@@ -1702,7 +1715,7 @@ export function App() {
       mq.removeEventListener('change', onChange);
       orientation.removeEventListener('change', rotate);
     };
-  }, [isObsMode, trackerRef]);
+  }, [isObsMode, trackerRef, updateEditorTarget]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -5133,69 +5146,63 @@ export function App() {
       setInspectorOpen(true);
       setInspectorTab(tab);
     }
-    setEditorTarget(parameter ?? (fromSearch ? tab : null));
-  }, []);
+    updateEditorTarget(parameter ?? (fromSearch ? tab : null));
+  }, [updateEditorTarget]);
 
   // Wait for the actual editor, including lazy tabs and the mobile sheet, before scheduling focus.
   const revealEditor = useCallback((editor: HTMLDivElement | null) => {
+    pendingEditorFocusRef.current?.cleanup();
+    pendingEditorFocusRef.current = null;
     if (!editorTarget || !editor) return;
-    if (typeof editorTarget === 'string') {
-      const editableSelector = 'input[type="search"]:not(:disabled), textarea:not(:disabled)';
-      const focusEditable = () => {
-        const active = document.activeElement;
-        if (active instanceof HTMLElement && editor.contains(active) && active.matches(editableSelector)) {
-          return true;
+    let handle: PendingEditorFocusHandle | null = null;
+    handle = attachPendingEditorFocus({
+      editor,
+      target: editorTarget,
+      onSettled: () => {
+        if (handle && pendingEditorFocusRef.current === handle) {
+          pendingEditorFocusRef.current = null;
         }
-        const target = editor.querySelector<HTMLElement>(editableSelector);
-        if (!target) return false;
-        editor.scrollTop = 0;
-        target.focus({ preventScroll: true });
-        return true;
-      };
-      if (focusEditable()) {
-        setEditorTarget(null);
-        return;
-      }
-      if (editorTarget === 'speech') {
-        const observer = new MutationObserver(() => {
-          if (focusEditable()) {
-            observer.disconnect();
-            setEditorTarget(null);
-          }
-        });
-        observer.observe(editor, { childList: true, subtree: true });
-        return () => observer.disconnect();
-      }
-      editor.scrollTop = 0;
-      editor.focus({ preventScroll: true });
-      setEditorTarget(null);
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      const row = editor.querySelector<HTMLElement>(`[data-parameter="${editorTarget.id}"]`);
-      // Only scroll the editor. Scrolling the full ancestor chain moves the iOS stage as well.
-      if (row) {
-        const item = row.getBoundingClientRect();
-        const panel = editor.getBoundingClientRect();
-        editor.scrollTop += item.top - panel.top + (item.height - panel.height) / 2;
-      }
-      (row?.querySelector<HTMLInputElement>('input:enabled') ?? row)?.focus({ preventScroll: true });
-      setEditorTarget(null);
+        updateEditorTarget(null);
+      },
     });
-    return () => cancelAnimationFrame(frame);
-  }, [editorTarget]);
+    if (!handle) return;
+    pendingEditorFocusRef.current = handle;
+    return () => {
+      handle?.cleanup();
+      if (pendingEditorFocusRef.current === handle) {
+        pendingEditorFocusRef.current = null;
+      }
+    };
+  }, [editorTarget, updateEditorTarget]);
 
   useEffect(() => {
     if (!editorTarget) return;
-    // A new gesture (including Escape or a chunk retry) supersedes a pending jump.
-    const cancel = () => setEditorTarget(null);
-    window.addEventListener('keydown', cancel, true);
-    window.addEventListener('pointerdown', cancel, true);
-    return () => {
-      window.removeEventListener('keydown', cancel, true);
-      window.removeEventListener('pointerdown', cancel, true);
+    // Only explicit dismiss/navigation keys or pointer input cancel a pending jump.
+    // Other keys (like `r` before a lazy Speech chunk mounts) stay guarded from stage shortcuts.
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!shouldCancelPendingEditorKey(e)) return;
+      const handle = pendingEditorFocusRef.current;
+      pendingEditorFocusRef.current = null;
+      if (e.key === 'Escape' && handle) {
+        handle.cancelAndRestore();
+      } else {
+        handle?.cleanup();
+        updateEditorTarget(null);
+      }
     };
-  }, [editorTarget]);
+    const onPointerDown = () => {
+      const handle = pendingEditorFocusRef.current;
+      pendingEditorFocusRef.current = null;
+      handle?.cleanup();
+      updateEditorTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [editorTarget, updateEditorTarget]);
 
   const handleOpenCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const handleCloseCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
@@ -5546,6 +5553,7 @@ export function App() {
         }
         return;
       }
+      if (editorTargetRef.current) return;
       if (e.target instanceof Element && e.target.closest('textarea, input:not([type=range]), select, [contenteditable=true]')) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
