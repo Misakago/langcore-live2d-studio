@@ -459,6 +459,35 @@ test('single-gateway enforcement forbids importing EXPRESSION_PRESETS outside ty
   assert.deepEqual(checkSrc(commented, 'src/App.tsx'), []);
 });
 
+function makeMinimalPlayableRig(id = 'demo') {
+  return {
+    schema: 2,
+    modelName: 'Demo',
+    canvasWidth: 64,
+    canvasHeight: 64,
+    headPivot: [32, 32],
+    eyeLCenter: [40, 20],
+    eyeRCenter: [24, 20],
+    mouthCenter: [32, 40],
+    parts: [
+      {
+        id: 'face_base',
+        name: 'Face',
+        nameZh: '脸',
+        group: 'face',
+        zIndex: 0,
+        pivot: [32, 32],
+        meshCols: 2,
+        meshRows: 2,
+        src: `./characters/${id}/parts/face_base.png`,
+        bounds: { x: 16, y: 16, w: 32, h: 32 },
+        visible: true,
+        opacity: 1,
+      },
+    ],
+  };
+}
+
 test('runDecouplingCheck scans nested non-pack directories under src/characters/ for EXPRESSION_PRESETS violations', () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'live2d-decoupling-'));
   try {
@@ -467,7 +496,7 @@ test('runDecouplingCheck scans nested non-pack directories under src/characters/
     const publicPackDir = path.join(tmpRoot, 'public', 'characters', 'demo');
     fs.mkdirSync(packDir, { recursive: true });
     fs.mkdirSync(helperDir, { recursive: true });
-    fs.mkdirSync(publicPackDir, { recursive: true });
+    fs.mkdirSync(path.join(publicPackDir, 'parts'), { recursive: true });
 
     fs.writeFileSync(
       path.join(packDir, 'pack.json'),
@@ -487,9 +516,10 @@ test('runDecouplingCheck scans nested non-pack directories under src/characters/
       })
     );
     fs.writeFileSync(path.join(publicPackDir, 'LICENSE.md'), 'MIT\n');
+    fs.writeFileSync(path.join(publicPackDir, 'parts', 'face_base.png'), 'png');
     fs.writeFileSync(
       path.join(publicPackDir, 'rig.json'),
-      JSON.stringify({ schema: 2, parts: [] })
+      JSON.stringify(makeMinimalPlayableRig('demo'))
     );
     fs.writeFileSync(
       path.join(helperDir, 'leak.ts'),
@@ -572,7 +602,7 @@ test('runDecouplingCheck requires non-empty LICENSE.md for characters/* packs', 
     const packDir = path.join(tmpRoot, 'src', 'characters', 'demo');
     const publicPackDir = path.join(tmpRoot, 'public', 'characters', 'demo');
     fs.mkdirSync(packDir, { recursive: true });
-    fs.mkdirSync(publicPackDir, { recursive: true });
+    fs.mkdirSync(path.join(publicPackDir, 'parts'), { recursive: true });
 
     fs.writeFileSync(
       path.join(packDir, 'pack.json'),
@@ -591,9 +621,10 @@ test('runDecouplingCheck requires non-empty LICENSE.md for characters/* packs', 
         },
       })
     );
+    fs.writeFileSync(path.join(publicPackDir, 'parts', 'face_base.png'), 'png');
     fs.writeFileSync(
       path.join(publicPackDir, 'rig.json'),
-      JSON.stringify({ schema: 2, parts: [] })
+      JSON.stringify(makeMinimalPlayableRig('demo'))
     );
 
     const missing = runDecouplingCheck(tmpRoot);
@@ -606,6 +637,52 @@ test('runDecouplingCheck requires non-empty LICENSE.md for characters/* packs', 
     fs.writeFileSync(path.join(publicPackDir, 'LICENSE.md'), 'MIT\n');
     const ok = runDecouplingCheck(tmpRoot);
     assert.deepEqual(ok.violations, []);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('enforces EXPRESSION_PRESETS gateway across banana-live2d-player namespaces, hoisted imports, and all JS/TS extensions', () => {
+  const playerNsBefore = "export function f() { return P.EXPRESSION_PRESETS; }\nimport * as P from 'banana-live2d-player';";
+  const playerStar = "export * from 'banana-live2d-player';";
+  const playerDyn = "const mod = await import('banana-live2d-player'); export { mod };";
+  assert.ok(checkSrc(playerNsBefore, 'src/components/sample.mts').length > 0);
+  assert.ok(checkSrc(playerStar, 'src/components/sample.jsx').length > 0);
+  assert.ok(checkSrc(playerDyn, 'src/components/sample.cjs').length > 0);
+});
+
+test('runDecouplingCheck rejects unplayable rig.json with its path instead of throwing', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'live2d-decoupling-unplayable-'));
+  try {
+    const packDir = path.join(tmpRoot, 'src', 'characters', 'broken');
+    const publicPackDir = path.join(tmpRoot, 'public', 'characters', 'broken');
+    fs.mkdirSync(packDir, { recursive: true });
+    fs.mkdirSync(publicPackDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(packDir, 'pack.json'),
+      JSON.stringify({
+        schema: 1,
+        id: 'broken',
+        license: 'MIT',
+        assetBase: './characters/broken',
+        avatar: { candidates: ['avatar.png'] },
+        i18n: {
+          'zh-CN': { name: '坏' },
+          'zh-TW': { name: '壞' },
+          en: { name: 'Broken' },
+          ja: { name: '壊' },
+          ko: { name: '고장' },
+        },
+      })
+    );
+    fs.writeFileSync(path.join(publicPackDir, 'LICENSE.md'), 'MIT\n');
+    fs.writeFileSync(path.join(publicPackDir, 'rig.json'), JSON.stringify({ schema: 2, parts: [] }));
+
+    const { violations } = runDecouplingCheck(tmpRoot);
+    assert.ok(
+      violations.some((v) => /public[\\/]characters[\\/]broken[\\/]rig\.json/.test(v)),
+      `expected rig.json path in violation, got ${JSON.stringify(violations)}`
+    );
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
