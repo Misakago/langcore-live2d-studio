@@ -182,8 +182,99 @@ function recoveryFixture() {
       : Response.json(rig),
     loadIntoRenderer: async () => {},
   });
-  return { primary, fallback, load };
+  return { pack, primary, fallback, load };
 }
+
+// Fails instead of hanging when a load never settles.
+async function within(promise, ms = 2000) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`load did not settle within ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([promise, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Like fetch, rejects only once the request signal aborts.
+const stallBeforeHeaders = (_url, init) => new Promise((_, reject) => {
+  init?.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+});
+
+function openStream(chunk, onCancel) {
+  return new ReadableStream({
+    start: controller => controller.enqueue(chunk),
+    cancel: onCancel,
+  });
+}
+
+const stallMidBody = async () => new Response(openStream(new TextEncoder().encode('{"schema":')));
+
+for (const [stage, stall] of [['before headers', stallBeforeHeaders], ['mid-body', stallMidBody]]) {
+  test(`remote rig.json stalled ${stage} times out and loads from the fallback CDN`, async () => {
+    const { pack, primary, fallback } = recoveryFixture();
+    const result = await within(loadCharacterRigWithFallback({
+      pack,
+      fetchTimeoutMs: 50,
+      fetchImpl: async (url, init) =>
+        url.startsWith(primary) ? stall(url, init) : Response.json(sampleRig()),
+      loadIntoRenderer: async () => {},
+    }));
+    assert.ok(result.baseData.parts[0].src.startsWith(fallback));
+  });
+
+  test(`remote rig.json stalled ${stage} on both CDNs reports the timeout and stays abortable`, async () => {
+    const { pack } = recoveryFixture();
+    const load = options => within(loadCharacterRigWithFallback({
+      pack,
+      fetchImpl: stall,
+      loadIntoRenderer: async () => {},
+      ...options,
+    }));
+    await assert.rejects(load({ fetchTimeoutMs: 50 }), /^Error: rig\.json timed out after 0\.05 s$/);
+
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 20);
+    assert.equal(await load({ signal: controller.signal }), null);
+  });
+}
+
+for (const [kind, headers, chunkBytes] of [
+  ['content-length', { 'content-length': String(3 * 1024 * 1024) }, 1],
+  ['streamed body', {}, 3 * 1024 * 1024],
+]) {
+  test(`remote rig.json over the size limit by ${kind} is not downloaded again`, async () => {
+    const { pack } = recoveryFixture();
+    let requests = 0;
+    let cancelled = false;
+    await assert.rejects(
+      within(loadCharacterRigWithFallback({
+        pack,
+        fetchImpl: async () => {
+          requests++;
+          const body = openStream(new Uint8Array(chunkBytes), () => { cancelled = true; });
+          return new Response(body, { headers });
+        },
+        loadIntoRenderer: async () => {},
+      })),
+      /rig\.json exceeds 2 MiB/
+    );
+    assert.equal(requests, 1);
+    assert.equal(cancelled, true);
+  });
+}
+
+test('built-in rig.json is not subject to the remote size limit', async () => {
+  const { pack } = recoveryFixture();
+  const result = await loadCharacterRigWithFallback({
+    pack: { ...pack, remoteSource: undefined },
+    fetchImpl: async () => Response.json({ ...sampleRig(), padding: 'x'.repeat(3 * 1024 * 1024) }),
+    loadIntoRenderer: async () => {},
+  });
+  assert.ok(result);
+});
 
 test('WebGL recovery keeps the same edit key across CDN failover but not a changed rig', async () => {
   const { primary, fallback, load } = recoveryFixture();
@@ -309,10 +400,10 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
     fetchImpl: async (url, init) => {
       fetched.push({ url: String(url), cache: init?.cache });
       if (String(url) === `${rawBase}/characters/oc/rig.json`) {
-        return { ok: true, status: 200, json: async () => rawRig };
+        return Response.json(rawRig);
       }
       if (String(url) === `${jsdBase}/characters/oc/rig.json`) {
-        return { ok: true, status: 200, json: async () => jsdRig };
+        return Response.json(jsdRig);
       }
       return { ok: false, status: 404 };
     },
@@ -341,7 +432,7 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
     pack,
     fetchImpl: async (url) => {
       if (String(url) === `${jsdBase}/characters/oc/rig.json`) {
-        return { ok: true, status: 200, json: async () => jsdRig };
+        return Response.json(jsdRig);
       }
       return { ok: false, status: 503 };
     },
@@ -372,7 +463,7 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
   const cancelledMidFlight = await loadCharacterRigWithFallback({
     pack,
     shouldAbort: () => shouldCancel,
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => rawRig }),
+    fetchImpl: async () => Response.json(rawRig),
     loadIntoRenderer: async () => {
       shouldCancel = true;
     },
@@ -407,9 +498,9 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
         fetchImpl: async (url) => {
           validationFetches.push(String(url));
           if (String(url) === `${rawBase}/characters/oc/rig.json`) {
-            return { ok: true, status: 200, json: async () => invalidRig };
+            return Response.json(invalidRig);
           }
-          return { ok: true, status: 200, json: async () => jsdRig };
+          return Response.json(jsdRig);
         },
         loadIntoRenderer: async () => {},
       }),
@@ -425,7 +516,7 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
         pack,
         fetchImpl: async (url) => {
           meshFetches.push(String(url));
-          return { ok: true, status: 200, json: async () => rawRig };
+          return Response.json(rawRig);
         },
         loadIntoRenderer: async () => {
           throw new Error('Mesh exceeds the WebGL index limit for "face_base"');
@@ -440,7 +531,7 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
   const prepAborted = await loadCharacterRigWithFallback({
     pack,
     signal: prepAc.signal,
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => rawRig }),
+    fetchImpl: async () => Response.json(rawRig),
     prepareManifest: async () => {
       prepAc.abort();
       throw new Error('Aborted in prepareManifest');
@@ -456,7 +547,7 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
         pack,
         fetchImpl: async (url) => {
           if (String(url) === `${rawBase}/characters/oc/rig.json`) {
-            return { ok: true, status: 200, json: async () => rawRig };
+            return Response.json(rawRig);
           }
           return { ok: false, status: 404 };
         },
@@ -476,7 +567,7 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
           if (String(url) === `${rawBase}/characters/oc/rig.json`) {
             return { ok: false, status: 503 };
           }
-          return { ok: true, status: 200, json: async () => invalidRig };
+          return Response.json(invalidRig);
         },
         loadIntoRenderer: async () => {},
       }),
@@ -491,7 +582,7 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
           if (String(url) === `${rawBase}/characters/oc/rig.json`) {
             return { ok: false, status: 503 };
           }
-          return { ok: true, status: 200, json: async () => jsdRig };
+          return Response.json(jsdRig);
         },
         prepareManifest: async () => {
           throw new Error('deterministic prepare failure');
@@ -509,7 +600,7 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
           if (String(url) === `${rawBase}/characters/oc/rig.json`) {
             return { ok: false, status: 503 };
           }
-          return { ok: true, status: 200, json: async () => jsdRig };
+          return Response.json(jsdRig);
         },
         loadIntoRenderer: async () => {
           throw new Error('Mesh exceeds the WebGL index limit for "face_base"');
@@ -577,7 +668,7 @@ test('rebindSameRepoFloatingUrls rebinds same-repo current-floating-ref absolute
   const seenPartsByAttempt = [];
   const loaded = await loadCharacterRigWithFallback({
     pack: resolvedPack,
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => mixedRig }),
+    fetchImpl: async () => Response.json(mixedRig),
     loadIntoRenderer: async (manifest) => {
       seenPartsByAttempt.push(Object.fromEntries(manifest.parts.map((p) => [p.id, p.src])));
       if (seenPartsByAttempt.length === 1) {
