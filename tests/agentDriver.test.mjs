@@ -27,6 +27,7 @@ import {
   sanitizePositiveDurationSec,
   sanitizeSpeechRate,
 } from '../src/engine/agentDriver.ts';
+import { createRecordingCanvas } from '../src/engine/recordingCanvas.ts';
 import {
   applyEase,
   compileAgentKeyframes,
@@ -2574,6 +2575,7 @@ test('AgentDriverEngine.startRecording stops canvas.captureStream tracks on comp
     }
     start() {
       this.state = 'recording';
+      this.onstart?.();
     }
     stop() {
       this.state = 'inactive';
@@ -2594,6 +2596,9 @@ test('AgentDriverEngine.startRecording stops canvas.captureStream tracks on comp
       createdTracks.push(track);
       return {
         getTracks() {
+          return [track];
+        },
+        getVideoTracks() {
           return [track];
         },
       };
@@ -2804,4 +2809,208 @@ test('agent-mcp-server stdin EOF optional compatibility handles ping, split UTF-
   // 5. Standard newline-terminated request followed by EOF produces no duplicate output
   const standard = await runMcpServerWithStdin(['{"jsonrpc":"2.0","id":5,"method":"ping"}\n']);
   assert.deepEqual(standard.messages, [{ jsonrpc: '2.0', id: 5, result: {} }]);
+});
+
+test('createRecordingCanvas waits for WebGL2 GPU fence completion and clears on context loss', () => {
+  const recording = createRecordingCanvas();
+  let lost = false;
+  let waitResult = 0x911b; // TIMEOUT_EXPIRED
+  let deleted = 0;
+  let flushed = 0;
+  const fakeFence = {};
+  const gl = {
+    SYNC_GPU_COMMANDS_COMPLETE: 0x9117,
+    TIMEOUT_EXPIRED: 0x911b,
+    WAIT_FAILED: 0x911d,
+    CONDITION_SATISFIED: 0x911c,
+    isContextLost: () => lost,
+    fenceSync: () => fakeFence,
+    flush: () => { flushed += 1; },
+    clientWaitSync: () => waitResult,
+    deleteSync: () => { deleted += 1; },
+  };
+  const canvas = { getContext: (kind) => (kind === 'webgl2' ? gl : null) };
+  const rig = { packId: 'demo', parts: [] };
+
+  // First read inserts fence and flushes
+  assert.equal(recording.read(canvas, rig), undefined);
+  assert.equal(flushed, 1);
+  // While GPU fence is pending, read continues returning undefined
+  assert.equal(recording.read(canvas, rig), undefined);
+  // Once GPU signals completion, fence is deleted and canvas is returned
+  waitResult = gl.CONDITION_SATISFIED;
+  assert.equal(recording.read(canvas, rig), canvas);
+  assert.equal(deleted, 1);
+  assert.equal(recording.read(canvas, rig), canvas);
+
+  // Context loss clears state and returns null
+  lost = true;
+  assert.equal(recording.read(canvas, rig), null);
+});
+
+test('AgentDriverEngine enforces video/webm MIME, waits for recorder.onstart, samples terminal pose, and discards on suspend', async () => {
+  const origWs = globalThis.WebSocket;
+  const origMediaRecorder = globalThis.MediaRecorder;
+  const origFetch = globalThis.fetch;
+
+  const createdSockets = [];
+  const createdRecorders = [];
+  const requestedFrames = [];
+  let allowWebm = true;
+  let deferStart = false;
+  let canvasReady = false;
+  let uploadedBytes = 0;
+
+  class FakeWebSocket extends EventTarget {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    constructor(url) {
+      super();
+      this.url = url;
+      this.readyState = 1;
+      this.sent = [];
+      createdSockets.push(this);
+      queueMicrotask(() => this.dispatchEvent(new Event('open')));
+    }
+    send(data) { this.sent.push(JSON.parse(data)); }
+    close() { this.readyState = 3; }
+    deliver(msg) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(msg) })); }
+  }
+
+  class FakeMediaRecorder {
+    static isTypeSupported(mime) {
+      if (mime.startsWith('video/mp4')) return true;
+      return allowWebm && mime.startsWith('video/webm');
+    }
+    constructor(stream, opts) {
+      this.stream = stream;
+      this.mimeType = opts?.mimeType || '';
+      this.state = 'inactive';
+      this.onstart = null;
+      this.ondataavailable = null;
+      this.onerror = null;
+      this.onstop = null;
+      createdRecorders.push(this);
+    }
+    start() {
+      this.state = 'recording';
+      if (!deferStart) this.onstart?.();
+    }
+    stop() {
+      this.state = 'inactive';
+      this.ondataavailable?.({ data: new Blob([new Uint8Array([9, 8, 7])], { type: this.mimeType }) });
+      this.onstop?.();
+    }
+  }
+
+  const fakeCanvas = {
+    captureStream() {
+      const track = {
+        stopCalls: 0,
+        stop() { this.stopCalls += 1; },
+        requestFrame() { requestedFrames.push(Date.now()); },
+      };
+      return {
+        getTracks: () => [track],
+        getVideoTracks: () => [track],
+      };
+    },
+  };
+
+  globalThis.WebSocket = FakeWebSocket;
+  globalThis.MediaRecorder = FakeMediaRecorder;
+  globalThis.fetch = async (_url, init) => {
+    uploadedBytes += init?.body?.size ?? 0;
+    return { ok: true, status: 200, json: async () => ({ ok: true, outputPath: 'out.webm', bytes: 3 }) };
+  };
+
+  const engine = new AgentDriverEngine({
+    role: 'studio',
+    getCanvas: () => (canvasReady ? fakeCanvas : undefined),
+    getCapabilities: () => ({
+      role: 'studio',
+      characterId: 'char-a',
+      availableCharacters: ['char-a'],
+      expressions: ['default'],
+      props: [],
+      canRecord: true,
+    }),
+  });
+
+  try {
+    engine.connect('ws://127.0.0.1:5179/ws/agent?role=studio');
+    const ws = createdSockets[0];
+    await waitFor(() => ws.sent.some((m) => m.type === 'hello'), 1000, 5);
+
+    // 1. Wait for canvas readiness (undefined -> canvas), reject non-WebM preferred MIME, wait for onstart, request terminal frame
+    deferStart = true;
+    ws.deliver({
+      type: 'perform',
+      requestId: 'rec-gated',
+      playbackId: 'pb-1',
+      mode: 'replace',
+      allowAudio: false,
+      allowRecord: true,
+      payload: {
+        durationSec: 0.05,
+        record: { outputPath: 'gated.webm', mimeType: 'video/mp4' },
+      },
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(createdRecorders.length, 0, 'must wait while getCanvas returns undefined');
+    canvasReady = true;
+    await waitFor(() => createdRecorders.length === 1, 1000, 5);
+    assert.match(createdRecorders[0].mimeType, /^video\/webm/, 'must ignore non-WebM preferred MIME');
+    const working = createDefaultParams();
+    assert.equal(engine.sample(working, 0.016), false, 'sample must hold until recorder.onstart fires');
+    createdRecorders[0].onstart?.();
+    await waitFor(() => ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'rec-gated'), 1000, 5);
+
+    // Wait until MIN_CLIP_DURATION_SEC (0.2s) elapses and first sample after duration requests terminal frame
+    await waitFor(() => {
+      engine.sample(working, 0.016);
+      return requestedFrames.length === 1;
+    }, 1000, 10);
+    assert.equal(createdRecorders[0].state, 'recording');
+    // Next sample finishes clip and triggers upload
+    engine.sample(working, 0.016);
+    await waitFor(() => uploadedBytes === 3, 1000, 5);
+
+    // 2. Suspending frame loop discards active canvas recording with component:'recording' error
+    deferStart = false;
+    ws.deliver({
+      type: 'perform',
+      requestId: 'rec-suspend',
+      playbackId: 'pb-2',
+      mode: 'replace',
+      allowAudio: false,
+      allowRecord: true,
+      payload: { durationSec: 5, record: { outputPath: 'suspend.webm' } },
+    });
+    await waitFor(() => createdRecorders.length === 2, 1000, 5);
+    engine.setFrameLoopSuspended(true);
+    await waitFor(() => ws.sent.some((m) => m.type === 'event' && m.event === 'error' && m.component === 'recording' && m.requestId === 'rec-suspend'), 1000, 5);
+    assert.equal(uploadedBytes, 3, 'suspended recording must not upload partial bytes');
+    engine.setFrameLoopSuspended(false);
+    ws.deliver({ type: 'interrupt', requestId: 'int-1', resetState: false });
+
+    // 3. When WebM is completely unsupported, emit component:'recording' error and keep clip playable
+    allowWebm = false;
+    ws.deliver({
+      type: 'perform',
+      requestId: 'rec-no-webm',
+      playbackId: 'pb-3',
+      mode: 'replace',
+      allowAudio: false,
+      allowRecord: true,
+      payload: { durationSec: 0.05, record: { outputPath: 'none.webm' } },
+    });
+    await waitFor(() => ws.sent.some((m) => m.type === 'event' && m.event === 'error' && m.component === 'recording' && m.requestId === 'rec-no-webm'), 1000, 5);
+    await waitFor(() => ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'rec-no-webm'), 1000, 5);
+  } finally {
+    engine.dispose();
+    globalThis.WebSocket = origWs;
+    globalThis.MediaRecorder = origMediaRecorder;
+    globalThis.fetch = origFetch;
+  }
 });
