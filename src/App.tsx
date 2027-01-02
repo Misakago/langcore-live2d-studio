@@ -57,6 +57,7 @@ import {
 } from './characters/registry';
 import { loadCharacterRigWithFallback } from './characters/remoteRigLoader';
 import { resolveCharacterSelection, resolveLoadedSelectedRig } from './characters/selection';
+import { composeStageSnapshot } from './utils/stageSnapshot';
 import { countWornOutfitAccessories, resolveOutfitAccessoryIds } from './characters/outfitAccessories';
 import {
   formatExpressionLabel,
@@ -4797,46 +4798,21 @@ export function App() {
       download(dataUrl);
       return;
     }
-    // Every actor canvas covers the whole stage at the same pixel size, so they stack 1:1.
-    const compose = (backdrop: HTMLImageElement | null) => {
-      const out = document.createElement('canvas');
-      out.width = mainCanvas.width;
-      out.height = mainCanvas.height;
-      const ctx = out.getContext('2d');
-      if (!ctx) return showToast(t.snapshotFailed);
-      if (solid) {
-        ctx.fillStyle = solid;
-        ctx.fillRect(0, 0, out.width, out.height);
-      }
-      if (backdrop && backdrop.width > 0 && backdrop.height > 0) {
-        const scale = Math.max(out.width / backdrop.width, out.height / backdrop.height);
-        const w = backdrop.width * scale;
-        const h = backdrop.height * scale;
-        ctx.drawImage(backdrop, (out.width - w) / 2, (out.height - h) / 2, w, h);
-      }
-      const drawGuests = (front: boolean) => {
-        for (const guest of guests) {
-          if (guest.front !== front) continue;
-          const el = stageRef.current?.querySelector<HTMLCanvasElement>(
-            `canvas[data-stage-guest="${guest.key}"]`
-          );
-          if (el && el.width > 0 && el.height > 0) ctx.drawImage(el, 0, 0, out.width, out.height);
-        }
-      };
-      drawGuests(false);
-      ctx.drawImage(mainCanvas, 0, 0);
-      drawGuests(true);
-      download(out.toDataURL('image/png'));
-    };
-    if (!backdropUrl) {
-      compose(null);
-      return;
-    }
-    const backdrop = new Image();
-    backdrop.crossOrigin = 'anonymous';
-    backdrop.onload = () => compose(backdrop);
-    backdrop.onerror = () => showToast(t.snapshotFailed);
-    backdrop.src = backdropUrl;
+    const guestLayers = guests.map((guest) => ({
+      front: guest.front,
+      canvas:
+        stageRef.current?.querySelector<HTMLCanvasElement>(
+          `canvas[data-stage-guest="${guest.key}"]`
+        ) ?? null,
+    }));
+    composeStageSnapshot({
+      mainCanvas,
+      guests: guestLayers,
+      solid,
+      backdropUrl,
+      onComplete: download,
+      onError: () => showToast(t.snapshotFailed),
+    });
   }, [
     selectedRig,
     visibleStageTheme,
