@@ -1,11 +1,12 @@
 import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Download, Eraser, Pencil, SquareDashedMousePointer, Trash2, Undo2, X } from 'lucide-react';
 import { useI18n, type Locale } from '../i18n/translations';
+import { createRegionHitTester, findHitParts, type HitPart, type ModelRect } from './regionHitTest';
 import { REGION_FEEDBACK_BUTTON_LABEL } from './regionFeedbackLabels';
 import { PromptDialog } from './PromptDialog';
-import { PARAM_DEFINITIONS, type Live2DPartMeta, type ParamValues, type RigManifest } from '../types/live2d';
+import { PARAM_DEFINITIONS, type ParamValues, type RigManifest } from '../types/live2d';
 
 /**
  * Region feedback: drag boxes over the stage, write what is wrong with each spot,
@@ -19,19 +20,6 @@ interface ViewState {
   zoom: number;
   panX: number;
   panY: number;
-}
-
-interface ModelRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface HitPart {
-  part: Live2DPartMeta;
-  /** Share of the box painted by this part (0..1). */
-  boxShare: number;
 }
 
 interface Shot {
@@ -337,78 +325,6 @@ function boxToClient(manifest: RigManifest, rect: DOMRect, view: ViewState, box:
   const [l, t] = modelToClient(manifest, rect, view, box.x, box.y);
   const [r, b] = modelToClient(manifest, rect, view, box.x + box.w, box.y + box.h);
   return new DOMRect(l, t, r - l, b - t);
-}
-
-/** Parts whose rest bounds overlap the box, front-most first. */
-function findHitParts(manifest: RigManifest, box: ModelRect): HitPart[] {
-  const boxArea = Math.max(1, box.w * box.h);
-  const hits: HitPart[] = [];
-  for (const part of manifest.parts) {
-    if (!part.visible) continue;
-    const b = part.bounds;
-    const ix = Math.min(box.x + box.w, b.x + b.w) - Math.max(box.x, b.x);
-    const iy = Math.min(box.y + box.h, b.y + b.h) - Math.max(box.y, b.y);
-    if (ix <= 0 || iy <= 0) continue;
-    hits.push({ part, boxShare: (ix * iy) / boxArea });
-  }
-  return hits.sort((a, b) => b.part.zIndex - a.part.zIndex);
-}
-
-const partImageCache = new Map<string, Promise<HTMLImageElement | null>>();
-
-function loadPartImage(src: string): Promise<HTMLImageElement | null> {
-  let pending = partImageCache.get(src);
-  if (!pending) {
-    pending = new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
-      img.src = src;
-    });
-    partImageCache.set(src, pending);
-  }
-  return pending;
-}
-
-/**
- * Refine the bounds-based hits with the textures themselves: a part only counts when it
- * has opaque pixels inside the box, and boxShare becomes the share of the box it paints.
- */
-async function measureHitParts(manifest: RigManifest, box: ModelRect): Promise<HitPart[]> {
-  const rough = findHitParts(manifest, box);
-  const SIZE = 48;
-  const probe = document.createElement('canvas');
-  probe.width = SIZE;
-  probe.height = SIZE;
-  const ctx = probe.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return rough;
-  const refined: HitPart[] = [];
-  for (const hit of rough) {
-    const img = await loadPartImage(hit.part.src);
-    if (!img || img.naturalWidth === 0) {
-      refined.push(hit);
-      continue;
-    }
-    const b = hit.part.bounds;
-    const kx = img.naturalWidth / Math.max(1, b.w);
-    const ky = img.naturalHeight / Math.max(1, b.h);
-    const ix0 = Math.max(box.x, b.x);
-    const iy0 = Math.max(box.y, b.y);
-    const ix1 = Math.min(box.x + box.w, b.x + b.w);
-    const iy1 = Math.min(box.y + box.h, b.y + b.h);
-    ctx.clearRect(0, 0, SIZE, SIZE);
-    try {
-      ctx.drawImage(img, (ix0 - b.x) * kx, (iy0 - b.y) * ky, (ix1 - ix0) * kx, (iy1 - iy0) * ky, 0, 0, SIZE, SIZE);
-      const data = ctx.getImageData(0, 0, SIZE, SIZE).data;
-      let solid = 0;
-      for (let i = 3; i < data.length; i += 4) if (data[i] > 24) solid++;
-      const boxShare = hit.boxShare * (solid / (SIZE * SIZE));
-      if (boxShare >= 0.01) refined.push({ ...hit, boxShare });
-    } catch {
-      refined.push(hit);
-    }
-  }
-  return refined;
 }
 
 /** Screenshot of the box plus some surrounding context, with the box outlined in red. */
@@ -852,6 +768,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   onCountChange,
 }) => {
   const copy = REGION_FEEDBACK_COPY[locale] ?? REGION_FEEDBACK_COPY.en;
+  const measureHitParts = useMemo(createRegionHitTester, [manifest, active]);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ startX: number; startY: number; pointerId: number } | null>(null);
   const nextIdRef = useRef(1);
@@ -1093,7 +1010,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
     setRemovedNotes([]);
     setNotes((prev) => [...prev, note]);
     setActiveId(id);
-    void measureHitParts(manifest, box).then((hits) => patchNote(id, { hits }));
+    void measureHitParts(note.hits, box).then((hits) => patchNote(id, { hits }));
   };
 
   const removeNote = (id: number) => {
