@@ -734,6 +734,172 @@ test('suspendMediaAudioGraph suspends running contexts and closeMediaAudioGraph 
   }
 });
 
+test('mediaAudioGraph reconciles async resume/suspend/close transitions with deferred promises', async () => {
+  const {
+    acquireMediaAudioGraph,
+    resumeMediaAudioGraph,
+    suspendMediaAudioGraph,
+    closeMediaAudioGraph,
+  } = await import('../src/engine/mediaAudioGraph.ts');
+  const prevAudioContext = globalThis.AudioContext;
+
+  const createDeferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  const flushMicrotasks = async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  };
+
+  const contexts = [];
+  class DeferredAudioContext {
+    constructor() {
+      this.state = 'suspended';
+      this.destination = { kind: 'destination' };
+      this.resumeQueue = [];
+      this.suspendQueue = [];
+      this.closeQueue = [];
+      this.calls = [];
+      contexts.push(this);
+    }
+    createAnalyser() {
+      return {
+        fftSize: 2048,
+        frequencyBinCount: 1024,
+        smoothingTimeConstant: 0,
+        minDecibels: -85,
+        maxDecibels: -18,
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createMediaElementSource() {
+      return { connect() {}, disconnect() {} };
+    }
+    addEventListener() {}
+    resume() {
+      this.calls.push('resume');
+      const d = createDeferred();
+      this.resumeQueue.push(d);
+      return d.promise.then(() => {
+        this.state = 'running';
+      });
+    }
+    suspend() {
+      this.calls.push('suspend');
+      const d = createDeferred();
+      this.suspendQueue.push(d);
+      return d.promise.then(() => {
+        this.state = 'suspended';
+      });
+    }
+    close() {
+      this.calls.push('close');
+      const d = createDeferred();
+      this.closeQueue.push(d);
+      return d.promise.then(() => {
+        this.state = 'closed';
+      });
+    }
+  }
+
+  globalThis.AudioContext = DeferredAudioContext;
+  try {
+    // 1. Turning playback off while resume() is pending must suspend once resume resolves
+    const audioA = { paused: false, ended: false, error: null };
+    const graphA = acquireMediaAudioGraph(audioA);
+    assert.ok(graphA);
+    const ctxA = contexts[0];
+
+    resumeMediaAudioGraph(graphA);
+    assert.deepEqual(ctxA.calls, ['resume']);
+    assert.equal(ctxA.state, 'suspended');
+
+    suspendMediaAudioGraph(audioA);
+    assert.deepEqual(ctxA.calls, ['resume']);
+
+    ctxA.resumeQueue.shift().resolve();
+    await flushMicrotasks();
+    assert.deepEqual(ctxA.calls, ['resume', 'suspend']);
+
+    ctxA.suspendQueue.shift().resolve();
+    await flushMicrotasks();
+    assert.equal(ctxA.state, 'suspended');
+    assert.deepEqual(ctxA.calls, ['resume', 'suspend']);
+
+    // 2. Quick pause then play while suspend() is pending must resume once suspend resolves
+    const audioB = { paused: false, ended: false, error: null };
+    const graphB = acquireMediaAudioGraph(audioB);
+    assert.ok(graphB);
+    const ctxB = contexts[1];
+    ctxB.state = 'running';
+
+    suspendMediaAudioGraph(audioB);
+    assert.deepEqual(ctxB.calls, ['suspend']);
+    assert.equal(ctxB.state, 'running');
+
+    resumeMediaAudioGraph(graphB);
+    assert.deepEqual(ctxB.calls, ['suspend']);
+
+    ctxB.suspendQueue.shift().resolve();
+    await flushMicrotasks();
+    assert.deepEqual(ctxB.calls, ['suspend', 'resume']);
+
+    ctxB.resumeQueue.shift().resolve();
+    await flushMicrotasks();
+    assert.equal(ctxB.state, 'running');
+    assert.deepEqual(ctxB.calls, ['suspend', 'resume']);
+
+    // 3. Closing while resume() is pending closes immediately once, and ignores subsequent resume/suspend
+    const audioC = { paused: false, ended: false, error: null };
+    const graphC = acquireMediaAudioGraph(audioC);
+    assert.ok(graphC);
+    const ctxC = contexts[2];
+
+    resumeMediaAudioGraph(graphC);
+    closeMediaAudioGraph(audioC);
+    closeMediaAudioGraph(audioC);
+    resumeMediaAudioGraph(graphC);
+    suspendMediaAudioGraph(audioC);
+    assert.deepEqual(ctxC.calls, ['resume', 'close']);
+
+    ctxC.resumeQueue.shift().resolve();
+    await flushMicrotasks();
+    assert.deepEqual(ctxC.calls, ['resume', 'close']);
+
+    ctxC.closeQueue.shift().resolve();
+    await flushMicrotasks();
+    assert.equal(ctxC.state, 'closed');
+
+    // 4. Rejected resume() stops cleanly without looping and still allows later retry
+    const audioD = { paused: false, ended: false, error: null };
+    const graphD = acquireMediaAudioGraph(audioD);
+    assert.ok(graphD);
+    const ctxD = contexts[3];
+
+    resumeMediaAudioGraph(graphD);
+    assert.deepEqual(ctxD.calls, ['resume']);
+    ctxD.resumeQueue.shift().reject(new Error('NotAllowedError'));
+    await flushMicrotasks();
+    assert.equal(ctxD.state, 'suspended');
+    assert.deepEqual(ctxD.calls, ['resume']);
+
+    resumeMediaAudioGraph(graphD);
+    assert.deepEqual(ctxD.calls, ['resume', 'resume']);
+    ctxD.resumeQueue.shift().resolve();
+    await flushMicrotasks();
+    assert.equal(ctxD.state, 'running');
+  } finally {
+    globalThis.AudioContext = prevAudioContext;
+  }
+});
+
 test('BeatGrooveProcessor guards invalid sampleRate/fftSize and non-finite clamp inputs', () => {
   const proc = new BeatGrooveProcessor();
   const spec = createSyntheticSpectrum(0.9, 0.5, 0.3);
