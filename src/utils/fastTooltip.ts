@@ -93,6 +93,20 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+const OPPOSITE_SIDE: Record<TooltipSide, TooltipSide> = {
+  top: 'bottom',
+  bottom: 'top',
+  left: 'right',
+  right: 'left',
+};
+
+const PERPENDICULAR_SIDES: Record<TooltipSide, readonly [TooltipSide, TooltipSide]> = {
+  top: ['right', 'left'],
+  bottom: ['right', 'left'],
+  left: ['top', 'bottom'],
+  right: ['top', 'bottom'],
+};
+
 export function computeTooltipPosition({
   anchor,
   tooltipWidth,
@@ -111,22 +125,31 @@ export function computeTooltipPosition({
   const neededV = tooltipHeight + offset;
   const neededH = tooltipWidth + offset;
 
+  const available: Record<TooltipSide, number> = {
+    top: spaceAbove,
+    bottom: spaceBelow,
+    left: spaceLeft,
+    right: spaceRight,
+  };
+  const required: Record<TooltipSide, number> = {
+    top: neededV,
+    bottom: neededV,
+    left: neededH,
+    right: neededH,
+  };
+
   let side: TooltipSide = preferredSide;
-  if (preferredSide === 'top') {
-    if (spaceAbove < neededV && spaceBelow > spaceAbove) {
-      side = 'bottom';
-    }
-  } else if (preferredSide === 'bottom') {
-    if (spaceBelow < neededV && spaceAbove > spaceBelow) {
-      side = 'top';
-    }
-  } else if (preferredSide === 'left') {
-    if (spaceLeft < neededH && spaceRight > spaceLeft) {
-      side = 'right';
-    }
-  } else if (preferredSide === 'right') {
-    if (spaceRight < neededH && spaceLeft > spaceRight) {
-      side = 'left';
+  if (available[side] < required[side]) {
+    const opposite = OPPOSITE_SIDE[preferredSide];
+    const [perpFirst, perpSecond] = PERPENDICULAR_SIDES[preferredSide];
+    if (available[opposite] >= required[opposite]) {
+      side = opposite;
+    } else if (available[perpFirst] >= required[perpFirst]) {
+      side = perpFirst;
+    } else if (available[perpSecond] >= required[perpSecond]) {
+      side = perpSecond;
+    } else if (available[opposite] > available[preferredSide]) {
+      side = opposite;
     }
   }
 

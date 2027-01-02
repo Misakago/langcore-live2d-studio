@@ -389,3 +389,53 @@ test('controller handles focus-visible, Escape dismiss, aria-haspopup suppressio
   assert.ok(TOOLTIP_OPEN_DELAY_MS >= 250 && TOOLTIP_OPEN_DELAY_MS <= 300);
   assert.ok(TOOLTIP_SKIP_WINDOW_MS >= 350 && TOOLTIP_SKIP_WINDOW_MS <= 400);
 });
+
+test('computeTooltipPosition uses a horizontal side when neither top nor bottom fits', () => {
+  const pos = computeTooltipPosition({
+    anchor: { left: 111, top: 31, right: 187, bottom: 79, width: 76, height: 48 },
+    tooltipWidth: 120,
+    tooltipHeight: 28,
+    viewportWidth: 620,
+    viewportHeight: 110,
+    preferredSide: 'top',
+  });
+  assert.equal(pos.side, 'right');
+  assert.equal(pos.x, 195);
+  assert.equal(pos.y, 41);
+
+  const leftFallback = computeTooltipPosition({
+    anchor: { left: 450, top: 31, right: 526, bottom: 79, width: 76, height: 48 },
+    tooltipWidth: 120,
+    tooltipHeight: 28,
+    viewportWidth: 620,
+    viewportHeight: 110,
+    preferredSide: 'top',
+  });
+  assert.equal(leftFallback.side, 'left');
+  assert.equal(leftFallback.x, 322);
+  assert.equal(leftFallback.y, 41);
+});
+
+test('computeTooltipPosition falls back to vertical sides when left/right fail and keeps opposite-side tie-break when no side fits', () => {
+  const verticalFallback = computeTooltipPosition({
+    anchor: { left: 70, top: 180, right: 150, bottom: 212, width: 80, height: 32 },
+    tooltipWidth: 120,
+    tooltipHeight: 28,
+    viewportWidth: 220,
+    viewportHeight: 400,
+    preferredSide: 'left',
+  });
+  assert.equal(verticalFallback.side, 'top');
+  assert.equal(verticalFallback.x, 50);
+  assert.equal(verticalFallback.y, 144);
+
+  const overflowFallback = computeTooltipPosition({
+    anchor: { left: 60, top: 20, right: 140, bottom: 60, width: 80, height: 40 },
+    tooltipWidth: 120,
+    tooltipHeight: 28,
+    viewportWidth: 200,
+    viewportHeight: 100,
+    preferredSide: 'top',
+  });
+  assert.equal(overflowFallback.side, 'bottom');
+});
