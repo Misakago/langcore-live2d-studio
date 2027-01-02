@@ -1,5 +1,11 @@
 import { parseGitHubRepoSpec } from '../accessories/githubAccessoryRepo.ts';
 import { PACKAGE_LIMITS } from '../packages/packageProtocol.ts';
+import {
+  PACKAGE_FETCH_TIMEOUT_MS,
+  ManifestSizeError,
+  createAttemptSignal,
+  readBoundedText,
+} from '../packages/boundedFetch.ts';
 import { parseRigManifest } from 'banana-live2d-player';
 import { parseStudioRig } from './studioRig.ts';
 import { resolveLocalRigAssets } from '../packages/localCharacterPack.ts';
@@ -142,6 +148,8 @@ function combineLoadErrors(errors: readonly unknown[]): unknown {
  * rethrow immediately so invalid manifests never silently fall back to an older cached CDN snapshot;
  * when a fallback source hits a deterministic error after a primary failure, both errors are combined
  * so the primary failure is preserved.
+ * Remote packs limit each `rig.json` download by time (a timeout tries the fallback) and by size
+ * (an oversized file is deterministic).
  */
 export async function loadCharacterRigWithFallback<
   TManifest extends ParsedRigManifest = ParsedRigManifest,
@@ -149,11 +157,14 @@ export async function loadCharacterRigWithFallback<
   pack: CharacterPack;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
+  /** Test override of the per-source timeout for remote packs. */
+  fetchTimeoutMs?: number;
   prepareManifest?: (baseData: ParsedRigManifest) => Promise<TManifest> | TManifest;
   loadIntoRenderer: (manifest: TManifest) => Promise<void>;
   shouldAbort?: () => boolean;
 }): Promise<{ baseData: ParsedRigManifest; manifest: TManifest; editKey: string } | null> {
   const { pack, signal, fetchImpl = fetch, prepareManifest, loadIntoRenderer, shouldAbort } = opts;
+  const { fetchTimeoutMs = PACKAGE_FETCH_TIMEOUT_MS } = opts;
   const isAborted = () => Boolean(signal?.aborted || shouldAbort?.());
 
   if (pack.localSource) {
@@ -197,24 +208,39 @@ export async function loadCharacterRigWithFallback<
     if (isAborted()) return null;
     const source = sources[i];
 
-    // 1. Fetch & decode JSON (recoverable across CDN origins)
+    // 1. Fetch & decode JSON (recoverable across CDN origins, except an oversized file)
     let rawJson: unknown;
+    const attempt = pack.remoteSource ? createAttemptSignal([signal], fetchTimeoutMs) : undefined;
     try {
       if (lastRawJson && lastRawJson.url === source.rigUrl) {
         rawJson = lastRawJson.json;
       } else {
         const init: RequestInit = {};
-        if (signal) init.signal = signal;
+        const requestSignal = attempt?.signal ?? signal;
+        if (requestSignal) init.signal = requestSignal;
         if (source.fetchCache) init.cache = source.fetchCache;
         const res = await fetchImpl(source.rigUrl, init);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        rawJson = (await res.json()) as unknown;
+        if (!res.ok) {
+          void res.body?.cancel().catch(() => undefined);
+          throw new Error(`HTTP ${res.status}`);
+        }
+        rawJson = attempt
+          ? JSON.parse(
+              await readBoundedText(res, source.rigUrl, PACKAGE_LIMITS.maxManifestBytes, attempt.signal)
+            )
+          : ((await res.json()) as unknown);
         lastRawJson = { url: source.rigUrl, json: rawJson };
       }
     } catch (err) {
       if (isAborted()) return null;
-      errors.push(err);
+      // The fallback CDN serves the same file, so it is not downloaded again.
+      if (err instanceof ManifestSizeError) throw buildDeterministicError(err);
+      errors.push(
+        attempt?.signal.aborted ? new Error(`rig.json timed out after ${fetchTimeoutMs / 1000} s`) : err
+      );
       continue;
+    } finally {
+      attempt?.cleanup();
     }
     if (isAborted()) return null;
 
