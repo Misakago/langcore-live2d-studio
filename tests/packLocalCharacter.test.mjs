@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import {
@@ -222,6 +222,99 @@ test('CLI packs built-in langcore character into an importable ZIP', async (t) =
   t.after(() => loaded.forEach((p) => p.localSource?.revoke()));
   assert.equal(loaded.length, 1);
   assert.equal(loaded[0].id, 'langcore');
+});
+
+test('CLI accepts one leading pnpm -- separator for help and packaging while rejecting invalid arguments and extra separators', async (t) => {
+  const cliPath = path.join(REPO_ROOT, 'scripts', 'pack-local-character.mjs');
+  const runCli = (args) =>
+    spawnSync(process.execPath, [cliPath, ...args], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+
+  // Both help invocation styles succeed
+  for (const helpArgs of [['--help'], ['--', '--help']]) {
+    const res = runCli(helpArgs);
+    assert.equal(res.status, 0, `expected exit 0 for ${helpArgs.join(' ')}, stderr: ${res.stderr}`);
+    assert.match(res.stdout, /Usage:/);
+    assert.equal(res.stderr, '');
+  }
+
+  // Bare leading separator still exits 1 with usage, matching no-arg invocation
+  const bareSep = runCli(['--']);
+  assert.equal(bareSep.status, 1);
+  assert.match(bareSep.stdout, /Usage:/);
+
+  // Synthetic character fixture for documented pack command regressions
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'langcore-pack-cli-sep-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const modelDir = path.join(tmp, 'model');
+  const partsDir = path.join(modelDir, 'parts');
+  fs.mkdirSync(partsDir, { recursive: true });
+
+  const packPath = path.join(tmp, 'pack.json');
+  fs.writeFileSync(packPath, JSON.stringify(makePackJson('sep-char'), null, 2));
+  fs.writeFileSync(path.join(modelDir, 'rig.json'), JSON.stringify(makeStandardRigJson('sep-char'), null, 2));
+  fs.writeFileSync(path.join(modelDir, 'avatar.png'), FAKE_PNG);
+  fs.writeFileSync(path.join(partsDir, 'Body_Inner.png'), FAKE_PNG);
+  fs.writeFileSync(path.join(partsDir, 'hair_bangs.webp'), FAKE_WEBP);
+
+  // Documented command style with one leading `--` and control without `--`
+  for (const [label, prefix] of [
+    ['with-separator', ['--']],
+    ['without-separator', []],
+  ]) {
+    const outPath = path.join(tmp, `${label}-character.zip`);
+    const res = runCli([...prefix, '--pack', packPath, '--model', modelDir, '--out', outPath]);
+    assert.equal(res.status, 0, `${label} failed: ${res.stderr}`);
+    assert.ok(fs.existsSync(outPath), `${label} should write ZIP`);
+
+    const zipBytes = fs.readFileSync(outPath);
+    const unzipped = unzipSync(zipBytes);
+    assert.deepEqual(Object.keys(unzipped).sort(), [
+      'avatar.png',
+      'pack.json',
+      'parts/Body_Inner.png',
+      'parts/hair_bangs.webp',
+      'rig.json',
+    ]);
+    assert.deepEqual(unzipped['avatar.png'], FAKE_PNG);
+    assert.deepEqual(unzipped['parts/Body_Inner.png'], FAKE_PNG);
+    assert.deepEqual(unzipped['parts/hair_bangs.webp'], FAKE_WEBP);
+
+    const blob = new Blob([zipBytes], { type: 'application/zip' });
+    Object.defineProperty(blob, 'name', { value: path.basename(outPath) });
+    const loaded = await loadLocalCharacterZip(blob);
+    t.after(() => loaded.forEach((p) => p.localSource?.revoke()));
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0].id, 'sep-char');
+  }
+
+  // Repeated separators, non-leading separators, and unknown arguments stay invalid
+  const invalidCases = [
+    { args: ['--', '--', '--help'], pattern: /Unknown argument: --/ },
+    { args: ['--help', '--'], pattern: /Unknown argument: --/ },
+    { args: ['--', '--unknown'], pattern: /Unknown argument: --unknown/ },
+    {
+      args: ['--', '--pack', packPath, '--model', modelDir, '--out', path.join(tmp, 'unknown.zip'), '--unknown'],
+      pattern: /Unknown argument: --unknown/,
+      absentOut: path.join(tmp, 'unknown.zip'),
+    },
+    {
+      args: ['--pack', packPath, '--', '--model', modelDir, '--out', path.join(tmp, 'mid-sep.zip')],
+      pattern: /Unknown argument: --/,
+      absentOut: path.join(tmp, 'mid-sep.zip'),
+    },
+  ];
+  for (const { args, pattern, absentOut } of invalidCases) {
+    const res = runCli(args);
+    assert.equal(res.status, 1, `expected exit 1 for ${args.join(' ')}`);
+    assert.match(res.stderr, pattern);
+    if (absentOut) {
+      assert.equal(fs.existsSync(absentOut), false, `must not write ${absentOut} on invalid args`);
+    }
+  }
 });
 
 test('packLocalCharacterZip enforces rig path boundaries, detects texture collisions, and honors rig over rigFile', (t) => {
