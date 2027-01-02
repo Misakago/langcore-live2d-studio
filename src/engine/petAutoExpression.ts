@@ -380,3 +380,22 @@ export function reconcilePetAutoExpressionWithLive(
     shownMap[k] *= ratio;
   }
 }
+
+/**
+ * Render a post-physics overlay for PiP, leaving the saved pose and other outputs untouched.
+ * Idle frames still release channels detached by hand, without copying the pose.
+ */
+export function renderPetAutoExpressionOverlay(
+  shown: ParamValues,
+  final: ParamValues,
+  working: ParamValues,
+  manual: ParamValues,
+  overlay: PetAutoExpressionOverlay,
+  target: Partial<ParamValues> | null,
+  dt: number
+): ParamValues {
+  if (target || overlay.count > 0) Object.assign(shown, final);
+  if (!applyPetAutoExpressionOverlay(shown, manual, overlay, target, dt)) return final;
+  reconcilePetAutoExpressionWithLive(shown, final, working, manual, overlay);
+  return shown;
+}
