@@ -7,52 +7,81 @@ export const QQ_GROUP_URL = 'https://qm.qq.com/q/6lHAoBYtfq';
 export const DISCORD_URL = 'https://discord.gg/8xuhXXWG8';
 export const GITHUB_REPO_URL = 'https://github.com/Misakago/langcore-live2d-studio';
 
+export function subscribeOnlineCount(setCount: (count: number | null) => void): () => void {
+  const obs = new URLSearchParams(window.location.search).get('obs');
+  if (obs === '1' || obs === 'true') return () => {};
+
+  const id = getOrCreatePresenceId();
+  const HEARTBEAT_MS = 90_000;
+  const MIN_RESUME_GAP_MS = 20_000;
+  const STALE_AFTER_MS = 2 * HEARTBEAT_MS;
+
+  let supported = false;
+  let current: AbortController | undefined;
+  let lastBeatAt = 0;
+  let lastSuccessAt: number | null = null;
+
+  const beat = async () => {
+    if (document.hidden) return;
+    const now = Date.now();
+    if (lastBeatAt > 0 && now - lastBeatAt < MIN_RESUME_GAP_MS) return;
+    // Expire stale counts from the last successful reply rather than the last
+    // beat attempt so consecutive hung requests cannot keep an old count visible.
+    if (lastSuccessAt !== null && now - lastSuccessAt >= STALE_AFTER_MS) {
+      lastSuccessAt = null;
+      setCount(null);
+    }
+    lastBeatAt = now;
+    current?.abort();
+    current = new AbortController();
+    const { signal } = current;
+    try {
+      const res = await fetch('/api/presence', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id }),
+        signal,
+      });
+      if (signal.aborted) return;
+      const html = /^text\/html\b/i.test(res.headers.get('content-type') ?? '');
+      // Static hosts can serve their SPA entry for a missing API. Once a
+      // server has supplied a count, keep trying through outages instead.
+      if (!supported && ([404, 405, 501].includes(res.status) || (res.ok && html))) {
+        stop();
+        return;
+      }
+      const data = res.ok && !html ? await res.json() : null;
+      if (signal.aborted) return;
+      if (Number.isSafeInteger(data?.count) && data.count >= 0) {
+        supported = true;
+        lastSuccessAt = Date.now();
+        setCount(data.count);
+        return;
+      }
+    } catch {
+      // Network errors and malformed replies can recover on the next beat.
+    }
+    if (!signal.aborted) {
+      lastSuccessAt = null;
+      setCount(null);
+    }
+  };
+
+  const timer = window.setInterval(beat, HEARTBEAT_MS);
+  document.addEventListener('visibilitychange', beat);
+  function stop() {
+    current?.abort();
+    window.clearInterval(timer);
+    document.removeEventListener('visibilitychange', beat);
+  }
+  void beat();
+  return stop;
+}
+
 export function useOnlineCount(): number | null {
   const [count, setCount] = useState<number | null>(null);
 
-  useEffect(() => {
-    const obs = new URLSearchParams(window.location.search).get('obs');
-    if (obs === '1' || obs === 'true') return;
-
-    const id = getOrCreatePresenceId();
-    const HEARTBEAT_MS = 90_000;
-    const MIN_RESUME_GAP_MS = 20_000;
-
-    let cancelled = false;
-    let lastBeatAt = 0;
-
-    const beat = async () => {
-      if (document.hidden) return;
-      const now = Date.now();
-      if (now - lastBeatAt < MIN_RESUME_GAP_MS) return;
-      lastBeatAt = now;
-      try {
-        const res = await fetch('/api/presence', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ id }),
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as { count?: unknown };
-        if (!cancelled && typeof data.count === 'number') setCount(data.count);
-      } catch {
-        // Leave the badge hidden when presence is unreachable.
-      }
-    };
-
-    const onVisibility = () => {
-      if (!document.hidden) void beat();
-    };
-
-    void beat();
-    const timer = window.setInterval(() => void beat(), HEARTBEAT_MS);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, []);
+  useEffect(() => subscribeOnlineCount(setCount), []);
 
   return count;
 }
