@@ -14,16 +14,23 @@ export function subscribeOnlineCount(setCount: (count: number | null) => void): 
   const id = getOrCreatePresenceId();
   const HEARTBEAT_MS = 90_000;
   const MIN_RESUME_GAP_MS = 20_000;
+  const STALE_AFTER_MS = 2 * HEARTBEAT_MS;
 
   let supported = false;
   let current: AbortController | undefined;
   let lastBeatAt = 0;
+  let lastSuccessAt: number | null = null;
 
   const beat = async () => {
     if (document.hidden) return;
     const now = Date.now();
     if (lastBeatAt > 0 && now - lastBeatAt < MIN_RESUME_GAP_MS) return;
-    if (lastBeatAt > 0 && now - lastBeatAt > 2 * HEARTBEAT_MS) setCount(null);
+    // Expire stale counts from the last successful reply rather than the last
+    // beat attempt so consecutive hung requests cannot keep an old count visible.
+    if (lastSuccessAt !== null && now - lastSuccessAt >= STALE_AFTER_MS) {
+      lastSuccessAt = null;
+      setCount(null);
+    }
     lastBeatAt = now;
     current?.abort();
     current = new AbortController();
@@ -47,13 +54,17 @@ export function subscribeOnlineCount(setCount: (count: number | null) => void): 
       if (signal.aborted) return;
       if (Number.isSafeInteger(data?.count) && data.count >= 0) {
         supported = true;
+        lastSuccessAt = Date.now();
         setCount(data.count);
         return;
       }
     } catch {
       // Network errors and malformed replies can recover on the next beat.
     }
-    if (!signal.aborted) setCount(null);
+    if (!signal.aborted) {
+      lastSuccessAt = null;
+      setCount(null);
+    }
   };
 
   const timer = window.setInterval(beat, HEARTBEAT_MS);

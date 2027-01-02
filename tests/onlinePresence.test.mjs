@@ -321,6 +321,83 @@ test('useOnlineCount aborts in-flight requests on overlapping beats and unmount 
   }
 });
 
+test('useOnlineCount expires stale count across consecutive hung requests and recovers once responses resume', async () => {
+  const counts = [];
+  const signals = [];
+  const pending = [];
+  let fetchCalls = 0;
+
+  const env = withPresenceEnv({
+    fetchImpl: (_url, init) => {
+      fetchCalls += 1;
+      signals.push(init.signal);
+      if (fetchCalls === 1) {
+        return Promise.resolve(jsonResponse({ count: 12 }));
+      }
+      if (fetchCalls <= 4) {
+        return new Promise((resolve, reject) => {
+          pending.push({ resolve, reject });
+        });
+      }
+      return Promise.resolve(jsonResponse({ count: 19 }));
+    },
+  });
+
+  try {
+    const stop = subscribeOnlineCount((value) => counts.push(value));
+    await flushMicrotasks();
+    assert.deepEqual(counts, [12]);
+
+    // Beat 2 (+90s): request hangs; count is still within the 2 * HEARTBEAT_MS freshness window.
+    env.advance(90_000);
+    const hung1 = env.triggerInterval();
+    assert.equal(fetchCalls, 2);
+    assert.equal(signals[1].aborted, false);
+    assert.deepEqual(counts, [12]);
+
+    // Beat 3 (+180s since last success): aborts hung beat 2 and expires stale count immediately.
+    env.advance(90_000);
+    const hung2 = env.triggerInterval();
+    assert.equal(fetchCalls, 3);
+    assert.equal(signals[1].aborted, true);
+    assert.equal(signals[2].aborted, false);
+    assert.deepEqual(counts, [12, null]);
+
+    // Late resolution of aborted hung beat 2 must not resurrect stale count.
+    pending[0].resolve(jsonResponse({ count: 12 }));
+    await hung1;
+    assert.deepEqual(counts, [12, null]);
+
+    // Beat 4 (+270s): aborts hung beat 3 and stays cleared without emitting redundant null.
+    env.advance(90_000);
+    const hung3 = env.triggerInterval();
+    assert.equal(fetchCalls, 4);
+    assert.equal(signals[2].aborted, true);
+    assert.equal(signals[3].aborted, false);
+    assert.deepEqual(counts, [12, null]);
+
+    // Late rejection of aborted hung beat 3 is also ignored.
+    pending[1].reject(new Error('aborted'));
+    await hung2;
+    assert.deepEqual(counts, [12, null]);
+
+    // Beat 5 (+360s): aborts hung beat 4 and recovers with a fresh valid count.
+    env.advance(90_000);
+    await env.triggerInterval();
+    assert.equal(fetchCalls, 5);
+    assert.equal(signals[3].aborted, true);
+    assert.deepEqual(counts, [12, null, 19]);
+
+    pending[2].resolve(jsonResponse({ count: 1 }));
+    await hung3;
+    assert.deepEqual(counts, [12, null, 19]);
+
+    stop();
+  } finally {
+    env.restore();
+  }
+});
+
 test('useOnlineCount skips presence heartbeats in OBS mode', async () => {
   let fetchCalls = 0;
   const env = withPresenceEnv({
