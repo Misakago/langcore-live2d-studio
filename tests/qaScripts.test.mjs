@@ -5,8 +5,9 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseReviewArgs } from '../scripts/qa/review-motion.mjs';
+import { loadRigPartIds, parseReviewArgs } from '../scripts/qa/review-motion.mjs';
 import { parseCaptureArgs } from '../scripts/qa/capture-motion.mjs';
+import { createServerContentProcessor } from '../scripts/agent-gemini-live.mjs';
 import { createDefaultParams, createDefaultPhysicsConfig, Live2DPhysicsEngine } from 'banana-live2d-player';
 import { hasSustainedMotion, loadPhysics } from '../scripts/qa/physics-probe.mjs';
 
@@ -194,7 +195,7 @@ test('capture-motion parseCaptureArgs rejects missing/malformed values early and
 
   const custom = parseCaptureArgs([
     '--scenario', 'idle', '--fps', '24.5', '--duration', '2.5', '--size', '1280x720',
-    '--warmup', '0', '--out', out, '--no-hud', '--compose-only',
+    '--warmup', '0', '--out', out, '--compare', join(tmpdir(), 'other-checkout'), '--no-hud', '--compose-only',
   ]);
   assert.equal(custom.fps, 24.5);
   assert.equal(custom.duration, 2.5);
@@ -203,4 +204,50 @@ test('capture-motion parseCaptureArgs rejects missing/malformed values early and
   assert.equal(custom.warmup, 0);
   assert.equal(custom.hud, false);
   assert.equal(custom.composeOnly, true);
+
+  assert.throws(() => parseCaptureArgs(['--scenario', 'idle', '--gl', 'vulkan']), /--gl must be gpu or swiftshader/);
+  assert.throws(() => parseCaptureArgs(['--scenario', 'idle', '--compose-only']), /--compose-only requires --compare/);
+  assert.throws(
+    () => parseCaptureArgs(['--scenario', 'idle', '--compose-only', '--compare', join(tmpdir(), 'other-checkout')]),
+    /--compose-only requires --compare/
+  );
+});
+
+test('review-motion rejects flag-as-value, directory --master, and invalid explicit --rig', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-review-strict-'));
+  try {
+    const clip = join(dir, 'idle.mp4');
+    writeFileSync(clip, 'stub');
+    assert.throws(() => parseReviewArgs(['--clip', clip, '--model', '--dry-run']), /missing value for --model/);
+    assert.throws(() => parseReviewArgs(['--clip', clip, '--master', dir]), /master reference image not found/);
+
+    const badRig = join(dir, 'bad-rig.json');
+    writeFileSync(badRig, JSON.stringify({ parts: [] }));
+    assert.throws(() => loadRigPartIds({ rigPath: badRig }), /Cannot read review rig/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('agent-gemini-live surfaces rejected bridge playback and interrupt responses', async () => {
+  let finished = 0;
+  const proc = createServerContentProcessor({
+    sendBridge: async () => ({ ok: false, status: 503, data: { error: 'no renderer connected' } }),
+    onFinishTurn: () => { finished++; },
+    log: () => {},
+  });
+  await assert.rejects(
+    () => proc.handleServerContent({ interrupted: true }),
+    /Bridge returned HTTP 503: no renderer connected/
+  );
+  assert.equal(finished, 1);
+
+  await assert.rejects(
+    () => proc.handleServerContent({
+      modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(16).toString('base64') } }] },
+      turnComplete: true,
+    }),
+    /Bridge returned HTTP 503: no renderer connected/
+  );
+  assert.equal(finished, 2);
 });
