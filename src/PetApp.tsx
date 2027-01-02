@@ -40,6 +40,7 @@ import {
   type PetSyncState,
 } from './types/petBridge';
 import { AgentDriverEngine } from './engine/agentDriver';
+import { createRecordingCanvas } from './engine/recordingCanvas';
 import {
   createPetAutoExpressionState,
   noteManualPetExpression,
@@ -209,6 +210,7 @@ export function PetApp() {
   rigErrorRef.current = rigError;
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
+  const drawnRigRef = useRef<ReturnType<Live2DWebGLRenderer['getManifest']>>(null);
   const physicsRef = useRef<Live2DPhysicsEngine>(new Live2DPhysicsEngine());
   const trackerRef = useRef<WebcamFaceTracker>(new WebcamFaceTracker());
   const audioRef = useRef<AudioLipSyncAnalyzer>(new AudioLipSyncAnalyzer());
@@ -882,10 +884,28 @@ export function PetApp() {
 
   // Local dev Agent Driver WebSocket bridge (role=pet)
   useEffect(() => {
+    const recording = createRecordingCanvas();
     const engine = new AgentDriverEngine({
       role: 'pet',
+      clearRecordingFrame: recording.clear,
       schedulePlaybackCheck: window.petAPI?.schedulePlaybackCheck,
-      getCanvas: () => canvasRef.current,
+      getCanvas: (id = characterIdRef.current) => {
+        const canvas = canvasRef.current;
+        const renderer = rendererRef.current;
+        if (
+          !canvas?.isConnected ||
+          !renderer ||
+          rendererErrorRef.current ||
+          rigErrorRef.current ||
+          id !== characterIdRef.current
+        ) {
+          return null;
+        }
+        const gl = canvas.getContext('webgl2');
+        if (!gl || gl.isContextLost() || !gl.drawingBufferWidth || !gl.drawingBufferHeight) return null;
+        const rig = renderer.getManifest();
+        return rig?.packId === id && drawnRigRef.current === rig ? recording.read(canvas, rig) : undefined;
+      },
       getCapabilities: () => {
         const pack =
           findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
@@ -1464,6 +1484,7 @@ export function PetApp() {
       );
       const sizeOverride = resolvePetRenderSizeOverride(resizeDeferRef.current, now);
       rendererRef.current?.render(finalParams, petRenderOptionsRef.current, sizeOverride);
+      drawnRigRef.current = rendererRef.current?.getManifest() ?? null;
     },
   });
 

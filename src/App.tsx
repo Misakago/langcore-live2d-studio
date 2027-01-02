@@ -103,6 +103,7 @@ import {
 } from 'banana-live2d-player/tracking';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
+import { createRecordingCanvas } from './engine/recordingCanvas';
 import {
   createPetAutoExpressionState,
   noteManualPetExpression,
@@ -637,6 +638,8 @@ export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const loadErrorRef = useRef<string | null>(null);
+  loadErrorRef.current = loadError;
 
   const [trackingMode, setTrackingMode] = useState<TrackingMode>(initialQueryRef.current.mode);
   const [cursorEyesOnly, setCursorEyesOnly] = useState<boolean>(false);
@@ -2510,7 +2513,7 @@ export function App() {
   );
 
   // Main 60-120 FPS animation loop (zero per-frame React FPS state re-renders, zero working-object alloc)
-  useMainStageRenderLoop({
+  const drawnStageRef = useMainStageRenderLoop({
     isObsMode,
     pipWindow,
     idleTelemetry: IDLE_TELEMETRY,
@@ -4755,9 +4758,28 @@ export function App() {
   const shouldConnectAgent = !isObsMode || (obsBridgeChecked && !obsStudioConnected);
   useEffect(() => {
     if (!shouldConnectAgent) return;
+    const recording = createRecordingCanvas();
     const engine = new AgentDriverEngine({
       role: 'studio',
-      getCanvas: () => canvasRef.current,
+      clearRecordingFrame: recording.clear,
+      getCanvas: (id = targetCharacterIdRef.current) => {
+        const rig = manifestRef.current;
+        const canvas = canvasRef.current;
+        if (
+          !canvas?.isConnected ||
+          !rendererRef.current ||
+          loadErrorRef.current ||
+          id !== targetCharacterIdRef.current ||
+          holoCardOpenRef.current
+        ) {
+          return null;
+        }
+        const gl = canvas.getContext('webgl2');
+        if (!gl || gl.isContextLost() || !gl.drawingBufferWidth || !gl.drawingBufferHeight) return null;
+        // Installation and the first actual draw are separate steps on a cold GPU.
+        if (rig?.packId !== id || drawnStageRef.current.manifest !== rig) return undefined;
+        return isRendererManifestActive(rendererRef.current, rig) ? recording.read(canvas, rig) : null;
+      },
       getCapabilities: () => {
         const pack = activePackRef.current;
         const states = effectivePartStatesRef.current;

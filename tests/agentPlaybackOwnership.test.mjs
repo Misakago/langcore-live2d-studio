@@ -444,3 +444,103 @@ test('connected done-without-upload claims are bounded and expire without breaki
   assert.deepEqual(readFileSync(join(root, 'exports', 'inflight.webm')), inflightPayload);
   assert.deepEqual(readFileSync(join(root, 'exports', 'fresh.webm')), freshPayload);
 });
+
+test('state replay isolates studio and pet roles, scopes look retirement, and tracks latestRecording independently', async (t) => {
+  const { root, base, url, status, post } = await bridge(t);
+  const openRaw = async (role) => {
+    const ws = new WebSocket(url(role));
+    const msgs = [];
+    ws.on('message', (raw) => msgs.push(JSON.parse(raw.toString())));
+    await once(ws, 'open');
+    t.after(() => { if (ws.readyState === WebSocket.OPEN) ws.terminate(); });
+    return { ws, msgs };
+  };
+
+  // Studio-only state must not replay to Pet, and Pet-only state must not replay to Studio
+  await post('state', { target: 'studio', state: 'thinking', characterId: 'sori', expression: 'happy' });
+  await post('state', { target: 'pet', state: 'listening', characterId: 'lana', expression: 'smile' });
+
+  const { ws: petWs, msgs: petMsgs } = await openRaw('pet');
+  await until(() => petMsgs.some((m) => m.type === 'state'));
+  const petState = petMsgs.find((m) => m.type === 'state');
+  assert.equal(petState.payload.characterId, 'lana');
+  assert.equal(petState.payload.state, 'listening');
+
+  const { ws: studioWs, msgs: studioMsgs } = await openRaw('studio');
+  await until(() => studioMsgs.some((m) => m.type === 'state'));
+  const studioState = studioMsgs.find((m) => m.type === 'state');
+  assert.equal(studioState.payload.characterId, 'sori');
+  assert.equal(studioState.payload.state, 'thinking');
+
+  // Pet leaving 'lana' must retire Pet's cached look without touching Studio's cached 'sori' look
+  petWs.send(JSON.stringify({ type: 'capabilities', capabilities: { characterId: 'lana', supportsPlaybackId: true } }));
+  await until(() => status().clients.find((c) => c.role === 'pet')?.characterId === 'lana');
+  petWs.send(JSON.stringify({ type: 'capabilities', capabilities: { characterId: 'kuroha', supportsPlaybackId: true } }));
+  await until(() => status().clients.find((c) => c.role === 'pet')?.characterId === 'kuroha');
+
+  const { msgs: pet2Msgs } = await openRaw('pet');
+  await until(() => pet2Msgs.some((m) => m.type === 'state'));
+  assert.equal(pet2Msgs.find((m) => m.type === 'state').payload.characterId, undefined);
+
+  const { ws: studio2Ws, msgs: studio2Msgs } = await openRaw('studio');
+  await until(() => studio2Msgs.some((m) => m.type === 'state'));
+  assert.equal(studio2Msgs.find((m) => m.type === 'state').payload.characterId, 'sori');
+
+  // Disconnect earlier studio sockets before testing offline reset -> reconnect replay and recording
+  studioWs.close();
+  studio2Ws.close();
+  await until(() => status().clients.every((c) => c.role !== 'studio'));
+
+  // Offline reset replays state:'idle' to reconnecting clients
+  await post('interrupt', { target: 'studio', resetState: true });
+  const { ws: studio3Ws, msgs: studio3Msgs } = await openRaw('studio');
+  await until(() => studio3Msgs.some((m) => m.type === 'state'));
+  assert.equal(studio3Msgs.find((m) => m.type === 'state').payload.state, 'idle');
+
+  // latestRecording tracks pending -> exported independently of playback completion and ignores late receipts
+  studio3Ws.send(JSON.stringify({ type: 'hello', capabilities: { characterId: 'sori', supportsPlaybackId: true } }));
+  await until(() => status().clients.some((c) => c.characterId === 'sori' && c.supportsPlaybackId));
+  const recPerform = await post('perform', { target: 'studio', requestId: 'rec-status-1', record: { outputPath: 'rec1.webm' } });
+  assert.equal(recPerform.ok, true);
+  assert.deepEqual(status().latestRecording, { requestId: 'rec-status-1', state: 'pending' });
+
+  await until(() => studio3Msgs.some((m) => m.type === 'perform' && m.requestId === 'rec-status-1'));
+  const pbId = studio3Msgs.find((m) => m.type === 'perform' && m.requestId === 'rec-status-1').playbackId;
+  studio3Ws.send(JSON.stringify({ type: 'event', event: 'done', requestId: 'rec-status-1', playbackId: pbId, ts: Date.now() }));
+  // Late 'started' receipt after entering uploading must not reopen active playback
+  studio3Ws.send(JSON.stringify({ type: 'event', event: 'started', requestId: 'rec-status-1', playbackId: pbId, ts: Date.now() }));
+  await wait(40);
+  assert.equal(status().activeRequestId, null);
+  assert.deepEqual(status().latestRecording, { requestId: 'rec-status-1', state: 'pending' });
+
+  const uploadUrl = `${base}upload-export?path=rec1.webm&playbackId=${encodeURIComponent(pbId)}`;
+  const upRes = await fetch(uploadUrl, { method: 'POST', body: Buffer.from('webm-bytes') });
+  assert.equal(upRes.status, 200);
+  assert.deepEqual(status().latestRecording, {
+    requestId: 'rec-status-1',
+    state: 'exported',
+    outputPath: 'exports/rec1.webm',
+  });
+  assert.equal(readFileSync(join(root, 'exports', 'rec1.webm')).toString(), 'webm-bytes');
+
+  // Verify recording error settles latestRecording to error state
+  const recErr = await post('perform', { target: 'studio', requestId: 'rec-status-2', record: { outputPath: 'rec2.webm' } });
+  assert.equal(recErr.ok, true);
+  await until(() => studio3Msgs.some((m) => m.type === 'perform' && m.requestId === 'rec-status-2'));
+  const pbId2 = studio3Msgs.find((m) => m.type === 'perform' && m.requestId === 'rec-status-2').playbackId;
+  studio3Ws.send(JSON.stringify({
+    type: 'event',
+    event: 'error',
+    component: 'recording',
+    requestId: 'rec-status-2',
+    playbackId: pbId2,
+    detail: 'WebM unavailable',
+    ts: Date.now(),
+  }));
+  await until(() => status().latestRecording?.state === 'error');
+  assert.deepEqual(status().latestRecording, {
+    requestId: 'rec-status-2',
+    state: 'error',
+    detail: 'WebM unavailable',
+  });
+});
