@@ -1,5 +1,7 @@
 import json
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -52,6 +54,19 @@ class RearHairTests(unittest.TestCase):
                 preview.verify()
             with self.assertRaises(ValueError):
                 inspect_rear_hair(rear, face.convert('RGB'), qa)
+
+    @unittest.skipUnless(Image is not None and inspect_rear_hair is not None, f'requires optional dependency: {MISSING_DEP}')
+    def test_cli_reserves_exit_code_1_for_measured_gaps(self):
+        script = Path(__file__).resolve().with_name('check_rear_hair.py')
+        with TemporaryDirectory() as directory:
+            qa = Path(directory)
+            missing = qa / 'missing.png'
+            proc = subprocess.run(
+                [sys.executable, str(script), str(missing), str(missing), str(qa / 'out')],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 2)
 
     def test_request_identity(self):
         png = (PACK/'avatar.png').read_bytes()
