@@ -195,3 +195,45 @@ test('a rejected rig leaves the playable pack intact', (t) => {
     }
   }
 });
+
+test('AI Girls unpack preserves authored transparent margins on 1:1 layers without shifting bounds', (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-girls-margin-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const id = 'ai-mimo';
+  const fakeRoot = path.join(work, 'root');
+  const assetsRel = path.join('public', 'characters', id);
+  const packRel = path.join('src', 'characters', id);
+  fs.cpSync(path.join(repo, assetsRel), path.join(fakeRoot, assetsRel), { recursive: true });
+  fs.cpSync(path.join(repo, packRel), path.join(fakeRoot, packRel), { recursive: true });
+
+  // Give a 1:1 layer extra transparent margin so sheetCropBounds(sheet) != authored bounds
+  const rigPath = path.join(fakeRoot, assetsRel, 'rig.json');
+  const rig = JSON.parse(fs.readFileSync(rigPath, 'utf8'));
+  const targetPart = rig.parts.find((p) => p.id === 'body_inner');
+  assert.ok(targetPart);
+  const padded = new PNG({ width: 64, height: 64 });
+  for (let y = 20; y < 40; y++) {
+    for (let x = 20; x < 40; x++) {
+      const idx = (y * 64 + x) * 4;
+      padded.data[idx] = 200;
+      padded.data[idx + 1] = 160;
+      padded.data[idx + 2] = 140;
+      padded.data[idx + 3] = 255;
+    }
+  }
+  targetPart.bounds = { x: 100, y: 200, w: 64, h: 64 };
+  fs.writeFileSync(path.join(fakeRoot, assetsRel, 'parts', 'body_inner.png'), PNG.sync.write(padded));
+  fs.writeFileSync(rigPath, JSON.stringify(rig, null, 2));
+
+  execFileSync(process.execPath, [recipe, '--unpack', 'sheets', id], {
+    cwd: work,
+    env: { ...process.env, AI_GIRLS_PACK_ROOT: fakeRoot, AI_GIRLS_SRC_DIR: path.join(work, 'sheets') },
+    stdio: 'pipe',
+  });
+  const unpackedSpec = JSON.parse(fs.readFileSync(path.join(work, 'sheets', id, 'parts.json'), 'utf8'));
+  const unpackedBody = unpackedSpec.parts.find((p) => p.id === 'body_inner');
+  assert.deepEqual(unpackedBody.bounds, { x: 100, y: 200, w: 64, h: 64 });
+  const unpackedPng = PNG.sync.read(fs.readFileSync(path.join(work, 'sheets', id, 'body_inner.png')));
+  assert.equal(unpackedPng.width, 64);
+  assert.equal(unpackedPng.height, 64);
+});
