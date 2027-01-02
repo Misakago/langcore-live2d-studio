@@ -1,4 +1,4 @@
-import { ByteWriter } from './binary';
+import { ByteWriter } from './binary.ts';
 
 /** One raster layer: straight (non-premultiplied) RGBA, placed at (left, top) on the document. */
 export interface PsdLayer {
@@ -22,39 +22,63 @@ export interface PsdDocument {
   composite: Uint8Array | Uint8ClampedArray;
 }
 
-/** PackBits-encode one scanline (PSD "RLE" compression) and return the encoded byte count. */
-function packBitsRow(src: Uint8Array, start: number, stride: number, count: number, out: ByteWriter): number {
-  const before = out.length;
-  let i = 0;
-  while (i < count) {
-    const v = src[start + i * stride];
-    let run = 1;
-    while (i + run < count && run < 128 && src[start + (i + run) * stride] === v) run++;
-    if (run >= 3) {
-      out.u8(257 - run);
-      out.u8(v);
-      i += run;
+/**
+ * PackBits-encode one scanline (PSD "RLE" compression) and return the encoded byte count.
+ * `packed` is reusable scratch of at least `count * 2` bytes: a packet never exceeds twice its source.
+ */
+function packBitsRow(
+  src: Uint8Array,
+  start: number,
+  stride: number,
+  count: number,
+  out: ByteWriter,
+  packed: Uint8Array
+): number {
+  const end = start + count * stride;
+  let n = 0;
+  let at = start;
+  while (at < end) {
+    const packetStart = at;
+    const packetEnd = Math.min(end, at + 128 * stride);
+    const v = src[at];
+    if (at + 2 * stride < end && src[at + stride] === v && src[at + 2 * stride] === v) {
+      at += 3 * stride;
+      while (at < packetEnd && src[at] === v) at += stride;
+      packed[n++] = 257 - (at - packetStart) / stride;
+      packed[n++] = v;
       continue;
     }
     // Literal run: stop before the next stretch of 3+ equal bytes.
-    let lit = 0;
-    const litStart = i;
-    while (i < count && lit < 128) {
-      const a = src[start + i * stride];
-      if (
-        i + 2 < count &&
-        src[start + (i + 1) * stride] === a &&
-        src[start + (i + 2) * stride] === a
-      ) {
-        break;
-      }
-      i++;
-      lit++;
-    }
-    out.u8(lit - 1);
-    for (let k = 0; k < lit; k++) out.u8(src[start + (litStart + k) * stride]);
+    const headerAt = n++;
+    let cur = v;
+    do {
+      packed[n++] = cur;
+      at += stride;
+      if (at >= packetEnd) break;
+      cur = src[at];
+    } while (!(src[at + stride] === cur && at + 2 * stride < end && src[at + 2 * stride] === cur));
+    packed[headerAt] = n - headerAt - 2;
   }
-  return out.length - before;
+  out.bytes(packed.subarray(0, n));
+  return n;
+}
+
+const MAX_PSD_DIMENSION = 30000;
+const MAX_PSD_LAYERS = 32767;
+const MAX_U16 = 0xffff;
+const MAX_U32 = 0xffffffff;
+
+function validatePsdDimension(value: number, label: string): void {
+  if (!Number.isInteger(value) || value < 0 || value > MAX_PSD_DIMENSION) {
+    throw new RangeError(`${label} must be an integer between 0 and ${MAX_PSD_DIMENSION} px, got ${value}`);
+  }
+}
+
+function patchU32Checked(w: ByteWriter, offset: number, value: number, label: string): void {
+  if (!Number.isInteger(value) || value < 0 || value > MAX_U32) {
+    throw new RangeError(`${label} exceeds u32 limit (${value})`);
+  }
+  w.patchU32(offset, value);
 }
 
 /**
@@ -66,13 +90,17 @@ function writeRleChannel(
   width: number,
   height: number,
   channelOffset: number,
-  out: ByteWriter
+  out: ByteWriter,
+  packed: Uint8Array
 ): number {
   const before = out.length;
   const countsAt = out.length;
   out.zeros(height * 2);
   for (let y = 0; y < height; y++) {
-    const n = packBitsRow(rgba, y * width * 4 + channelOffset, 4, width, out);
+    const n = packBitsRow(rgba, y * width * 4 + channelOffset, 4, width, out, packed);
+    if (n > MAX_U16) {
+      throw new RangeError(`PSD PackBits row exceeds u16 limit (${n} bytes)`);
+    }
     out.patchU16(countsAt + y * 2, n);
   }
   return out.length - before;
@@ -87,8 +115,31 @@ function asU8(data: Uint8Array | Uint8ClampedArray): Uint8Array {
  * Krita and Live2D Cubism Editor all read. No groups, masks or effects: one raster layer per part.
  */
 export function writePsd(doc: PsdDocument): Uint8Array {
-  if (doc.width > 30000 || doc.height > 30000) throw new Error('PSD canvas is limited to 30000 px');
+  validatePsdDimension(doc.width, 'PSD canvas width');
+  validatePsdDimension(doc.height, 'PSD canvas height');
+  const expectedCompositeBytes = doc.width * doc.height * 4;
+  if (doc.composite.length < expectedCompositeBytes) {
+    throw new RangeError(
+      `PSD composite buffer too small: expected at least ${expectedCompositeBytes} bytes, got ${doc.composite.length}`
+    );
+  }
+  if (doc.layers.length > MAX_PSD_LAYERS) {
+    throw new RangeError(`PSD layer count is limited to ${MAX_PSD_LAYERS}, got ${doc.layers.length}`);
+  }
+  for (let i = 0; i < doc.layers.length; i++) {
+    const layer = doc.layers[i];
+    validatePsdDimension(layer.width, `PSD layer[${i}] width`);
+    validatePsdDimension(layer.height, `PSD layer[${i}] height`);
+    const expectedLayerBytes = layer.width * layer.height * 4;
+    if (layer.rgba.length < expectedLayerBytes) {
+      throw new RangeError(
+        `PSD layer[${i}] RGBA buffer too small: expected at least ${expectedLayerBytes} bytes, got ${layer.rgba.length}`
+      );
+    }
+  }
   const w = new ByteWriter(1 << 22);
+  const maxRowWidth = doc.layers.reduce((max, layer) => Math.max(max, layer.width), doc.width);
+  const packed = new Uint8Array(maxRowWidth * 2);
 
   // File header
   w.ascii('8BPS');
@@ -132,7 +183,8 @@ export function writePsd(doc: PsdDocument): Uint8Array {
     channelLenAt.push(lens);
     w.ascii('8BIM');
     w.ascii('norm');
-    w.u8(Math.round(Math.max(0, Math.min(1, layer.opacity)) * 255));
+    const opacity = Number.isFinite(layer.opacity) ? Math.max(0, Math.min(1, layer.opacity)) : 1;
+    w.u8(Math.round(opacity * 255));
     w.u8(0); // clipping: base
     w.u8(layer.visible ? 0 : 2);
     w.u8(0);
@@ -148,12 +200,16 @@ export function writePsd(doc: PsdDocument): Uint8Array {
     w.ascii(asciiName);
     w.zeros((4 - ((1 + asciiName.length) % 4)) % 4);
     // Unicode layer name
+    const luniLen = 4 + layer.name.length * 2;
+    if (luniLen > MAX_U32) {
+      throw new RangeError(`PSD Unicode layer name exceeds u32 limit (${luniLen} bytes)`);
+    }
     w.ascii('8BIM');
     w.ascii('luni');
-    w.u32(4 + layer.name.length * 2);
+    w.u32(luniLen);
     w.u32(layer.name.length);
     for (let i = 0; i < layer.name.length; i++) w.u16(layer.name.charCodeAt(i));
-    w.patchU32(extraLenAt, w.length - extraStart);
+    patchU32Checked(w, extraLenAt, w.length - extraStart, 'PSD layer extra length');
   }
 
   // Channel image data, same order as the records
@@ -162,15 +218,15 @@ export function writePsd(doc: PsdDocument): Uint8Array {
     channelOffsets.forEach((offset, ci) => {
       const start = w.length;
       w.u16(1); // RLE
-      writeRleChannel(rgba, layer.width, layer.height, offset, w);
-      w.patchU32(channelLenAt[li][ci], w.length - start);
+      writeRleChannel(rgba, layer.width, layer.height, offset, w, packed);
+      patchU32Checked(w, channelLenAt[li][ci], w.length - start, 'PSD channel data length');
     });
   });
 
   if ((w.length - layerInfoStart) % 2 === 1) w.u8(0);
-  w.patchU32(layerInfoLenAt, w.length - layerInfoStart);
+  patchU32Checked(w, layerInfoLenAt, w.length - layerInfoStart, 'PSD layer info length');
   w.u32(0); // global layer mask info
-  w.patchU32(sectionLenAt, w.length - sectionLenAt - 4);
+  patchU32Checked(w, sectionLenAt, w.length - sectionLenAt - 4, 'PSD layer section length');
 
   // Merged image: all row counts first (R, G, B, A), then all rows.
   w.u16(1);
@@ -179,7 +235,10 @@ export function writePsd(doc: PsdDocument): Uint8Array {
   w.zeros(4 * doc.height * 2);
   for (let c = 0; c < 4; c++) {
     for (let y = 0; y < doc.height; y++) {
-      const n = packBitsRow(composite, y * doc.width * 4 + c, 4, doc.width, w);
+      const n = packBitsRow(composite, y * doc.width * 4 + c, 4, doc.width, w, packed);
+      if (n > MAX_U16) {
+        throw new RangeError(`PSD merged PackBits row exceeds u16 limit (${n} bytes)`);
+      }
       w.patchU16(countsAt + (c * doc.height + y) * 2, n);
     }
   }

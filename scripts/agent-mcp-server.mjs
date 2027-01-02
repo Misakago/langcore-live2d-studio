@@ -5,13 +5,20 @@
  * Bridges standard MCP tool calls from Coding Agents (Claude Code, Codex, Cursor, OpenClaw)
  * or Neuro-sama-style orchestrators to the local Agent Driver HTTP bridge (`/api/agent/*`).
  *
+ * Framing:
+ *   Standard stdio MCP uses newline-delimited JSON-RPC messages (`\n`). As optional
+ *   compatibility for callers that close stdin without a trailing newline, a final
+ *   buffered message is flushed once on stdin EOF (`end`).
+ *
  * Environment:
- *   AGENT_DRIVER_URL  Base URL of the running Vite dev server (default: http://127.0.0.1:5173)
+ *   AGENT_DRIVER_URL  Base URL of the running Vite dev server (default: http://127.0.0.1:5179)
  */
 
-import readline from 'node:readline';
+import { Buffer } from 'node:buffer';
 
-const BASE_URL = (process.env.AGENT_DRIVER_URL || 'http://127.0.0.1:5173').replace(/\/+$/, '');
+const BASE_URL = (process.env.AGENT_DRIVER_URL || 'http://127.0.0.1:5179').replace(/\/+$/, '');
+const BRIDGE_TIMEOUT_MS = 15_000;
+const MAX_STDIN_LINE_BYTES = 10 * 1024 * 1024;
 const SERVER_INFO = {
   name: 'langcore-live2d-agent-driver',
   version: '1.0.0',
@@ -144,12 +151,18 @@ function writeResponse(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
 }
 
-async function callBridge(method, pathname, body) {
-  const res = await fetch(`${BASE_URL}${pathname}`, {
+let bridgeMutationChain = Promise.resolve();
+
+async function fetchBridge(method, pathname, body) {
+  const init = {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  };
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    init.signal = AbortSignal.timeout(BRIDGE_TIMEOUT_MS);
+  }
+  const res = await fetch(`${BASE_URL}${pathname}`, init);
   const text = await res.text();
   let parsed;
   try {
@@ -158,6 +171,15 @@ async function callBridge(method, pathname, body) {
     parsed = { raw: text };
   }
   return { ok: res.ok, status: res.status, data: parsed };
+}
+
+function callBridge(method, pathname, body) {
+  if (method === 'GET' || method === 'HEAD') {
+    return fetchBridge(method, pathname, body);
+  }
+  const task = bridgeMutationChain.then(() => fetchBridge(method, pathname, body));
+  bridgeMutationChain = task.catch(() => undefined);
+  return task;
 }
 
 async function executeTool(name, args) {
@@ -221,6 +243,14 @@ async function handleRequest(msg) {
     const toolArgs = params?.arguments;
     try {
       const outcome = await executeTool(toolName, toolArgs);
+      const payload = outcome.ok
+        ? outcome.data
+        : {
+            ...(outcome.data && typeof outcome.data === 'object' && !Array.isArray(outcome.data)
+              ? outcome.data
+              : { data: outcome.data }),
+            status: outcome.status,
+          };
       writeResponse({
         jsonrpc: '2.0',
         id,
@@ -228,7 +258,7 @@ async function handleRequest(msg) {
           content: [
             {
               type: 'text',
-              text: JSON.stringify(outcome.data, null, 2),
+              text: JSON.stringify(payload, null, 2),
             },
           ],
           isError: !outcome.ok,
@@ -265,12 +295,7 @@ async function handleRequest(msg) {
   });
 }
 
-const rl = readline.createInterface({
-  input: process.stdin,
-  crlfDelay: Infinity,
-});
-
-rl.on('line', (line) => {
+function processLine(line) {
   const trimmed = line.trim();
   if (!trimmed) return;
   let parsed;
@@ -284,5 +309,89 @@ rl.on('line', (line) => {
     });
     return;
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    writeResponse({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'Invalid Request' },
+    });
+    return;
+  }
   void handleRequest(parsed);
+}
+
+let lineChunks = [];
+let lineBytes = 0;
+let droppingOversizedLine = false;
+
+function handleStdinChunk(chunk) {
+  let offset = 0;
+  while (offset < chunk.length) {
+    const nl = chunk.indexOf(0x0a, offset);
+    if (nl === -1) {
+      if (!droppingOversizedLine) {
+        const part = chunk.subarray(offset);
+        if (lineBytes + part.length > MAX_STDIN_LINE_BYTES) {
+          lineChunks = [];
+          lineBytes = 0;
+          droppingOversizedLine = true;
+          writeResponse({
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32600, message: `Request line exceeds ${MAX_STDIN_LINE_BYTES} bytes` },
+          });
+        } else {
+          lineChunks.push(part);
+          lineBytes += part.length;
+        }
+      }
+      break;
+    }
+
+    const part = chunk.subarray(offset, nl);
+    offset = nl + 1;
+    if (droppingOversizedLine) {
+      droppingOversizedLine = false;
+      continue;
+    }
+    if (lineBytes + part.length > MAX_STDIN_LINE_BYTES) {
+      lineChunks = [];
+      lineBytes = 0;
+      writeResponse({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: `Request line exceeds ${MAX_STDIN_LINE_BYTES} bytes` },
+      });
+      continue;
+    }
+    lineChunks.push(part);
+    const full = Buffer.concat(lineChunks, lineBytes + part.length).toString('utf8');
+    lineChunks = [];
+    lineBytes = 0;
+    processLine(full);
+  }
+}
+
+// Optional compatibility: stdio MCP normally uses newline-delimited messages,
+// but callers that close stdin without a trailing '\n' still get their final line processed once.
+function flushPendingStdinLine() {
+  if (droppingOversizedLine) {
+    droppingOversizedLine = false;
+    lineChunks = [];
+    lineBytes = 0;
+    return;
+  }
+  if (lineBytes === 0) return;
+  const full = Buffer.concat(lineChunks, lineBytes).toString('utf8');
+  lineChunks = [];
+  lineBytes = 0;
+  processLine(full);
+}
+
+process.stdin.on('data', (chunk) => {
+  handleStdinChunk(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
+});
+
+process.stdin.on('end', () => {
+  flushPendingStdinLine();
 });

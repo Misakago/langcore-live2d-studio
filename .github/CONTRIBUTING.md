@@ -1,6 +1,6 @@
 # Contributing · 贡献指南
 
-English, 中文, and 한국어 below. PRs that skip an Issue are rejected by CI.
+English · [中文](#中文) · [한국어](#한국어) · [日本語](#日本語) below. PRs that skip an Issue are rejected by CI. See the [language contribution protocol](../docs/LANGUAGE_CONTRIBUTION.en.md).
 
 先开 Issue，再用 `Fixes #编号` 开 PR。没有 Issue 的 PR 会被 GitHub Actions 关掉检查。
 
@@ -12,10 +12,13 @@ English, 中文, and 한국어 below. PRs that skip an Issue are rejected by CI.
 | Propose a concrete feature | [Feature request](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=02-feature-request.yml) |
 | Fix docs / the Agent Skill | [Docs](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=03-docs.yml) |
 | Track a character remake | [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) |
+| Submit a character for the top bar | [Character capsule application](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml) · [Submission checklist](../docs/FAQ_REMAKE.en.md) |
 | Ask how to run it | [Discussions › Q&A](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/q-a) |
 | Show a finished rig | [Discussions › Show and tell](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/show-and-tell) |
 
 Search existing issues before opening a new one.
+
+For the Community Workshop, use screenshots of the running model or frames from the linked video. Verify the creator and inspect the image before publishing. Record the capture time in seconds as `frameSeconds` for Bilibili videos. Do not use promotional artwork or placeholder cards.
 
 ## 2. Issue before PR
 
@@ -33,22 +36,51 @@ Search existing issues before opening a new one.
 ## 3. Local loop
 
 ```bash
-npm install
-npm run dev
-npm run check:packs
+pnpm install
+pnpm run dev
+pnpm run check:packs
 ```
 
-Do not commit webcam recordings of other people. Character art you add must match [ASSETS_LICENSE.md](../docs/ASSETS_LICENSE.md) (CC BY-NC-ND 4.0) or live outside `public/model/`.
+Do not commit webcam recordings of other people. For bundled art, include the creator's credit and license. See [asset terms and independent packs](../docs/ASSETS_LICENSE.md#original-characters) and the [capsule application](./ISSUE_TEMPLATE/05-capsule-slot.yml).
+
+### Where should a change go?
+
+Keep a single checkout and build. These are responsibility boundaries within the repo. Extract a shared interface when a second caller needs it. A new package or a file move can be reviewed separately.
+
+| Area | Entry points and responsibility | Focused checks |
+|---|---|---|
+| Studio and controls | [App](../src/App.tsx) coordinates mode, undo and bridge updates. [InspectorPanel](../src/components/InspectorPanel.tsx) and [MobileStudioChrome](../src/components/MobileStudioChrome.tsx) use [shared editors](../src/components/StudioEditors.tsx) and [panel state](../src/components/studioPanelModel.ts). Keep labels in [i18n](../src/i18n/). | `node --test tests/studioLayerView.test.mjs tests/trackingSourceState.test.mjs`. Try keyboard, touch, undo/redo, and switching modes. |
+| Renderer and tracking | [Parameter definitions](../src/types/live2d.ts) and [parsed rigs](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/characters/parseRig.ts) feed [WebGL2](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) and [physics](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts) from [`banana-live2d-player`](https://github.com/banana-live2d/banana-live2d-player). [Face tracking](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts) and [cast](../src/stage/cast.ts) supply motion. Keep UI, files and character-specific choices out of the deformation math. | `node --test tests/physicsFrameRate.test.mjs tests/physicsGravity.test.mjs tests/remoteCharacterRig.test.mjs`. Compare neutral and ±30° poses on two rigs. |
+| Character packs and offline tools | [Registry](../src/characters/registry.ts) reads pack metadata. [Rigkit](../scripts/rigkit/index.mjs) writes independent assets. [Batch split](../scripts/nb3-batch-split/README.en.md) prepares layers outside the Studio runtime. Keep its Python dependencies outside the Studio bundle. | `node --test tests/rigkit.test.mjs tests/batchSplit.test.mjs`, `pnpm run check:packs`. Switch to the pack and back on desktop and mobile. |
+| Exports and cards | [Cubism export](../src/export/cubismExport.ts), [Holo Card](../src/engine/holoCardExport.ts) and [SAR](../src/sarCard/SarCardStage.tsx) own their respective output formats. | `node --test tests/poseChecks.test.mjs tests/holoCard.test.mjs tests/sarCard*.test.mjs`. Open a real export and verify cancel and retry. |
+| Community Workshop | [pieces.json](../src/workshop/pieces.json) drives [Studio](../src/components/WorkshopShelf.tsx) and all five README grids. Keep its order aligned with [discussion #49](https://github.com/Misakago/langcore-live2d-studio/discussions). | `pnpm run workshop:sync`, then `node --test tests/workshop*.test.mjs`. Check the author, source and cover. |
+
+For example, a head-direction button that sets existing X/Y parameters belongs in Studio. Send both values in one undo step. Change the engine in [`banana-live2d-player`](https://github.com/banana-live2d/banana-live2d-player) only when a parameter's meaning or deformation changes. Before submitting, run `pnpm run check:packs`, `pnpm test` and `pnpm run build` from the root.
+
+### Large media and offline assets
+
+| File | Where it goes |
+|---|---|
+| New walkthrough or large animation | Prefer a release attachment or a stable original post. Link it from a small still in `docs/`. Aim for a poster under 1 MiB. New `.mp4` files are ignored. Avoid force-adding them. |
+| Character or extension | Commit the cropped RGBA layers, portrait, rig and license under `public/characters/<id>/` and metadata under `src/characters/<id>/` in ordinary Git. Keep working PSDs, intermediate sheets and generated ZIPs outside the runtime tree. |
+| MediaPipe | Keep the matching model, WASM and JS files in `public/mediapipe/` in ordinary Git. Document the upstream version, source, license and size changes. Check a production build with external network access blocked so local tracking stays usable. |
+
+Review binary sizes with `git diff --cached --stat` before committing. Explain any large additions in the PR. This is a review guideline. There is no new CI size gate, Git LFS setup or history migration. A fresh checkout needs real runtime files for offline builds.
 
 ## 4. Review bar
 
 - Keep the WebGL2 engine **zero Cubism SDK**.
+- Keep character-specific behavior in `rig.json` and canonical roles from [`banana-live2d-player`](https://github.com/banana-live2d/banana-live2d-player)'s [`rigRoles.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/rigRoles.ts), and follow the [new character compatibility checklist](../docs/CHARACTER_COMPATIBILITY_CHECKLIST.en.md).
 - Match existing i18n keys if you add UI copy (zh-CN / zh-TW / en / ja / ko).
 - One concern per PR.
 
 ## 5. Newcomers
 
 Filter issues by [`good first issue`](https://github.com/Misakago/langcore-live2d-studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/Misakago/langcore-live2d-studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
+
+## 中文
+
+中文速查：界面控件在 Studio 层处理，参数含义或变形逻辑变化才涉及引擎。离线拆件工具与网页运行时分开。新演示视频优先链接到发布附件或原帖，仓库保留小封面。角色运行素材、MediaPipe 模型与 WASM 保留在普通 Git 中。引擎实现（[`banana-live2d-player`](https://github.com/banana-live2d/banana-live2d-player)）保持角色无关，角色行为写入 `rig.json` 与标准部位角色；新增角色包请对照 [新角色兼容适配清单](../docs/CHARACTER_COMPATIBILITY_CHECKLIST.md)。
 
 ## 한국어
 
@@ -83,13 +115,50 @@ Filter issues by [`good first issue`](https://github.com/Misakago/langcore-live2
 ### 로컬 루프
 
 ```bash
-npm install
-npm run dev
-npm run check:packs
+pnpm install
+pnpm run dev
+pnpm run check:packs
 ```
 
-웹캠으로 찍은 다른 사람의 영상은 커밋하지 마세요. 추가하는 캐릭터 아트는 [ASSETS_LICENSE.md](../docs/ASSETS_LICENSE.md) (CC BY-NC-ND 4.0)와 맞거나 `public/model/` 바깥에 두세요.
+웹캠으로 찍은 다른 사람의 영상은 커밋하지 마세요. 기본 제공 캐릭터의 출처와 라이선스를 명시하고 [독립 팩과 캡슐의 이용 조건](../docs/ASSETS_LICENSE.md#original-characters)을 확인하세요.
 
-## 行为守则
+## 日本語
 
-See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md). Security reports: [SECURITY.md](./SECURITY.md).
+Issue を先に作成し、PR では `Fixes #番号` でその Issue を参照してください。Issue のない PR は GitHub Actions のチェックで失敗します。
+
+### まず相談する
+
+| やりたいこと | 使うもの |
+|---|---|
+| バグ報告 | [Bug report](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=01-bug-report.yml) |
+| 機能の提案 | [Feature request](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=02-feature-request.yml) |
+| ドキュメント / Agent Skill の修正 | [Docs](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=03-docs.yml) |
+| キャラクターのリメイク追跡 | [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) |
+| 実行方法の質問 | [Discussions › Q&A](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/q-a) |
+| 完成したリグの共有 | [Discussions › Show and tell](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/show-and-tell) |
+
+既存の Issue を先に検索してください。
+
+### PR の前に Issue
+
+1. Issue を作成し、メンテナーのラベル（`status: confirmed` または短い「go ahead」）を待ちます。
+2. `main` からブランチを作成します。
+3. PR 本文に、**その Issue** を指す GitHub の closing keyword を **1 つ**だけ書きます。例:
+
+   ```text
+   Fixes #42
+   ```
+
+   `Closes` と `Resolves` も使えます。別の PR を指すリンクは認められません。
+
+### ローカルでの確認
+
+```bash
+pnpm install
+pnpm run dev
+pnpm run check:packs
+```
+
+## 行为守则 / Code of conduct
+
+See the [code of conduct](./CODE_OF_CONDUCT.md) and [security reporting instructions](./SECURITY.md).

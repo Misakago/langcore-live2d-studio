@@ -1,9 +1,26 @@
-import type { Live2DPartMeta } from '../types/live2d';
+import type {
+  CharacterId,
+  CharacterRenderConfig,
+  EyeGazeConfig,
+  HeadTurnConfig,
+  RigBustConfig,
+  RigCapabilities,
+  RigManifest as ParsedRigManifest,
+} from 'banana-live2d-player';
+import type { Creator } from './creator';
+import type { ExpressionPreset } from '../types/live2d';
 
-declare const CHARACTER_ID_BRAND: unique symbol;
+export type {
+  CharacterId,
+  CharacterRenderConfig,
+  EyeGazeConfig,
+  HeadTurnConfig,
+  ParsedRigManifest,
+  RigBustConfig,
+  RigCapabilities,
+};
 
-/** Branded character identifier created exclusively by the pack registry boundary. */
-export type CharacterId = string & { readonly [CHARACTER_ID_BRAND]: true };
+export type RigHead9AxisConfig = HeadTurnConfig;
 
 export type PackLocale = 'zh-CN' | 'zh-TW' | 'en' | 'ja' | 'ko';
 
@@ -13,27 +30,6 @@ export interface CharacterPackCopy {
   tagline: string;
   featureHint: string;
   keywords: string;
-}
-
-export interface EyeGazeConfig {
-  irisX: number;
-  irisUpY: number;
-  irisDownY: number;
-  pupilX: number;
-  pupilUpY: number;
-  pupilDownY: number;
-  highlightMainX: number;
-  highlightMainY: number;
-  highlightSubX: number;
-  highlightSubY: number;
-}
-
-export interface CharacterRenderConfig {
-  bangsShadow: {
-    alpha: number;
-    offsetY: number;
-  };
-  eyeGaze?: EyeGazeConfig;
 }
 
 export interface CharacterAvatarConfig {
@@ -52,6 +48,25 @@ export interface CharacterPropSpec {
     readonly en: string;
   };
   readonly keywords: string;
+  /** Optional part IDs hidden while this prop is equipped (e.g. swap a holding hand cleanly). */
+  readonly hidesParts?: readonly string[];
+}
+
+export interface CharacterExpressionSpec extends ExpressionPreset {
+  readonly partVisibility?: Record<string, boolean>;
+  readonly keywords?: string;
+}
+
+export interface CharacterTransformSpec {
+  readonly target: string;
+  readonly icon: string;
+  readonly label: Partial<Record<PackLocale, string>> & {
+    readonly 'zh-CN': string;
+    readonly en: string;
+  };
+  readonly keywords: string;
+  readonly accent?: string;
+  readonly flashColor?: string;
 }
 
 export interface CharacterRemoteSource {
@@ -60,67 +75,58 @@ export interface CharacterRemoteSource {
   readonly author: string;
   readonly assetBaseUrl: string;
   readonly fallbackAssetBaseUrl?: string;
+  /** Alternate CDN URL for `rig.json` paired with `fallbackAssetBaseUrl` so fallback stays same-origin. */
+  readonly fallbackRigUrl?: string;
+  /** True when loaded from a floating git ref (e.g. `main`) rather than an immutable tag or commit SHA. */
+  readonly isFloatingRef?: boolean;
+  /** Original floating branch/ref from the package spec (e.g. `main`), used to rebind same-repo absolute part URLs. */
+  readonly floatingSourceRef?: string;
+  /** Repo-root CDN base URL paired with `assetBaseUrl` (e.g. `https://cdn.jsdelivr.net/gh/owner/repo@<sha>`). */
+  readonly repoBaseUrl?: string;
+  /** Repo-root CDN base URL paired with `fallbackAssetBaseUrl`. */
+  readonly fallbackRepoBaseUrl?: string;
+}
+
+/** Pack id and transform target as written in pack.json, before any id is lowercased or renamed. */
+export interface DeclaredPackIdentity {
+  readonly id: string;
+  readonly transformTarget?: string;
+}
+
+export interface CharacterLocalSource {
+  readonly sourceId: string;
+  readonly label: string;
+  readonly rigJson: unknown;
+  readonly declared?: DeclaredPackIdentity;
+  /** Maps normalized part paths (e.g. `parts/tail_base.png` or `tail_base.png`) to client-side `blob:` URLs. */
+  readonly assetUrls: ReadonlyMap<string, string>;
+  /** Revokes all allocated `blob:` URLs when the local pack is unloaded. */
+  readonly revoke: () => void;
 }
 
 export interface CharacterPack {
   readonly schema: 1;
+  readonly creator?: Creator;
   readonly id: CharacterId;
   readonly order: number;
+  readonly disabled?: boolean;
+  /** Optional picker collection (e.g. `ai-girls`); packs without one are top-bar capsules. */
+  readonly collection?: string;
   readonly accent: string;
   readonly assetBase: string;
   readonly rigUrl: string;
   readonly avatar: CharacterAvatarConfig;
   readonly render: CharacterRenderConfig;
   readonly props: readonly CharacterPropSpec[];
+  /** Optional ids of head-area accessory parts (e.g. removable ribbons, headdresses) to opt into the one-tap outfit toggle, overriding the neck-height cutoff in `resolveOutfitAccessoryIds`. */
+  readonly extraOutfitAccessoryIds?: readonly string[];
+  readonly transform?: CharacterTransformSpec;
+  readonly expressions?: readonly CharacterExpressionSpec[];
   readonly license: string;
   readonly i18n: Partial<Record<PackLocale, CharacterPackCopy>> & {
     readonly 'zh-CN': CharacterPackCopy;
     readonly en: CharacterPackCopy;
   };
   readonly remoteSource?: CharacterRemoteSource;
-}
-
-/** Capabilities derived purely from a loaded rig's parts — never hardcoded per character. */
-export interface RigCapabilities {
-  readonly ledGlow: boolean;
-  readonly whaleTail: boolean;
-  readonly headFins: boolean;
-  readonly catEars: boolean;
-  readonly starryEyes: boolean;
-  /** Torso layers carry a chest region that the local bust mesh-deform field can drive. */
-  readonly bust: boolean;
-}
-
-/**
- * Resolved bust (chest) region in canvas pixels for the local mesh-deformation field.
- * `left` / `right` follow the character's own sides (same convention as eyeLCenter / eyeRCenter).
- */
-export interface RigBustConfig {
-  readonly left: readonly [number, number];
-  readonly right: readonly [number, number];
-  /** Elliptical influence radius [rx, ry] in pixels; the field falls to exactly zero at the rim. */
-  readonly radius: readonly [number, number];
-  /** Per-rig motion multiplier (flat chest ≈ 0.4, full ≈ 1.0). */
-  readonly amount: number;
-  /** True when the rig author placed the anchors; false when estimated from face landmarks. */
-  readonly explicit: boolean;
-}
-
-/** Normalized schema-2 RigManifest with guaranteed pixel-space anchors and part pivots. */
-export interface ParsedRigManifest {
-  readonly schema: 2;
-  readonly packId: CharacterId;
-  readonly contentHash: string;
-  readonly modelName: string;
-  readonly version: string;
-  readonly canvasWidth: number;
-  readonly canvasHeight: number;
-  readonly headPivot: readonly [number, number];
-  readonly neckPivot: readonly [number, number];
-  readonly eyeLCenter: readonly [number, number];
-  readonly eyeRCenter: readonly [number, number];
-  readonly mouthCenter: readonly [number, number];
-  readonly parts: Live2DPartMeta[];
-  readonly bust: RigBustConfig | null;
-  readonly capabilities: RigCapabilities;
+  readonly localSource?: CharacterLocalSource;
 }

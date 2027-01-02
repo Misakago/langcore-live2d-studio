@@ -1,3 +1,4 @@
+import { CardGuide } from './CardGuide';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -8,11 +9,11 @@ import {
   FolderOpen,
   ImagePlus,
   Layers,
+  Link2,
   RotateCcw,
   Repeat2,
   SlidersHorizontal,
   Sparkles,
-  X,
 } from 'lucide-react';
 import type {
   HoloCardBgPreset,
@@ -28,6 +29,9 @@ import {
   computeSlabFaceLighting,
   computeVolumetricSlabLayout,
   isHoloCardFrontVisible,
+  shouldDrawHoloCardFrame,
+  shouldRenderHoloLive2dForExport,
+  shouldRenderHoloLive2dInput,
   snapCardFlipBase,
   stepCardOrientation,
   type HoloCardPose,
@@ -51,9 +55,11 @@ export interface HoloCardFrameInput {
   pointerNormX: number;
   pointerNormY: number;
   live2dCanvas: HTMLCanvasElement | null;
+  renderLive2d?: () => void;
 }
 
 interface HoloCardStageProps {
+  loadExporter: () => Promise<typeof import('../engine/holoCardExport')>;
   characterName: string;
   characterSubtitle: string;
   characterId: string;
@@ -63,8 +69,10 @@ interface HoloCardStageProps {
   chromeHidden: boolean;
   renderHookRef: React.MutableRefObject<((input: HoloCardFrameInput) => void) | null>;
   live2dCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  renderLive2d?: () => void;
   onChangeSettings: (patch: Partial<HoloCardSettings>) => void;
-  onExit: () => void;
+  onClose: () => void;
+  onShare: () => void;
   onToast: (message: string) => void;
 }
 
@@ -93,6 +101,7 @@ function sourceToDisplayUrl(src: HTMLCanvasElement | HTMLImageElement, jpeg = fa
 
 export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
   ({
+    loadExporter,
     characterName,
     characterSubtitle,
     characterId,
@@ -102,11 +111,13 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     chromeHidden,
     renderHookRef,
     live2dCanvasRef,
+    renderLive2d,
     onChangeSettings,
-    onExit,
+    onClose: onExit,
+    onShare,
     onToast,
   }) => {
-    const { t } = useI18n();
+    const { locale, t } = useI18n();
     const cardRef = useRef<HTMLDivElement | null>(null);
     const charPlaneRef = useRef<HTMLDivElement | null>(null);
     const frontGlassRef = useRef<HTMLDivElement | null>(null);
@@ -122,7 +133,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     const backRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const rendererRef = useRef<HoloCardWebGLRenderer | null>(null);
-    const stylePopoverRef = useRef<HTMLDivElement | null>(null);
+    const styleTrigger = useRef<HTMLButtonElement>(null);
     const folderInputRef = useRef<HTMLInputElement | null>(null);
     const filesInputRef = useRef<HTMLInputElement | null>(null);
     const shadowFrameCounterRef = useRef(0);
@@ -134,8 +145,15 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     const frozenShadowDrawnRef = useRef(false);
     const renderDirtyRef = useRef(true);
     const lastDrawPoseRef = useRef<{ x: number; y: number }>({ x: 999, y: 999 });
+    const latestRenderLive2dRef = useRef<(() => void) | null>(null);
 
     const [styleOpen, setStyleOpen] = useState(false);
+    const [exporting, setExporting] = useState(false);
+    const exportingRef = useRef(false);
+    const [renderError, setRenderError] = useState(false);
+    const [retry, setRetry] = useState(0);
+    const importId = useRef(0);
+    const mountedRef = useRef(true);
     const [dragOverStage, setDragOverStage] = useState(false);
     const [cardWidthPx, setCardWidthPx] = useState<number>(isMobile ? 270 : 360);
     const [importedBundle, setImportedBundle] = useState<ImportedHoloCardBundle | null>(null);
@@ -303,58 +321,64 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     // Dispose imported object URLs on unmount
     useEffect(() => {
+      mountedRef.current = true;
       return () => {
+        mountedRef.current = false;
+        ++importId.current;
         importedBundleRef.current?.dispose();
       };
     }, []);
 
-    // Close style popover on outside click / Escape
     useEffect(() => {
-      if (!styleOpen) return;
-      const onDown = (e: PointerEvent) => {
-        if (stylePopoverRef.current && !stylePopoverRef.current.contains(e.target as Node)) {
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+        if (settings.immersive) onChangeSettings({ immersive: false });
+        else if (styleOpen) {
           setStyleOpen(false);
-        }
-      };
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') setStyleOpen(false);
-      };
-      window.addEventListener('pointerdown', onDown);
-      window.addEventListener('keydown', onKey);
-      return () => {
-        window.removeEventListener('pointerdown', onDown);
-        window.removeEventListener('keydown', onKey);
-      };
-    }, [styleOpen]);
-
-    // Escape exits immersive mode cleanly
-    useEffect(() => {
-      if (!settings.immersive) return;
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          onChangeSettings({ immersive: false });
-        }
+          styleTrigger.current?.focus();
+        } else if (!chromeHidden) onExit();
       };
       window.addEventListener('keydown', onKey);
       return () => window.removeEventListener('keydown', onKey);
-    }, [onChangeSettings, settings.immersive]);
+    }, [onChangeSettings, settings.immersive, styleOpen, chromeHidden, onExit]);
+
+    useEffect(() => {
+      const trigger = styleTrigger.current;
+      const panel = trigger?.closest('.holo-dock');
+      if (!trigger || !panel) return;
+      // Only scroll the controls. scrollIntoView can also move the card and mobile navigation.
+      panel.scrollTop = styleOpen
+        ? panel.scrollTop + trigger.getBoundingClientRect().top - panel.getBoundingClientRect().top - 14
+        : 0;
+    }, [styleOpen]);
 
     // Initialize WebGL2 HDR Holo Card Renderer once
     useEffect(() => {
       const canvas = canvasRef.current;
       if (!canvas) return;
+      setRenderError(false);
       let renderer: HoloCardWebGLRenderer;
-      try {
-        renderer = new HoloCardWebGLRenderer(canvas, cardAspectRef.current);
-        rendererRef.current = renderer;
+      const restoreCardTextures = () => {
         renderer.setBackgroundSource(activeBgRef.current);
         renderer.setUiSource(activeUiRef.current);
         renderer.setStructureSource(importedBundleRef.current?.structure ?? null);
+        renderDirtyRef.current = true;
+      };
+      try {
+        renderer = new HoloCardWebGLRenderer(
+          canvas,
+          cardAspectRef.current,
+          restoreCardTextures,
+          () => setRenderError(true)
+        );
+        rendererRef.current = renderer;
       } catch {
+        setRenderError(true);
         return;
       }
 
       renderHookRef.current = (frame: HoloCardFrameInput) => {
+        latestRenderLive2dRef.current = frame.renderLive2d ?? null;
         const pose = poseRef.current;
         const drag = dragRef.current;
         const cfg = settingsRef.current;
@@ -468,11 +492,22 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
           // Capture & auto-normalize a crisp, rock-solid frozen snapshot once the Live2D character finishes rendering
           let activeSubjectCanvas: HTMLCanvasElement | null = frame.live2dCanvas;
-          let usingFrozen = false;
+          let usingFrozen = Boolean(
+            useLive2d && cfg.freezeSubject && frozenCanvasRef.current && !characterLoadingRef.current
+          );
+          if (
+            shouldRenderHoloLive2dInput({
+              frontVisible,
+              clearCrystalSlab,
+              useLive2d,
+              usingFrozen,
+            })
+          ) {
+            frame.renderLive2d?.();
+          }
           if (useLive2d && cfg.freezeSubject) {
-            if (frozenCanvasRef.current && !characterLoadingRef.current) {
+            if (usingFrozen && frozenCanvasRef.current) {
               activeSubjectCanvas = frozenCanvasRef.current;
-              usingFrozen = true;
             } else if (
               !characterLoadingRef.current &&
               frame.live2dCanvas &&
@@ -518,15 +553,16 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
             }
           }
 
-          // Update soft projected depth shadow on recessed back wall (once when frozen; 30fps when live)
+          // Update soft projected depth shadow on recessed back wall (once when frozen/imported; 30fps when live)
+          const staticSubject = !useLive2d || usingFrozen;
           if (curSlab.volumetric && shadowCanvasRef.current) {
             const shCanvas = shadowCanvasRef.current;
             const mirrorX = clearCrystalSlab ? -1 : 1;
             shCanvas.style.transform = `scaleX(${mirrorX}) translate3d(${(lighting.shadowOffsetX * mirrorX).toFixed(1)}px, ${lighting.shadowOffsetY.toFixed(1)}px, 0) scale(1.03)`;
             shadowFrameCounterRef.current = (shadowFrameCounterRef.current + 1) & 1;
             const needShadowRepaint =
-              !usingFrozen || !frozenShadowDrawnRef.current || shadowCtxRef.current?.canvas !== shCanvas;
-            if (needShadowRepaint && (usingFrozen || shadowFrameCounterRef.current === 0)) {
+              !staticSubject || !frozenShadowDrawnRef.current || shadowCtxRef.current?.canvas !== shCanvas;
+            if (needShadowRepaint && (staticSubject || shadowFrameCounterRef.current === 0)) {
               if (!shadowCtxRef.current || shadowCtxRef.current.canvas !== shCanvas) {
                 shadowCtxRef.current = shCanvas.getContext('2d');
               }
@@ -556,7 +592,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
                   sctx.fillStyle = 'rgba(3, 6, 20, 0.84)';
                   sctx.fillRect(0, 0, shCanvas.width, shCanvas.height);
                   sctx.globalCompositeOperation = 'source-over';
-                  if (usingFrozen) frozenShadowDrawnRef.current = true;
+                  if (staticSubject) frozenShadowDrawnRef.current = true;
                 }
               }
             }
@@ -565,7 +601,16 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           const poseChanged =
             Math.abs(pose.x - lastDrawPoseRef.current.x) > 0.015 ||
             Math.abs(pose.y - lastDrawPoseRef.current.y) > 0.015;
-          if (!usingFrozen || renderDirtyRef.current || poseChanged) {
+          if (
+            shouldDrawHoloCardFrame({
+              frontVisible,
+              clearCrystalSlab,
+              useLive2d,
+              usingFrozen,
+              dirty: renderDirtyRef.current,
+              poseChanged,
+            })
+          ) {
             renderer.draw({
               rotXDeg: pose.x,
               rotYDeg: pose.y,
@@ -589,13 +634,15 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       };
 
       return () => {
+        latestRenderLive2dRef.current = null;
         renderHookRef.current = null;
         rendererRef.current = null;
         renderer.dispose();
       };
-    }, [renderHookRef]);
+    }, [renderHookRef, retry]);
 
-    // Sync aspect / background / UI / structure textures cleanly whenever user switches them
+    // Each new renderer needs the current sources, including when retrying unchanged artwork.
+    // Context restoration reuses the renderer and uploads directly in restoreCardTextures.
     useEffect(() => {
       rendererRef.current?.setCardAspect(cardAspect);
       renderDirtyRef.current = true;
@@ -604,21 +651,24 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     useEffect(() => {
       rendererRef.current?.setBackgroundSource(activeBgCanvas);
       renderDirtyRef.current = true;
-    }, [activeBgCanvas]);
+    }, [activeBgCanvas, renderHookRef, retry]);
 
     useEffect(() => {
       rendererRef.current?.setUiSource(activeUiCanvas);
       renderDirtyRef.current = true;
-    }, [activeUiCanvas]);
+    }, [activeUiCanvas, renderHookRef, retry]);
 
     useEffect(() => {
       rendererRef.current?.setStructureSource(importedBundle?.structure ?? null);
+      frozenShadowDrawnRef.current = false;
       renderDirtyRef.current = true;
-    }, [importedBundle]);
+    }, [importedBundle, renderHookRef, retry]);
 
     useEffect(() => {
+      frozenShadowDrawnRef.current = false;
       renderDirtyRef.current = true;
     }, [
+      cardWidthPx,
       settings.depth,
       settings.thickness,
       settings.contourGlow,
@@ -782,14 +832,22 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     const handleImportFiles = useCallback(
       async (fileList: FileList | null) => {
-        if (!fileList || fileList.length === 0) return;
+        if (exportingRef.current || !fileList || fileList.length === 0) return;
+        const id = ++importId.current;
         try {
           const bundle = await importHoloCardFiles(Array.from(fileList));
+          if (exportingRef.current || id !== importId.current) {
+            bundle.dispose();
+            return;
+          }
+          setStyleOpen(false);
           const prev = importedBundleRef.current;
+          importedBundleRef.current = bundle;
           setImportedBundle(bundle);
           if (prev && prev !== bundle) prev.dispose();
 
-          const patch: Partial<HoloCardSettings> = {};
+          const patch: Partial<HoloCardSettings> = { subjectMode: 'live2d' };
+          if (settingsRef.current.bgPreset === 'custom') patch.bgPreset = 'prism_cosmos';
           if (bundle.background || bundle.parallaxLayers.length > 0) {
             patch.bgPreset = 'custom';
           }
@@ -799,47 +857,78 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           onChangeSettings(patch);
           onToast(`${t.toastHoloImported}: ${bundle.name}`);
         } catch {
-          onToast(t.toastHoloImportFailed);
+          if (id === importId.current) onToast(t.toastHoloImportFailed);
         }
       },
       [onChangeSettings, onToast, t.toastHoloImportFailed, t.toastHoloImported]
     );
 
     const handleExportOfflineHtml = useCallback(async () => {
-      const useImported = settings.subjectMode === 'imported' && importedBundle?.character;
-      const charSource = useImported
-        ? importedBundle.character
-        : settings.freezeSubject && frozenCanvasRef.current
+      const importedCharacter =
+        settings.subjectMode === 'imported' ? importedBundle?.character ?? null : null;
+      const useImported = Boolean(importedCharacter);
+      const useLive2d = !useImported;
+      const usingFrozen = Boolean(useLive2d && settings.freezeSubject && frozenCanvasRef.current);
+      if (live2dCanvasRef.current && shouldRenderHoloLive2dForExport({ useLive2d, usingFrozen })) {
+        (renderLive2d ?? latestRenderLive2dRef.current)?.();
+      }
+      const charSource = importedCharacter
+        ? importedCharacter
+        : usingFrozen
           ? frozenCanvasRef.current
           : live2dCanvasRef.current
             ? normalizeSubjectToCardCanvas(live2dCanvasRef.current, cardAspect, 1000) ??
               live2dCanvasRef.current
             : null;
-      if (!charSource) return;
+      if (!charSource) throw new Error('Card not ready');
 
-      // Lazy-load the standalone offline HTML generator only when the user exports.
-      const { buildStandaloneHoloCardHtml, captureCroppedCardLayerDataUrl } = await import(
-        '../engine/holoCardExport'
-      );
-
-      const characterDataUrl = captureCroppedCardLayerDataUrl(charSource, cardAspect, 920);
-      const backgroundDataUrl = captureCroppedCardLayerDataUrl(activeBgCanvas, cardAspect, 920);
-      const uiDataUrl = captureCroppedCardLayerDataUrl(activeUiCanvas, cardAspect, 920);
-      const structureDataUrl =
-        useImported && importedBundle?.structure
-          ? captureCroppedCardLayerDataUrl(importedBundle.structure, cardAspect, 920)
-          : null;
-
-      let backDataUrl = defaultBackUrl;
+      // Snapshot DOM/bundle references before the lazy import so concurrent bundle switches cannot mix assets.
+      const exportBundleName = useImported ? importedBundle?.name : undefined;
+      const exportStructure = useImported ? importedBundle?.structure ?? null : null;
+      let backSnapshot: HTMLCanvasElement | null = null;
       if (importedBundle?.backDataUrl) {
         const backEl = backRef.current?.querySelector('img');
-        if (backEl && backEl.naturalWidth > 0) {
-          backDataUrl = captureCroppedCardLayerDataUrl(backEl, cardAspect, 700);
+        if (backEl && backEl.naturalWidth > 0 && backEl.naturalHeight > 0) {
+          const snap = document.createElement('canvas');
+          snap.width = backEl.naturalWidth;
+          snap.height = backEl.naturalHeight;
+          const sctx = snap.getContext('2d');
+          if (sctx) {
+            sctx.drawImage(backEl, 0, 0);
+            backSnapshot = snap;
+          }
         }
       }
 
+      // Lazy-load the standalone offline HTML generator only when the user exports.
+      const { buildStandaloneHoloCardHtml, captureCroppedCardLayerDataUrl } = await loadExporter();
+      if (!mountedRef.current) return;
+
+      const characterDataUrl = captureCroppedCardLayerDataUrl(charSource, cardAspect, 920);
+      const backgroundDataUrl = captureCroppedCardLayerDataUrl(activeBgCanvas, cardAspect, 920);
+      const uiDataUrl =
+        settings.frameStyle === 'none'
+          ? null
+          : captureCroppedCardLayerDataUrl(activeUiCanvas, cardAspect, 920);
+      const structureDataUrl = exportStructure
+        ? captureCroppedCardLayerDataUrl(exportStructure, cardAspect, 920)
+        : null;
+
+      let backDataUrl = defaultBackUrl;
+      if (backSnapshot) {
+        backDataUrl = captureCroppedCardLayerDataUrl(backSnapshot, cardAspect, 700);
+      }
+
       const html = buildStandaloneHoloCardHtml({
-        name: useImported && importedBundle?.name ? importedBundle.name : activeSubjectName,
+        locale,
+        labels: {
+          title: t.holoCardMode, flat: t.holoModeFlat, slab: t.holoModeSlab, depth: t.holoDepth,
+          thickness: t.holoThickness, glow: t.holoContourGlow, flip: t.holoFlip, recenter: t.recenter,
+          motion: t.modeGyroShort, gyroDenied: t.toastGyroDenied, gyroUnsupported: t.toastGyroUnsupported,
+          gyroHttps: t.toastGyroHttpsRequired, hint: t.holoOfflineHint, immersive: t.holoImmersive,
+          exitImmersive: t.holoExitImmersive, renderFailed: t.holoRenderFailed, back: t.holoCardBackAlt,
+        },
+        name: exportBundleName || activeSubjectName,
         aspect: cardAspect,
         displayMode: settings.displayMode,
         depth: settings.depth,
@@ -849,18 +938,19 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         foilPower: settings.foilPower,
         characterDataUrl,
         backgroundDataUrl: settings.bgPreset === 'crystal_clear' ? null : backgroundDataUrl,
-        uiDataUrl: settings.frameStyle === 'none' && !hasCustomUi ? null : uiDataUrl,
+        uiDataUrl,
         backDataUrl: settings.bgPreset === 'crystal_clear' && settings.displayMode === 'slab' ? null : backDataUrl,
         structureDataUrl,
       });
 
+      if (!mountedRef.current) return;
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `${characterId}-holo-card.html`;
       a.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       onToast(t.toastHoloExported);
     }, [
       activeBgCanvas,
@@ -869,9 +959,10 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       cardAspect,
       characterId,
       defaultBackUrl,
-      hasCustomUi,
       importedBundle,
       live2dCanvasRef,
+      loadExporter,
+      renderLive2d,
       onToast,
       settings.bgPreset,
       settings.contourGlow,
@@ -882,8 +973,23 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       settings.freezeSubject,
       settings.subjectMode,
       settings.thickness,
-      t.toastHoloExported,
+      locale,
+      t,
     ]);
+
+    const exportCard = async () => {
+      if (exportingRef.current || exporting || characterLoading || renderError) return;
+      exportingRef.current = true;
+      setExporting(true);
+      try {
+        await handleExportOfflineHtml();
+      } catch {
+        if (mountedRef.current) onToast(t.holoExportFailed);
+      } finally {
+        exportingRef.current = false;
+        if (mountedRef.current) setExporting(false);
+      }
+    };
 
     const getBgPresetLabel = (preset: HoloCardBgPreset) => {
       if (preset === 'crystal_clear') return t.holoBgClear;
@@ -935,10 +1041,8 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     return (
       <div
-        className="absolute inset-0 z-[14] flex flex-col items-center justify-center select-none overflow-hidden"
-        style={{
-          background: 'radial-gradient(ellipse at 50% 44%, #252a38 0%, #101219 78%)',
-        }}
+        className="holo-studio fixed inset-0 z-[14] select-none overflow-clip"
+        data-preview={hideControls || undefined}
         onMouseDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}
@@ -960,6 +1064,13 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           }
         }}
       >
+        {renderError && (
+          <div className="holo-error hig-material-elevated" role="alert">
+            <span>{t.holoRenderFailed}</span>
+            <button type="button" onClick={() => setRetry((n) => n + 1)}>{t.retry}</button>
+            <button type="button" onClick={onExit}>{t.holoExit}</button>
+          </div>
+        )}
         {dragOverStage && (
           <div className="pointer-events-none fixed inset-4 z-[60] rounded-[28px] border-2 border-dashed border-sky-400/80 bg-sky-950/35 backdrop-blur-xs flex items-center justify-center">
             <div className="px-5 py-2.5 rounded-full bg-slate-900/90 border border-sky-400/50 text-sky-200 text-sm font-medium">
@@ -972,13 +1083,13 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           <button
             type="button"
             onClick={onExit}
-            className="fixed z-[45] h-9 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-all active:scale-95"
+            className="holo-nav holo-return fixed z-[45] h-9 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-all active:scale-95"
             style={{
               position: 'fixed',
               top: 'max(12px, env(safe-area-inset-top))',
               left: '12px',
-              background: 'rgba(28, 32, 42, 0.82)',
-              color: '#e2e8f0',
+              background: 'var(--hig-glass-elevated)',
+              color: 'var(--md-sys-color-on-surface)',
               border: '1px solid rgba(255, 255, 255, 0.16)',
               backdropFilter: 'blur(10px)',
             }}
@@ -995,8 +1106,8 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
             onClick={() => onChangeSettings({ immersive: !settings.immersive })}
             aria-pressed={settings.immersive}
             aria-label={settings.immersive ? t.holoExitImmersive : t.holoImmersive}
-            title={settings.immersive ? t.holoExitImmersive : t.holoImmersive}
-            className="fixed z-[45] w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95"
+            data-tooltip={settings.immersive ? t.holoExitImmersive : t.holoImmersive}
+            className="holo-nav fixed z-[45] w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95"
             style={{
               position: 'fixed',
               top: settings.immersive
@@ -1011,8 +1122,8 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
                   : '20px',
               background: settings.immersive
                 ? 'var(--md-sys-color-primary)'
-                : 'rgba(28, 32, 42, 0.78)',
-              color: settings.immersive ? 'var(--md-sys-color-on-primary)' : '#e2e8f0',
+                : 'var(--hig-glass-elevated)',
+              color: settings.immersive ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface)',
               border: '1px solid rgba(255, 255, 255, 0.16)',
               backdropFilter: 'blur(10px)',
             }}
@@ -1023,20 +1134,10 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
         {/* 3D Perspective Gallery Viewport */}
         <div
-          className="relative w-full flex-1 flex items-center justify-center"
+          className="holo-viewport relative flex items-center justify-center"
           style={{
             perspective: '1320px',
             isolation: 'isolate',
-            paddingTop: hideControls ? 0 : isMobile ? '52px' : '64px',
-            paddingBottom: hideControls
-              ? 0
-              : isMobile
-                ? settings.displayMode === 'slab'
-                  ? '216px'
-                  : '188px'
-                : settings.displayMode === 'slab'
-                  ? '204px'
-                  : '176px',
           }}
         >
           <div
@@ -1053,11 +1154,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
             className="relative cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
             style={{
               aspectRatio: `1 / ${cardAspect.toFixed(4)}`,
-              width: hideControls
-                ? `min(80vw, 440px, calc(82svh / ${cardAspect.toFixed(4)}))`
-                : isMobile
-                  ? `min(68vw, 296px, calc((100dvh - ${settings.displayMode === 'slab' ? 300 : 272}px) / ${cardAspect.toFixed(4)}))`
-                  : `min(36vw, 378px, calc((100dvh - ${settings.displayMode === 'slab' ? 304 : 276}px) / ${cardAspect.toFixed(4)}))`,
+              width: `min(78cqw, 480px, calc(84cqh / ${cardAspect.toFixed(4)}))`,
               transformStyle: 'preserve-3d',
               willChange: 'transform',
               touchAction: 'none',
@@ -1437,19 +1534,12 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
         {/* Floating Holo Card Control Dock */}
         {!hideControls && (
-          <div
-            className="fixed left-1/2 -translate-x-1/2 z-[30] w-[min(420px,calc(100vw-20px))] rounded-[20px] px-4 py-2.5 flex flex-col gap-2"
-            style={{
-              bottom: isMobile
-                ? 'max(14px, env(safe-area-inset-bottom))'
-                : '20px',
-              background: 'rgba(22, 26, 35, 0.86)',
-              color: '#e2e8f0',
-              border: '1px solid rgba(255, 255, 255, 0.12)',
-              boxShadow: '0 18px 48px rgba(0, 0, 0, 0.48)',
-              backdropFilter: 'blur(16px)',
-            }}
-          >
+          <aside className="holo-dock" aria-label={t.holoCardMode}>
+            <header>
+              <h2>{t.holoCardMode}</h2>
+              {isMobile && <button type="button" onClick={onShare} aria-label={t.shareLink}><Link2 size={18} /></button>}
+              <CardGuide />
+            </header>
             {/* Card Physical Form Switcher: Classic 2.5D Flat Card vs 6-Sided 3D Crystal Slab */}
             <div
               role="group"
@@ -1461,10 +1551,6 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
                 aria-pressed={settings.displayMode === 'flat'}
                 onClick={() => handleSwitchDisplayMode('flat')}
                 className="h-7 px-2.5 rounded-full text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                style={{
-                  background: settings.displayMode === 'flat' ? '#38bdf8' : 'transparent',
-                  color: settings.displayMode === 'flat' ? '#081226' : '#cbd5e1',
-                }}
               >
                 <Layers className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{t.holoModeFlat}</span>
@@ -1474,10 +1560,6 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
                 aria-pressed={settings.displayMode === 'slab'}
                 onClick={() => handleSwitchDisplayMode('slab')}
                 className="h-7 px-2.5 rounded-full text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                style={{
-                  background: settings.displayMode === 'slab' ? '#fbbf24' : 'transparent',
-                  color: settings.displayMode === 'slab' ? '#1c1304' : '#cbd5e1',
-                }}
               >
                 <Box className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{t.holoModeSlab}</span>
@@ -1486,13 +1568,13 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
             {/* Signed Depth (-3..+3), optional 3D Slab Thickness (8..48mm), & Contour Glow (0..3) */}
             <div className="grid grid-cols-[82px_1fr_48px] items-center gap-x-2.5 gap-y-1.5 text-[11.5px]">
-              <label htmlFor="holo-depth" className="font-medium text-slate-300 truncate">
+              <label htmlFor="holo-depth" className="font-medium truncate">
                 {t.holoDepth}
               </label>
               <div className="relative flex items-center">
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-px h-3.5 bg-white/40"
+                  className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-px h-3.5"
                 />
                 <input
                   id="holo-depth"
@@ -1503,17 +1585,17 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
                   value={settings.depth}
                   onDoubleClick={() => onChangeSettings({ depth: 0 })}
                   onChange={(e) => onChangeSettings({ depth: parseFloat(e.target.value) })}
-                  className="w-full accent-sky-400 cursor-pointer"
+                  className="w-full cursor-pointer"
                 />
               </div>
-              <output htmlFor="holo-depth" className="font-mono-num text-right text-slate-200">
+              <output htmlFor="holo-depth" className="font-mono-num text-right">
                 {settings.depth > 0 ? '+' : ''}
                 {settings.depth.toFixed(2)}×
               </output>
 
               {settings.displayMode === 'slab' && (
                 <>
-                  <label htmlFor="holo-thickness" className="font-medium text-slate-300 truncate">
+                  <label htmlFor="holo-thickness" className="font-medium truncate">
                     {t.holoThickness}
                   </label>
                   <input
@@ -1525,15 +1607,15 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
                     value={Math.max(8, settings.thickness)}
                     onDoubleClick={() => onChangeSettings({ thickness: 28 })}
                     onChange={(e) => onChangeSettings({ thickness: parseFloat(e.target.value) })}
-                    className="w-full accent-amber-300 cursor-pointer"
+                    className="w-full cursor-pointer"
                   />
-                  <output htmlFor="holo-thickness" className="font-mono-num text-right text-slate-200">
+                  <output htmlFor="holo-thickness" className="font-mono-num text-right">
                     {Math.round(Math.max(8, settings.thickness))}mm
                   </output>
                 </>
               )}
 
-              <label htmlFor="holo-glow" className="font-medium text-slate-300 truncate">
+              <label htmlFor="holo-glow" className="font-medium truncate">
                 {t.holoContourGlow}
               </label>
               <input
@@ -1545,19 +1627,19 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
                 value={settings.contourGlow}
                 onDoubleClick={() => onChangeSettings({ contourGlow: 0.45 })}
                 onChange={(e) => onChangeSettings({ contourGlow: parseFloat(e.target.value) })}
-                className="w-full accent-sky-400 cursor-pointer"
+                className="w-full cursor-pointer"
               />
-              <output htmlFor="holo-glow" className="font-mono-num text-right text-slate-200">
+              <output htmlFor="holo-glow" className="font-mono-num text-right">
                 {settings.contourGlow.toFixed(2)}×
               </output>
             </div>
 
             {/* Action Pill Row */}
-            <div className="flex items-center gap-1.5 pt-0.5">
+            <div className="holo-actions">
               <button
                 type="button"
                 onClick={handleFlip}
-                className="md3-interactive h-8 px-2.5 rounded-full text-[11.5px] font-medium flex items-center gap-1 cursor-pointer bg-white/10 hover:bg-white/15 text-slate-100"
+                className="md3-interactive h-8 px-2.5 rounded-full text-[11.5px] font-medium flex items-center gap-1 cursor-pointer"
               >
                 <Repeat2 className="w-3.5 h-3.5" />
                 <span>{t.holoFlip}</span>
@@ -1566,246 +1648,194 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
               <button
                 type="button"
                 onClick={handleRecenter}
-                title={t.recenter}
+                data-tooltip={t.recenter}
                 aria-label={t.recenter}
-                className="md3-interactive w-8 h-8 rounded-full flex items-center justify-center cursor-pointer bg-white/10 hover:bg-white/15 text-slate-100 shrink-0"
+                className="md3-interactive w-8 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
 
-              {/* Style & Layer Import Popover */}
-              <div ref={stylePopoverRef} className="relative">
+              {/* Style and layer editor */}
+              <div className="holo-options">
                 <button
                   type="button"
+                  ref={styleTrigger}
                   onClick={() => setStyleOpen((v) => !v)}
                   aria-expanded={styleOpen}
+                  aria-controls={styleOpen ? 'holo-style' : undefined}
                   className="md3-interactive h-8 px-2.5 rounded-full text-[11.5px] font-medium flex items-center gap-1 cursor-pointer"
-                  style={{
-                    background: styleOpen ? '#38bdf8' : 'rgba(255, 255, 255, 0.1)',
-                    color: styleOpen ? '#081226' : '#f1f5f9',
-                  }}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span>{t.holoCustomize}</span>
                 </button>
-
-                {styleOpen && (
-                  <div
-                    className="absolute bottom-[calc(100%+10px)] left-0 w-[min(308px,calc(100vw-24px))] rounded-[18px] p-3 flex flex-col gap-2.5 palette-enter"
-                    style={{
-                      background: 'rgba(20, 24, 34, 0.96)',
-                      border: '1px solid rgba(255, 255, 255, 0.14)',
-                      boxShadow: '0 20px 52px rgba(0, 0, 0, 0.65)',
-                      backdropFilter: 'blur(18px)',
-                    }}
-                  >
-                    {/* Foil Power Slider */}
-                    <div className="grid grid-cols-[74px_1fr_42px] items-center gap-2 text-[11px]">
-                      <span className="text-slate-300 font-medium">{t.holoFoil}</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1.5}
-                        step={0.05}
-                        value={settings.foilPower}
-                        onChange={(e) => onChangeSettings({ foilPower: parseFloat(e.target.value) })}
-                        className="w-full accent-sky-400 cursor-pointer"
-                      />
-                      <span className="font-mono-num text-right text-slate-200">
-                        {Math.round(settings.foilPower * 100)}%
-                      </span>
-                    </div>
-
-                    {/* Card Background Presets */}
-                    <div className="flex flex-col gap-1">
-                      <span className="text-[10.5px] font-medium text-slate-400">
-                        {t.holoCardBg}
-                      </span>
-                      <div className="grid grid-cols-2 gap-1">
-                        {BG_PRESETS.map((bgId) => {
-                          const active = settings.bgPreset === bgId;
-                          return (
-                            <button
-                              key={bgId}
-                              type="button"
-                              onClick={() => onChangeSettings({ bgPreset: bgId })}
-                              className="h-7 px-2 rounded-[9px] text-[11px] font-medium cursor-pointer truncate"
-                              style={{
-                                background: active ? '#38bdf8' : 'rgba(255,255,255,0.08)',
-                                color: active ? '#081226' : '#e2e8f0',
-                              }}
-                            >
-                              {getBgPresetLabel(bgId)}
-                            </button>
-                          );
-                        })}
-                        {importedBundle && (
-                          <button
-                            type="button"
-                            onClick={() => onChangeSettings({ bgPreset: 'custom' })}
-                            className="col-span-2 h-7 px-2 rounded-[9px] text-[11px] font-medium cursor-pointer truncate"
-                            style={{
-                              background:
-                                settings.bgPreset === 'custom'
-                                  ? '#38bdf8'
-                                  : 'rgba(255,255,255,0.08)',
-                              color: settings.bgPreset === 'custom' ? '#081226' : '#e2e8f0',
-                            }}
-                          >
-                            {getBgPresetLabel('custom')}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Card Frame Style */}
-                    <div className="flex flex-col gap-1">
-                      <span className="text-[10.5px] font-medium text-slate-400">
-                        {t.holoCardFrame}
-                      </span>
-                      <div className="grid grid-cols-4 gap-1">
-                        {FRAME_STYLES.map((st) => {
-                          const active = settings.frameStyle === st;
-                          return (
-                            <button
-                              key={st}
-                              type="button"
-                              onClick={() => onChangeSettings({ frameStyle: st })}
-                              className="h-7 px-1.5 rounded-[9px] text-[11px] font-medium cursor-pointer truncate"
-                              style={{
-                                background: active ? '#a78bfa' : 'rgba(255,255,255,0.08)',
-                                color: active ? '#0b1020' : '#e2e8f0',
-                              }}
-                            >
-                              {getFrameLabel(st)}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Subject Pose Mode: Frozen Sealed (default) vs Live Animated */}
-                    <div className="flex flex-col gap-1">
-                      <span className="text-[10.5px] font-medium text-slate-400">
-                        {t.holoFreezeLabel}
-                      </span>
-                      <div className="grid grid-cols-2 gap-1">
-                        <button
-                          type="button"
-                          onClick={() => onChangeSettings({ freezeSubject: true })}
-                          className="h-7 px-2 rounded-[9px] text-[11px] font-medium cursor-pointer truncate"
-                          style={{
-                            background: settings.freezeSubject ? '#38bdf8' : 'rgba(255,255,255,0.08)',
-                            color: settings.freezeSubject ? '#081226' : '#e2e8f0',
-                          }}
-                        >
-                          {t.holoFreezeStatic}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onChangeSettings({ freezeSubject: false })}
-                          className="h-7 px-2 rounded-[9px] text-[11px] font-medium cursor-pointer truncate"
-                          style={{
-                            background: !settings.freezeSubject ? '#6ef24c' : 'rgba(255,255,255,0.08)',
-                            color: !settings.freezeSubject ? '#06170b' : '#e2e8f0',
-                          }}
-                        >
-                          {t.holoFreezeLive}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Subject Source Toggle (when user imported a holo-card character.png) */}
-                    {importedBundle?.character && (
-                      <div className="flex items-center gap-1 pt-0.5">
-                        {(
-                          [
-                            { id: 'live2d' as const, label: t.holoSubjectLive2d },
-                            { id: 'imported' as const, label: t.holoSubjectImported },
-                          ]
-                        ).map((opt) => {
-                          const active = settings.subjectMode === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => onChangeSettings({ subjectMode: opt.id })}
-                              className="flex-1 h-7 px-2 rounded-full text-[11px] font-medium cursor-pointer"
-                              style={{
-                                background: active ? '#6ef24c' : 'rgba(255,255,255,0.08)',
-                                color: active ? '#06170b' : '#e2e8f0',
-                              }}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Import holo-card / banana3-25d-parallax folder or layers */}
-                    <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          folderInputRef.current?.click();
-                          setStyleOpen(false);
-                        }}
-                        className="h-7.5 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer bg-white/12 hover:bg-white/18 text-slate-100"
-                      >
-                        <FolderOpen className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{t.holoImportFolder}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          filesInputRef.current?.click();
-                          setStyleOpen(false);
-                        }}
-                        className="h-7.5 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer bg-white/10 hover:bg-white/16 text-slate-100"
-                      >
-                        <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{t.holoImportLayers}</span>
-                      </button>
-                    </div>
-
-                    <p className="text-[10px] leading-snug text-slate-400">
-                      {t.holoCompatHint}
-                    </p>
-                  </div>
-                )}
               </div>
 
               {/* Export Standalone Offline .html Holo Card */}
               <button
                 type="button"
-                onClick={() => void handleExportOfflineHtml()}
-                className="md3-interactive ml-auto h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1 cursor-pointer"
-                style={{
-                  background: '#38bdf8',
-                  color: '#081226',
-                }}
+                disabled={exporting || characterLoading || renderError}
+                aria-busy={exporting}
+                onClick={() => void exportCard()}
+                className="holo-export md3-interactive ml-auto h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span className="truncate">{t.holoExportHtml}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onExit}
-                title={t.holoExit}
-                aria-label={t.holoExit}
-                className="md3-interactive w-8 h-8 rounded-full flex items-center justify-center cursor-pointer bg-white/10 hover:bg-white/18 text-slate-200 shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
+                <span className="truncate">{exporting ? t.holoPrepare : t.holoExportHtml}</span>
               </button>
             </div>
+            {styleOpen && (
+              <div id="holo-style" className="holo-style">
+                {/* Foil Power Slider */}
+                <div className="grid grid-cols-[74px_1fr_42px] items-center gap-2 text-[11px]">
+                  <span className="font-medium">{t.holoFoil}</span>
+                  <input
+                    type="range"
+                    aria-label={t.holoFoil}
+                    min={0}
+                    max={1.5}
+                    step={0.05}
+                    value={settings.foilPower}
+                    onChange={(e) => onChangeSettings({ foilPower: parseFloat(e.target.value) })}
+                    className="w-full cursor-pointer"
+                  />
+                  <span className="font-mono-num text-right">
+                    {Math.round(settings.foilPower * 100)}%
+                  </span>
+                </div>
 
-            <div className="flex items-center justify-center gap-1 text-[10.5px] text-slate-400">
+                {/* Card Background Presets */}
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10.5px] font-medium">
+                    {t.holoCardBg}
+                  </span>
+                  <div className="grid grid-cols-2 gap-1">
+                    {BG_PRESETS.map((bgId) => {
+                      const active = settings.bgPreset === bgId;
+                      return (
+                        <button
+                          key={bgId}
+                          type="button"
+                          aria-pressed={active} onClick={() => onChangeSettings({ bgPreset: bgId })}
+                          className="h-7 px-2 rounded-[9px] text-[11px] font-medium cursor-pointer truncate"
+                        >
+                          {getBgPresetLabel(bgId)}
+                        </button>
+                      );
+                    })}
+                    {importedBundle && (
+                      <button
+                        type="button"
+                        aria-pressed={settings.bgPreset === 'custom'} onClick={() => onChangeSettings({ bgPreset: 'custom' })}
+                        className="col-span-2 h-7 px-2 rounded-[9px] text-[11px] font-medium cursor-pointer truncate"
+                      >
+                        {getBgPresetLabel('custom')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Card Frame Style */}
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10.5px] font-medium">
+                    {t.holoCardFrame}
+                  </span>
+                  <div className="grid grid-cols-2 gap-1">
+                    {FRAME_STYLES.map((st) => {
+                      const active = settings.frameStyle === st;
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          aria-pressed={active} onClick={() => onChangeSettings({ frameStyle: st })}
+                          className="h-7 px-1.5 rounded-[9px] text-[11px] font-medium cursor-pointer truncate"
+                        >
+                          {getFrameLabel(st)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Subject Pose Mode: Frozen Sealed (default) vs Live Animated */}
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10.5px] font-medium">
+                    {t.holoFreezeLabel}
+                  </span>
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      aria-pressed={settings.freezeSubject} onClick={() => onChangeSettings({ freezeSubject: true })}
+                      className="h-7 px-2 rounded-[9px] text-[11px] font-medium cursor-pointer truncate"
+                    >
+                      {t.holoFreezeStatic}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!settings.freezeSubject} onClick={() => onChangeSettings({ freezeSubject: false })}
+                      className="h-7 px-2 rounded-[9px] text-[11px] font-medium cursor-pointer truncate"
+                    >
+                      {t.holoFreezeLive}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Subject Source Toggle (when user imported a holo-card character.png) */}
+                {importedBundle?.character && (
+                  <div className="flex items-center gap-1 pt-0.5">
+                    {(
+                      [
+                        { id: 'live2d' as const, label: t.holoSubjectLive2d },
+                        { id: 'imported' as const, label: t.holoSubjectImported },
+                      ]
+                    ).map((opt) => {
+                      const active = settings.subjectMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active} onClick={() => onChangeSettings({ subjectMode: opt.id })}
+                          className="flex-1 h-7 px-2 rounded-full text-[11px] font-medium cursor-pointer"
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Import holo-card / banana3-25d-parallax folder or layers */}
+                <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      folderInputRef.current?.click();
+                    }}
+                    className="h-7.5 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t.holoImportFolder}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      filesInputRef.current?.click();
+                    }}
+                    className="h-7.5 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t.holoImportLayers}</span>
+                  </button>
+                </div>
+
+                <p className="text-[10px] leading-snug">
+                  {t.holoCompatHint}
+                </p>
+              </div>
+            )}
+            <div className="flex items-center justify-center gap-1 text-[10.5px]">
               <Sparkles className="w-3 h-3 text-sky-400 shrink-0" />
               <span className="truncate">{t.holoDragHint}</span>
             </div>
-          </div>
+          </aside>
         )}
 
         {/* Hidden local importers (zero network upload) */}

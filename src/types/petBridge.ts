@@ -1,3 +1,4 @@
+import type { Locale } from '../i18n/translations';
 import type {
   FaceTrackingConfig,
   ParamValues,
@@ -20,14 +21,19 @@ export interface PetPartStateMap {
 }
 
 export interface PetSyncState {
+  locale: Locale;
   characterId: string;
   characters: PetCharacterOption[];
   trackingMode: TrackingMode;
+  cursorEyesOnly?: boolean;
+  holdLastPose?: boolean;
   activeExpressionId: string;
   trackingConfig: FaceTrackingConfig;
   physicsConfig: PhysicsConfig;
   partStates: PetPartStateMap;
+  exprPartOverrides?: Record<string, boolean>;
   manualParams: ParamValues;
+  head9AxisEnabled?: boolean;
   /** Initial handoff flags sent on /api/pet/open; omitted on ongoing state:sync updates */
   webcamEnabled?: boolean;
   audioLipSyncEnabled?: boolean;
@@ -45,6 +51,8 @@ export interface PetRuntimeStatus {
   open: boolean;
   visible: boolean;
   clickThroughLocked: boolean;
+  captureProtected: boolean;
+  captureProtectionSupported?: boolean;
   characterId: string;
   webcamActive: boolean;
   audioActive: boolean;
@@ -55,6 +63,7 @@ export type PetCommandAction =
   | 'show'
   | 'toggle-visible'
   | 'toggle-lock'
+  | 'toggle-capture-protection'
   | 'reset-bounds'
   | 'quit';
 
@@ -67,10 +76,10 @@ export type PetTrackingCommandAction =
 
 export type PetBridgeMessage =
   | { type: 'state:sync'; state: PetSyncState }
-  | { type: 'tracking:command'; action: PetTrackingCommandAction }
+  | { type: 'tracking:command'; action: PetTrackingCommandAction; calibrationId?: string }
   | { type: 'frame:params'; frame: PetLiveFrame }
   | { type: 'pet:status'; status: PetRuntimeStatus }
-  | { type: 'pet:telemetry'; telemetry: TrackingTelemetry }
+  | { type: 'pet:telemetry'; telemetry: TrackingTelemetry; calibrationId?: string }
   | { type: 'pet:character-changed'; characterId: string }
   | { type: 'studio:connection'; connected: boolean }
   | { type: 'pet:command'; action: PetCommandAction };
@@ -82,11 +91,28 @@ export interface PetCursorTick {
   ctrlPollingAvailable?: boolean;
 }
 
+export interface PetMenuLabels {
+  show: string;
+  hide: string;
+  webcam: string;
+  calibrate: string;
+  microphone: string;
+  autoExpression: string;
+  switchCharacter: string;
+  clickThrough: string;
+  captureProtection: string;
+  resetBounds: string;
+  reload: string;
+  close: string;
+}
+
 export interface PetTraySyncPayload {
   characterId: string;
   characters: PetCharacterOption[];
   webcamActive: boolean;
   audioActive: boolean;
+  autoExpressionEnabled?: boolean;
+  menuLabels: PetMenuLabels;
 }
 
 export type PetMainAction =
@@ -94,11 +120,21 @@ export type PetMainAction =
   | { type: 'toggle-webcam' }
   | { type: 'calibrate' }
   | { type: 'toggle-audio' }
+  | { type: 'toggle-auto-expression' }
   | { type: 'lock-changed'; locked: boolean }
+  | { type: 'capture-protection-changed'; captureProtected: boolean }
   | { type: 'visibility-changed'; visible: boolean }
   | { type: 'before-quit' };
 
+export interface PetMainStateSnapshot {
+  visible: boolean;
+  clickThroughLocked: boolean;
+  captureProtected: boolean;
+  captureProtectionSupported: boolean;
+}
+
 export interface PetElectronAPI {
+  schedulePlaybackCheck?: (callback: () => void, delay: number) => () => void;
   setMousePassthrough: (passthrough: boolean, ctrlUnlockArmed?: boolean) => void;
   startDrag: () => void;
   dragMove: () => void;
@@ -110,6 +146,7 @@ export interface PetElectronAPI {
   resetBounds: () => void;
   setVisible: (visible: boolean) => void;
   setClickThroughLocked: (locked: boolean) => void;
+  getMainState?: () => Promise<PetMainStateSnapshot>;
   showContextMenu: () => void;
   closePet: () => void;
   syncTrayState: (payload: PetTraySyncPayload) => void;
@@ -121,42 +158,6 @@ declare global {
   interface Window {
     petAPI?: PetElectronAPI;
   }
-}
-
-export interface CanvasRectLike {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-/**
- * Convert CSS client coordinates into clamped WebGL framebuffer pixel coordinates
- * with Y-axis flipped (origin at bottom-left). Returns null when outside the canvas.
- */
-export function resolveCanvasPixelCoords(
-  clientX: number,
-  clientY: number,
-  rect: CanvasRectLike,
-  canvasWidth: number,
-  canvasHeight: number
-): { glX: number; glY: number } | null {
-  if (rect.width <= 0 || rect.height <= 0 || canvasWidth <= 0 || canvasHeight <= 0) {
-    return null;
-  }
-  const relX = clientX - rect.left;
-  const relY = clientY - rect.top;
-  if (relX < 0 || relY < 0 || relX >= rect.width || relY >= rect.height) {
-    return null;
-  }
-  const scaleX = canvasWidth / rect.width;
-  const scaleY = canvasHeight / rect.height;
-  const px = Math.min(canvasWidth - 1, Math.max(0, Math.floor(relX * scaleX)));
-  const py = Math.min(canvasHeight - 1, Math.max(0, Math.floor(relY * scaleY)));
-  return {
-    glX: px,
-    glY: canvasHeight - 1 - py,
-  };
 }
 
 export interface ContextMenuSuppressInput {

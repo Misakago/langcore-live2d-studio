@@ -17,11 +17,12 @@ class MockWs extends EventEmitter {
   }
 }
 
-function createMockReq(method, url, body, host = 'localhost:5173') {
+function createMockReq(method, url, body, host = 'localhost:5173', extra = {}) {
   const req = new EventEmitter();
   req.method = method;
   req.url = url;
-  req.headers = { host };
+  req.headers = { host, ...(extra.headers ?? {}) };
+  req.socket = extra.socket ?? { remoteAddress: '127.0.0.1' };
   process.nextTick(() => {
     if (body !== undefined) {
       req.emit('data', Buffer.from(JSON.stringify(body)));
@@ -216,6 +217,11 @@ test('bidirectional forwarding relays tracking commands, telemetry, character ch
   studioWs.emit('message', JSON.stringify({ type: 'tracking:command', action: 'start-webcam' }));
   assert.ok(petWs.sent.some((m) => m.type === 'tracking:command' && m.action === 'start-webcam'));
 
+  const calibrationId = 'test-calibration';
+  studioWs.emit('message', JSON.stringify({ type: 'tracking:command', action: 'calibrate', calibrationId }));
+  assert.equal(petWs.sent.at(-1).calibrationId, calibrationId);
+  assert.ok(!studioWs.sent.some(m => m.calibrationId === calibrationId));
+
   // Pet -> Studio telemetry & dynamic character change
   petWs.emit('message', JSON.stringify({ type: 'pet:character-changed', characterId: 'custom-avatar' }));
   assert.ok(studioWs.sent.some((m) => m.type === 'pet:character-changed' && m.characterId === 'custom-avatar'));
@@ -224,10 +230,12 @@ test('bidirectional forwarding relays tracking commands, telemetry, character ch
     'message',
     JSON.stringify({
       type: 'pet:telemetry',
+      calibrationId,
       telemetry: { active: true, fps: 30, faceDetected: true, confidence: 0.95, headYaw: 5, headPitch: 2, headRoll: 0, jawOpen: 0.2, eyeBlinkL: 0, eyeBlinkR: 0 },
     })
   );
   assert.ok(studioWs.sent.some((m) => m.type === 'pet:telemetry' && m.telemetry.faceDetected === true));
+  assert.equal(studioWs.sent.at(-1).calibrationId, calibrationId);
 
   // POST /api/pet/close broadcasts open: false to studio
   const req = createMockReq('POST', '/api/pet/close', {});
@@ -305,5 +313,262 @@ test('ongoing state:sync without webcamEnabled preserves initial handoff webcamE
   assert.equal(petWs.sent[0].state.activeExpressionId, 'happy');
   assert.equal(petWs.sent[0].state.webcamEnabled, true);
   assert.equal(petWs.sent[0].state.audioLipSyncEnabled, true);
+});
+
+test('POST /api/pet/command toggle-capture-protection toggles status, forwards to launcher/pet, and resets on close', async () => {
+  const { createPetBridgeCore } = await import('../server/petBridgeCore.ts');
+  let open = true;
+  const launcherCommands = [];
+  const launcher = {
+    isElectronAvailable: () => true,
+    isRunning: () => open,
+    open: async () => {
+      open = true;
+    },
+    close: async () => {
+      open = false;
+    },
+    sendCommand: (action) => {
+      launcherCommands.push(action);
+    },
+  };
+
+  const bridge = createPetBridgeCore(launcher);
+  const studioWs = new MockWs();
+  const petWs = new MockWs();
+  bridge.handleWsConnection(studioWs, 'studio');
+  bridge.handleWsConnection(petWs, 'pet');
+
+  assert.equal(bridge.getStatus().captureProtected, false);
+
+  // Toggle ON via HTTP command
+  const reqOn = createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' });
+  const resOn = createMockRes();
+  const doneOn = resOn.waitDone();
+  await bridge.handleHttpRequest(reqOn, resOn, 'http://localhost:5173');
+  await doneOn;
+
+  assert.equal(resOn.statusCode, 200);
+  const jsonOn = JSON.parse(resOn.body);
+  assert.equal(jsonOn.ok, true);
+  assert.equal(jsonOn.status.captureProtected, true);
+  assert.deepEqual(launcherCommands, ['toggle-capture-protection']);
+  assert.ok(
+    petWs.sent.some((m) => m.type === 'pet:command' && m.action === 'toggle-capture-protection')
+  );
+  assert.equal(
+    [...studioWs.sent].reverse().find((m) => m.type === 'pet:status')?.status.captureProtected,
+    true
+  );
+
+  // Pet WS status update can sync captureProtected back to false
+  petWs.emit(
+    'message',
+    JSON.stringify({
+      type: 'pet:status',
+      status: {
+        available: true,
+        open: true,
+        visible: true,
+        clickThroughLocked: false,
+        captureProtected: false,
+        characterId: 'langcore',
+        webcamActive: false,
+        audioActive: false,
+      },
+    })
+  );
+  assert.equal(bridge.getStatus().captureProtected, false);
+
+  // Toggle ON again, then close -> captureProtected resets to false
+  const reqOn2 = createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' });
+  const resOn2 = createMockRes();
+  const doneOn2 = resOn2.waitDone();
+  await bridge.handleHttpRequest(reqOn2, resOn2, 'http://localhost:5173');
+  await doneOn2;
+  assert.equal(bridge.getStatus().captureProtected, true);
+
+  // A supported OS can still lack the Electron capability at runtime.
+  petWs.emit(
+    'message',
+    JSON.stringify({
+      type: 'pet:status',
+      status: { ...bridge.getStatus(), captureProtectionSupported: false },
+    })
+  );
+  assert.equal(studioWs.sent.at(-1).status.captureProtectionSupported, false);
+  assert.equal(studioWs.sent.at(-1).status.captureProtected, false);
+  const rejected = createMockRes();
+  const doneRejected = rejected.waitDone();
+  await bridge.handleHttpRequest(
+    createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' }),
+    rejected,
+    'http://localhost:5173'
+  );
+  await doneRejected;
+  assert.equal(rejected.statusCode, 400);
+  assert.equal(JSON.parse(rejected.body).error, 'CAPTURE_PROTECTION_UNSUPPORTED');
+  assert.deepEqual(launcherCommands, ['toggle-capture-protection', 'toggle-capture-protection']);
+
+  const reqClose = createMockReq('POST', '/api/pet/close', {});
+  const resClose = createMockRes();
+  const doneClose = resClose.waitDone();
+  await bridge.handleHttpRequest(reqClose, resClose, 'http://localhost:5173');
+  await doneClose;
+  assert.equal(bridge.getStatus().captureProtected, false);
+
+  // Reopen, toggle ON, then simulate unexpected process exit -> captureProtected resets to false
+  open = true;
+  const reqOn3 = createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' });
+  const resOn3 = createMockRes();
+  const doneOn3 = resOn3.waitDone();
+  await bridge.handleHttpRequest(reqOn3, resOn3, 'http://localhost:5173');
+  await doneOn3;
+  assert.equal(bridge.getStatus().captureProtected, true);
+
+  open = false;
+  bridge.notifyProcessExited();
+  assert.equal(bridge.getStatus().captureProtected, false);
+});
+
+test('capture protection is rejected cleanly on unsupported platforms (e.g. Linux)', async () => {
+  const { createPetBridgeCore } = await import('../server/petBridgeCore.ts');
+  const launcherCommands = [];
+  const launcher = {
+    isElectronAvailable: () => true,
+    isCaptureProtectionSupported: () => false,
+    isRunning: () => true,
+    open: async () => {},
+    close: async () => {},
+    sendCommand: (action) => {
+      launcherCommands.push(action);
+    },
+  };
+
+  const bridge = createPetBridgeCore(launcher);
+  const petWs = new MockWs();
+  bridge.handleWsConnection(petWs, 'pet');
+
+  assert.equal(bridge.getStatus().captureProtectionSupported, false);
+  assert.equal(bridge.getStatus().captureProtected, false);
+
+  const req = createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' });
+  const res = createMockRes();
+  const done = res.waitDone();
+  await bridge.handleHttpRequest(req, res, 'http://localhost:5173');
+  await done;
+
+  assert.equal(res.statusCode, 400);
+  const json = JSON.parse(res.body);
+  assert.equal(json.ok, false);
+  assert.equal(json.error, 'CAPTURE_PROTECTION_UNSUPPORTED');
+  assert.equal(json.status.captureProtected, false);
+  assert.equal(json.status.captureProtectionSupported, false);
+  assert.deepEqual(launcherCommands, []);
+});
+
+test('WebSocket state:sync rejects invalid snapshots before forwarding or replacing the reconnect state', async () => {
+  const { createPetBridgeCore } = await import('../server/petBridgeCore.ts');
+  const launcher = {
+    isElectronAvailable: () => true,
+    isRunning: () => false,
+    open: async () => {},
+    close: async () => {},
+    sendCommand: () => {},
+  };
+
+  const bridge = createPetBridgeCore(launcher);
+  const studioWs = new MockWs();
+  const petWs = new MockWs();
+  bridge.handleWsConnection(studioWs, 'studio');
+  bridge.handleWsConnection(petWs, 'pet');
+
+  const sync = (state) => studioWs.emit('message', JSON.stringify({ type: 'state:sync', state }));
+  const initial = {
+    characterId: 'langcore',
+    activeExpressionId: 'default',
+    partStates: { back_hair: { visible: true, opacity: 0.5 } },
+    webcamEnabled: true,
+    audioLipSyncEnabled: false,
+  };
+  sync(initial);
+  for (const invalid of [
+    undefined, null, [], 'broken', 42, {}, { characterId: 'langcore' },
+    { ...initial, characterId: ' ' },
+    { ...initial, activeExpressionId: null },
+    { ...initial, partStates: [] },
+    { ...initial, partStates: { back_hair: null } },
+    { ...initial, webcamEnabled: 'false' },
+    { ...initial, characters: [null] },
+    { ...initial, manualParams: { ParamAngleX: '0' } },
+    { ...initial, physicsConfig: { enabled: 'false' } },
+  ]) {
+    sync(invalid);
+  }
+  assert.deepEqual(petWs.sent.filter((m) => m.type === 'state:sync'), [{ type: 'state:sync', state: initial }]);
+
+  const latePetWs = new MockWs();
+  bridge.handleWsConnection(latePetWs, 'pet');
+  const lateSync = latePetWs.sent.find((m) => m.type === 'state:sync');
+  assert.deepEqual(lateSync.state, initial);
+
+  sync({ characterId: 'langcore', activeExpressionId: 'happy', partStates: {} });
+  assert.equal(petWs.sent.at(-1).type, 'state:sync');
+  assert.equal(petWs.sent.at(-1).state.activeExpressionId, 'happy');
+
+  const latestPetWs = new MockWs();
+  bridge.handleWsConnection(latestPetWs, 'pet');
+  const latestSync = latestPetWs.sent.find((m) => m.type === 'state:sync');
+  assert.equal(latestSync.state.activeExpressionId, 'happy');
+  assert.equal(latestSync.state.webcamEnabled, true);
+});
+
+test('WebSocket pet:status ignores missing or incomplete status payloads without crashing or corrupting status', async () => {
+  const { createPetBridgeCore } = await import('../server/petBridgeCore.ts');
+  const launcher = {
+    isElectronAvailable: () => true,
+    isRunning: () => true,
+    open: async () => {},
+    close: async () => {},
+    sendCommand: () => {},
+  };
+
+  const bridge = createPetBridgeCore(launcher);
+  const petWs = new MockWs();
+  bridge.handleWsConnection(petWs, 'pet');
+  const before = bridge.getStatus();
+
+  const malformed = [
+    undefined,
+    null,
+    [],
+    {},
+    { visible: 'yes', clickThroughLocked: false, captureProtected: false, webcamActive: false, audioActive: false },
+    { ...before, characterId: 123, webcamActive: true },
+  ];
+  for (const status of malformed) {
+    petWs.emit('message', JSON.stringify({ type: 'pet:status', status }));
+  }
+  petWs.emit('message', JSON.stringify({ type: 'pet:status' }));
+
+  assert.deepEqual(bridge.getStatus(), before);
+
+  petWs.emit(
+    'message',
+    JSON.stringify({
+      type: 'pet:status',
+      status: {
+        visible: false,
+        clickThroughLocked: true,
+        captureProtected: false,
+        characterId: 'langcore',
+        webcamActive: false,
+        audioActive: true,
+      },
+    })
+  );
+  assert.equal(bridge.getStatus().visible, false);
+  assert.equal(bridge.getStatus().clickThroughLocked, true);
+  assert.equal(bridge.getStatus().audioActive, true);
 });
 

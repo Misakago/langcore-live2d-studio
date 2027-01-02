@@ -1,12 +1,7 @@
-/**
- * 云端 TTS 服务商预设（OpenAI 兼容 `/audio/speech`）
- *
- * 从 `SpeechPanel.tsx` 拆出，便于 `node --test` 直接导入校验。
- */
+import { speechEndpoint } from './speechEndpoint.ts';
 
 export interface CloudVoicePreset {
   name: string;
-  /** 仅中文界面展示的音色描述 */
   labelZh?: string;
 }
 
@@ -14,16 +9,16 @@ export interface CloudProvider {
   id: string;
   label: string;
   baseUrl: string;
-  models: string[];
+  models: readonly string[];
   defaultModel: string;
-  /** 音色 id 是否需要加模型名前缀（硅基流动要求 `模型名:音色名`） */
+  /** Whether preset voice IDs must be prefixed with `<model>:` (SiliconFlow requires `model:voice`). */
   prefixWithModel?: boolean;
   englishOnly?: boolean;
-  voices: CloudVoicePreset[];
+  voices: readonly CloudVoicePreset[];
 }
 
-/** 常见 OpenAI 兼容 TTS 服务商及其内置音色（2026-12 核对官方文档） */
-export const CLOUD_PROVIDERS: CloudProvider[] = [
+/** Common OpenAI-compatible TTS providers and their built-in voice presets (verified 2026-12). */
+export const CLOUD_PROVIDERS: readonly CloudProvider[] = [
   {
     id: 'openai',
     label: 'OpenAI',
@@ -47,7 +42,7 @@ export const CLOUD_PROVIDERS: CloudProvider[] = [
     ],
   },
   {
-    // AI/ML API：OpenAI 兼容网关，模型 id 带厂商前缀（见 GET /v1/models 中 type=internal/text-to-speech）
+    // AI/ML API: OpenAI-compatible gateway; model IDs carry a vendor prefix (see GET /v1/models, type=internal/text-to-speech).
     id: 'aimlapi',
     label: 'AI/ML API',
     baseUrl: 'https://api.aimlapi.com/v1',
@@ -102,14 +97,118 @@ export const CLOUD_PROVIDERS: CloudProvider[] = [
   },
 ];
 
-const normalizeBaseUrl = (url: string): string => url.trim().replace(/\/+$/, '').toLowerCase();
+function canonicalProviderEndpoint(rawUrl: string): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const resolved = speechEndpoint(rawUrl);
+  if (!resolved) return null;
+  const parsed = new URL(resolved);
+  if (parsed.search) return null;
+  return `${parsed.origin}${parsed.pathname.toLowerCase()}`;
+}
 
+const PROVIDER_BY_ENDPOINT = new Map<string, CloudProvider>();
+for (const provider of CLOUD_PROVIDERS) {
+  const canonical = canonicalProviderEndpoint(provider.baseUrl);
+  if (canonical) PROVIDER_BY_ENDPOINT.set(canonical, provider);
+}
+
+/** Matches either a provider's service root (`.../v1`) or a full `/audio/speech` URL. */
 export function matchCloudProvider(baseUrl: string): CloudProvider | null {
-  const normalized = normalizeBaseUrl(baseUrl);
-  if (!normalized) return null;
-  return CLOUD_PROVIDERS.find((p) => normalizeBaseUrl(p.baseUrl) === normalized) ?? null;
+  const canonical = canonicalProviderEndpoint(baseUrl);
+  return canonical ? (PROVIDER_BY_ENDPOINT.get(canonical) ?? null) : null;
 }
 
 export function cloudVoiceId(provider: CloudProvider, model: string, name: string): string {
-  return provider.prefixWithModel ? `${model.trim() || provider.defaultModel}:${name}` : name;
+  const effectiveModel = typeof model === 'string' ? model.trim() : '';
+  return provider.prefixWithModel ? `${effectiveModel || provider.defaultModel}:${name}` : name;
+}
+
+/**
+ * Extracts the short preset voice name (e.g. `"anna"`) if `cloudVoice` is a `<model>:<preset>`
+ * voice for a `prefixWithModel` provider under either `previousModel` or one of the provider's
+ * built-in models. Returns `null` for custom voice URIs (e.g. `"speech:..."`) or unknown voices.
+ */
+export function extractPrefixedPresetVoiceName(
+  provider: CloudProvider,
+  cloudVoice: string,
+  previousModel?: string
+): string | null {
+  if (!provider.prefixWithModel || typeof cloudVoice !== 'string') return null;
+  const voice = cloudVoice.trim();
+  if (!voice) return null;
+
+  const candidateModels = new Set<string>([provider.defaultModel, ...provider.models]);
+  if (typeof previousModel === 'string') {
+    const trimmedPrev = previousModel.trim();
+    if (trimmedPrev) candidateModels.add(trimmedPrev);
+  }
+
+  for (const model of candidateModels) {
+    const prefix = `${model}:`;
+    if (!voice.startsWith(prefix)) continue;
+    const suffix = voice.slice(prefix.length);
+    if (provider.voices.some((v) => v.name === suffix)) {
+      return suffix;
+    }
+  }
+  return null;
+}
+
+/**
+ * Rewrites a `prefixWithModel` provider's preset `cloudVoice` when `cloudModel` changes so the
+ * `<model>:` prefix stays aligned across datalist selections and incremental typing/clearing.
+ * Leaves genuinely custom voices and non-prefixed providers untouched.
+ */
+export function syncCloudVoiceForModelChange(params: {
+  baseUrl: string;
+  previousModel: string;
+  nextModel: string;
+  cloudVoice: string;
+}): string {
+  const provider = matchCloudProvider(params.baseUrl);
+  if (!provider?.prefixWithModel) return params.cloudVoice;
+  const presetName = extractPrefixedPresetVoiceName(provider, params.cloudVoice, params.previousModel);
+  if (!presetName) return params.cloudVoice;
+  return cloudVoiceId(provider, params.nextModel, presetName);
+}
+
+/**
+ * Heals a stale built-in `<otherBuiltInModel>:<presetVoice>` pair (e.g. loaded from storage)
+ * for a `prefixWithModel` provider while leaving custom voices unmodified.
+ */
+export function normalizePrefixedCloudVoice(
+  baseUrl: string,
+  cloudModel: string,
+  cloudVoice: string
+): string {
+  const provider = matchCloudProvider(baseUrl);
+  if (!provider?.prefixWithModel) return cloudVoice;
+  const presetName = extractPrefixedPresetVoiceName(provider, cloudVoice);
+  if (!presetName) return cloudVoice;
+  return cloudVoiceId(provider, cloudModel, presetName);
+}
+
+/**
+ * Resolves the effective `(model, voice)` fields for `/audio/speech` requests so blank inputs
+ * fall back to the matched provider's defaults and stale built-in model prefixes are aligned.
+ */
+export function resolveCloudSpeechPayload(settings: {
+  cloudBaseUrl: string;
+  cloudModel: string;
+  cloudVoice: string;
+}): { model: string; voice: string } {
+  const provider = matchCloudProvider(settings.cloudBaseUrl);
+  const rawModel = typeof settings.cloudModel === 'string' ? settings.cloudModel.trim() : '';
+  const model = rawModel || provider?.defaultModel || 'tts-1';
+  const rawVoice = typeof settings.cloudVoice === 'string' ? settings.cloudVoice.trim() : '';
+  if (!rawVoice) {
+    return {
+      model,
+      voice: provider ? cloudVoiceId(provider, model, provider.voices[0].name) : 'alloy',
+    };
+  }
+  return {
+    model,
+    voice: normalizePrefixedCloudVoice(settings.cloudBaseUrl, model, rawVoice),
+  };
 }

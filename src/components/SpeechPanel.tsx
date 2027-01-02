@@ -1,8 +1,13 @@
-import React, { useState, useSyncExternalStore } from 'react';
-import { Loader2, Square } from 'lucide-react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Loader2, Mic, MicOff, Square } from 'lucide-react';
 import { getSpeechEngine, type SpeechEngineId } from '../engine/speech';
-import { CLOUD_PROVIDERS, cloudVoiceId, matchCloudProvider } from '../engine/cloudTtsProviders';
+import {
+  CLOUD_PROVIDERS,
+  cloudVoiceId,
+  matchCloudProvider,
+} from '../engine/cloudTtsProviders';
 import { useI18n, type Locale } from '../i18n/translations';
+import { SPEECH_LABELS } from './speechLabels';
 import { StudioSlider } from './StudioSlider';
 
 interface SpeechDict {
@@ -30,17 +35,24 @@ interface SpeechDict {
   englishOnly: string;
   remoteHint: string;
   cloudHint: string;
+  authFailed: string;
+  cloudFailed: string;
+  browserFailed: string;
   speaking: string;
   preparing: string;
   idle: string;
   unsupported: string;
   configMissing: string;
+  voiceCommand: string;
+  voiceListening: string;
+  voiceCommandTitle: string;
+  voiceDenied: string;
+  voiceFailed: string;
 }
 
 const DICT: Record<Locale, SpeechDict> = {
   'zh-CN': {
-    tab: '说话',
-    title: '语音朗读',
+    ...SPEECH_LABELS['zh-CN'],
     placeholder: '输入要朗读的文字，回车朗读…',
     speak: '朗读',
     stop: '停止',
@@ -62,16 +74,23 @@ const DICT: Record<Locale, SpeechDict> = {
     provider: '服务商',
     voiceCustom: '自定义…',
     englishOnly: '该服务商只有英文音色',
-    cloudHint: '兼容 OpenAI /audio/speech 接口。密钥只保存在本机浏览器。',
+    cloudHint: "使用兼容 OpenAI 的 /audio/speech 接口。密钥保存在此浏览器，朗读时随文本发往上方地址。更换接口后请重新填写密钥。",
+    authFailed: "未通过验证，请检查服务商和 API Key。",
+    cloudFailed: "合成失败，请检查网络、接口地址和音色后重试。",
+    browserFailed: "朗读未启动，请选择其他音色或切换到云端 API。",
     speaking: '正在朗读…',
     preparing: '正在准备语音…',
     idle: '待命',
     unsupported: '当前浏览器不支持语音合成',
     configMissing: '请先填写云端接口地址与 API Key',
+    voiceCommand: '语音指令',
+    voiceListening: '正在听语音指令…',
+    voiceCommandTitle: '可选浏览器语音指令（开启后由浏览器语音服务识别关键词触发动作/变身）',
+    voiceDenied: '未获得麦克风权限，无法开启语音指令',
+    voiceFailed: '语音指令启动失败，请检查网络或浏览器支持',
   },
   'zh-TW': {
-    tab: '說話',
-    title: '語音朗讀',
+    ...SPEECH_LABELS['zh-TW'],
     placeholder: '輸入要朗讀的文字，Enter 朗讀…',
     speak: '朗讀',
     stop: '停止',
@@ -93,16 +112,23 @@ const DICT: Record<Locale, SpeechDict> = {
     provider: '服務商',
     voiceCustom: '自訂…',
     englishOnly: '該服務商只有英文音色',
-    cloudHint: '相容 OpenAI /audio/speech 介面。金鑰只保存在本機瀏覽器。',
+    cloudHint: "相容 OpenAI 的 /audio/speech 介面。金鑰儲存在此瀏覽器，朗讀時會隨文字傳至上方網址。更換介面後請重新輸入金鑰。",
+    authFailed: "驗證失敗，請檢查服務商和 API Key。",
+    cloudFailed: "合成失敗，請檢查網路、介面位址和音色後重試。",
+    browserFailed: "朗讀未啟動，請選擇其他音色或切換至雲端 API。",
     speaking: '正在朗讀…',
     preparing: '正在準備語音…',
     idle: '待命',
     unsupported: '目前瀏覽器不支援語音合成',
     configMissing: '請先填寫雲端介面位址與 API Key',
+    voiceCommand: '語音指令',
+    voiceListening: '正在聆聽語音指令…',
+    voiceCommandTitle: '可選瀏覽器語音指令（開啟後由瀏覽器語音服務辨識關鍵詞觸發動作／變身）',
+    voiceDenied: '未取得麥克風權限，無法開啟語音指令',
+    voiceFailed: '語音指令啟動失敗，請檢查網路或瀏覽器支援',
   },
   en: {
-    tab: 'Speak',
-    title: 'Voice readout',
+    ...SPEECH_LABELS.en,
     placeholder: 'Type text to speak, press Enter…',
     speak: 'Speak',
     stop: 'Stop',
@@ -124,16 +150,23 @@ const DICT: Record<Locale, SpeechDict> = {
     provider: 'Provider',
     voiceCustom: 'Custom…',
     englishOnly: 'This provider only ships English voices',
-    cloudHint: 'OpenAI-compatible /audio/speech. The key stays in this browser only.',
+    cloudHint: "Use an OpenAI-compatible /audio/speech endpoint. This browser saves your key and sends it with your text to the address above. Enter a new key after changing the endpoint.",
+    authFailed: "Check the provider and API key, then retry.",
+    cloudFailed: "Check your connection, endpoint and voice, then retry.",
+    browserFailed: "Speech did not start. Try another voice or the cloud API.",
     speaking: 'Speaking…',
     preparing: 'Preparing voice…',
     idle: 'Idle',
     unsupported: 'Speech synthesis is not supported in this browser',
     configMissing: 'Fill in the cloud endpoint and API key first',
+    voiceCommand: 'Voice',
+    voiceListening: 'Listening…',
+    voiceCommandTitle: 'Opt-in browser voice command (may send audio to browser speech service)',
+    voiceDenied: 'Allow microphone access to use voice commands',
+    voiceFailed: 'Voice command failed to start. Check your connection or browser support.',
   },
   ja: {
-    tab: '話す',
-    title: '音声読み上げ',
+    ...SPEECH_LABELS.ja,
     placeholder: '読み上げるテキストを入力し、Enter で再生…',
     speak: '再生',
     stop: '停止',
@@ -155,16 +188,23 @@ const DICT: Record<Locale, SpeechDict> = {
     provider: 'プロバイダー',
     voiceCustom: 'カスタム…',
     englishOnly: 'このプロバイダーは英語音声のみ',
-    cloudHint: 'OpenAI 互換の /audio/speech に対応。キーはこのブラウザにのみ保存されます。',
+    cloudHint: "OpenAI 互換の /audio/speech に対応。キーはブラウザに保存され、読み上げ時にテキストとともに上記の URL に送信されます。接続先を変更したらキーを再入力してください。",
+    authFailed: "サービスと API キーを確認してください。",
+    cloudFailed: "接続状況、URL、音声を確認して再試行してください。",
+    browserFailed: "別の音声を選ぶかクラウド API に切り替えてください。",
     speaking: '読み上げ中…',
     preparing: '音声を準備中…',
     idle: '待機中',
     unsupported: 'このブラウザは音声合成に対応していません',
     configMissing: '先にエンドポイントと API キーを入力してください',
+    voiceCommand: '音声コマンド',
+    voiceListening: '音声コマンドを聞き取り中…',
+    voiceCommandTitle: '任意のブラウザ音声コマンド（有効時はブラウザの音声認識サービスへ音声が送信される場合があります）',
+    voiceDenied: 'マイクの許可がないため音声コマンドを開始できません',
+    voiceFailed: '音声コマンドを開始できませんでした。接続やブラウザーの対応状況を確認してください',
   },
   ko: {
-    tab: '말하기',
-    title: '음성 읽기',
+    ...SPEECH_LABELS.ko,
     placeholder: '읽을 텍스트를 입력하고 Enter 를 누르세요…',
     speak: '읽기',
     stop: '정지',
@@ -186,12 +226,20 @@ const DICT: Record<Locale, SpeechDict> = {
     provider: '제공자',
     voiceCustom: '직접 입력…',
     englishOnly: '이 제공자는 영어 음성만 제공합니다',
-    cloudHint: 'OpenAI 호환 /audio/speech 를 지원합니다. 키는 이 브라우저에만 저장됩니다.',
+    cloudHint: "OpenAI 호환 /audio/speech를 사용하세요. 키는 이 브라우저에 저장되며 읽을 때 텍스트와 함께 위 주소로 전송됩니다. 주소를 바꾸면 키를 다시 입력하세요.",
+    authFailed: "서비스와 API 키를 확인한 후 다시 시도하세요.",
+    cloudFailed: "연결, 주소 및 음성을 확인하고 다시 시도하세요.",
+    browserFailed: "다른 음성을 선택하거나 클라우드 API로 전환하세요.",
     speaking: '읽는 중…',
     preparing: '음성을 준비하는 중…',
     idle: '대기 중',
     unsupported: '이 브라우저는 음성 합성을 지원하지 않습니다',
     configMissing: '먼저 클라우드 엔드포인트와 API 키를 입력하세요',
+    voiceCommand: '음성 명령',
+    voiceListening: '음성 명령 듣는 중…',
+    voiceCommandTitle: '선택형 브라우저 음성 명령(활성화 시 브라우저 음성 인식 서비스로 오디오가 전송될 수 있습니다)',
+    voiceDenied: '마이크 권한이 없어 음성 명령을 시작할 수 없습니다',
+    voiceFailed: '음성 명령을 시작하지 못했습니다. 연결이나 브라우저 지원 여부를 확인하세요',
   },
 };
 
@@ -233,15 +281,16 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1 p-1 rounded-full" style={inputStyle}>
+      <div role="group" aria-label={d.engine} className="flex items-center gap-1 p-1 rounded-full" style={inputStyle}>
         {ENGINE_ITEMS.map((item) => {
           const active = settings.engine === item.id;
           return (
             <button
               key={item.id}
+              aria-pressed={active}
               type="button"
               onClick={() => engine.updateSettings({ engine: item.id })}
-              className="md3-interactive flex-1 h-7 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
+              className="md3-interactive flex-1 min-h-11 lg:min-h-9 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
               style={{
                 background: active ? 'var(--md-sys-color-primary)' : 'transparent',
                 color: active
@@ -261,9 +310,10 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
             {d.voice}
           </span>
           <select
+            aria-label={d.voice}
             value={settings.voiceURI}
             onChange={(e) => engine.updateSettings({ voiceURI: e.target.value })}
-            className="h-8 px-2 rounded-[10px] text-[12px] outline-none"
+            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2"
             style={inputStyle}
           >
             <option value="">{d.voiceAuto}</option>
@@ -286,12 +336,13 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
           <span className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
             {d.provider}
           </span>
-          <div className="flex items-center gap-1 flex-wrap">
+          <div className="flex items-center gap-1 flex-wrap" role="group" aria-label={d.provider}>
             {CLOUD_PROVIDERS.map((p) => {
               const active = provider?.id === p.id;
               return (
                 <button
                   key={p.id}
+                  aria-pressed={active}
                   type="button"
                   onClick={() => {
                     setForceCustomVoice(false);
@@ -301,7 +352,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
                       cloudVoice: cloudVoiceId(p, p.defaultModel, p.voices[0].name),
                     });
                   }}
-                  className="md3-interactive px-2.5 h-7 rounded-full text-[11px] font-medium cursor-pointer"
+                  className="md3-interactive px-2.5 min-h-11 lg:min-h-9 rounded-full text-[11px] font-medium cursor-pointer"
                   style={{
                     background: active
                       ? 'var(--md-sys-color-secondary-container)'
@@ -319,20 +370,25 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
           </div>
 
           <input
-            type="text"
+            type="url"
+            inputMode="url"
             value={settings.cloudBaseUrl}
             onChange={(e) => engine.updateSettings({ cloudBaseUrl: e.target.value })}
+            aria-label={d.endpoint}
+            autoCapitalize="none" spellCheck={false}
             placeholder={d.endpoint}
-            className="h-8 px-2 rounded-[10px] text-[12px] outline-none select-text"
+            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
             style={inputStyle}
           />
           <input
             type="password"
             value={settings.cloudApiKey}
             onChange={(e) => engine.updateSettings({ cloudApiKey: e.target.value })}
+            aria-label={d.apiKey}
+            autoCapitalize="none" spellCheck={false}
             placeholder={d.apiKey}
             autoComplete="off"
-            className="h-8 px-2 rounded-[10px] text-[12px] outline-none select-text"
+            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
             style={inputStyle}
           />
           <input
@@ -340,8 +396,10 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
             list="speech-cloud-models"
             value={settings.cloudModel}
             onChange={(e) => engine.updateSettings({ cloudModel: e.target.value })}
+            aria-label={d.model}
+            autoCapitalize="none" spellCheck={false}
             placeholder={d.model}
-            className="h-8 px-2 rounded-[10px] text-[12px] outline-none select-text"
+            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
             style={inputStyle}
           />
           <datalist id="speech-cloud-models">
@@ -355,6 +413,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
           </span>
           {provider && (
             <select
+              aria-label={d.voice}
               value={showCustomVoice ? '__custom__' : settings.cloudVoice}
               onChange={(e) => {
                 if (e.target.value === '__custom__') {
@@ -364,7 +423,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
                 setForceCustomVoice(false);
                 engine.updateSettings({ cloudVoice: e.target.value });
               }}
-              className="h-8 px-2 rounded-[10px] text-[12px] outline-none"
+              className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2"
               style={inputStyle}
             >
               {provider.voices.map((v) => {
@@ -385,8 +444,10 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
               type="text"
               value={settings.cloudVoice}
               onChange={(e) => engine.updateSettings({ cloudVoice: e.target.value })}
+              aria-label={d.cloudVoice}
+              autoCapitalize="none" spellCheck={false}
               placeholder={d.cloudVoice}
-              className="h-8 px-2 rounded-[10px] text-[12px] outline-none select-text"
+              className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
               style={inputStyle}
             />
           )}
@@ -408,7 +469,6 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
         min={0.6}
         max={1.6}
         step={0.05}
-        defaultValue={1}
         unit="×"
         onChange={(v) => engine.updateSettings({ rate: v })}
       />
@@ -419,7 +479,6 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
         min={0.3}
         max={1.5}
         step={0.05}
-        defaultValue={0.75}
         unit="×"
         onChange={(v) => engine.updateSettings({ lipSpeed: v })}
       />
@@ -431,7 +490,6 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
           min={0.6}
           max={1.4}
           step={0.05}
-          defaultValue={1}
           unit="×"
           onChange={(v) => engine.updateSettings({ pitch: v })}
         />
@@ -441,7 +499,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
         <button
           type="button"
           onClick={() => onPickSample(d.sample)}
-          className="md3-interactive self-start px-2.5 h-7 rounded-full text-[11px] font-medium cursor-pointer"
+          className="md3-interactive self-start text-left px-2.5 min-h-11 lg:min-h-9 rounded-full text-[11px] font-medium cursor-pointer"
           style={inputStyle}
         >
           {d.sample}
@@ -453,13 +511,128 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
 
 export const SpeechPanel: React.FC = () => {
   const d = useSpeechDict();
+  const { locale } = useI18n();
   const engine = getSpeechEngine();
   const state = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
-  const [text, setText] = useState('');
+  const [text, setDraft] = useState(() => engine.draft);
+  const setText = (next: string) => {
+    engine.draft = next;
+    setDraft(next);
+  };
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [lastHeard, setLastHeard] = useState('');
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   const { settings, status, error, browserAvailable } = state;
   const busy = status === 'preparing' || status === 'speaking';
   const isCloud = settings.engine === 'cloud';
+
+  useEffect(() => {
+    const stopVoice = () => {
+      const rec = recognitionRef.current;
+      if (!rec) return;
+      recognitionRef.current = null;
+      try {
+        rec.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      setVoiceListening(false);
+    };
+    window.addEventListener('studio:stop-voice-command', stopVoice);
+    return () => {
+      window.removeEventListener('studio:stop-voice-command', stopVoice);
+      stopVoice();
+    };
+  }, []);
+
+  const handleToggleVoiceCommand = (): void => {
+    if (voiceListening) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      try {
+        rec?.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      setVoiceListening(false);
+      setVoiceError(null);
+      return;
+    }
+    const w = window as unknown as Record<string, unknown>;
+    const Ctor = (w.SpeechRecognition ?? w.webkitSpeechRecognition) as
+      | (new () => {
+          lang: string;
+          continuous: boolean;
+          interimResults: boolean;
+          onresult: ((ev: { results: ArrayLike<{ 0?: { transcript?: string }; isFinal?: boolean }> }) => void) | null;
+          onerror: ((ev: { error?: string }) => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        })
+      | undefined;
+    if (!Ctor) {
+      setVoiceError(d.voiceFailed);
+      return;
+    }
+    const rec = new Ctor();
+    rec.lang =
+      locale === 'ja'
+        ? 'ja-JP'
+        : locale === 'ko'
+          ? 'ko-KR'
+          : locale === 'en'
+            ? 'en-US'
+            : locale === 'zh-TW'
+              ? 'zh-TW'
+              : 'zh-CN';
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      const idx = ev.results.length - 1;
+      const transcript = ev.results[idx]?.[0]?.transcript?.trim() ?? '';
+      if (transcript) {
+        setVoiceError(null);
+        setLastHeard(transcript);
+        window.dispatchEvent(new CustomEvent('studio:keyword-text', { detail: { text: transcript } }));
+      }
+    };
+    rec.onerror = (ev) => {
+      if (recognitionRef.current !== rec) return;
+      recognitionRef.current = null;
+      setVoiceListening(false);
+      if (ev?.error === 'aborted' || ev?.error === 'no-speech') return;
+      setVoiceError(
+        ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed'
+          ? d.voiceDenied
+          : d.voiceFailed
+      );
+    };
+    rec.onend = () => {
+      if (recognitionRef.current !== rec) return;
+      recognitionRef.current = null;
+      setVoiceListening(false);
+    };
+    recognitionRef.current = rec;
+    setVoiceError(null);
+    setVoiceListening(true);
+    try {
+      rec.start();
+    } catch {
+      recognitionRef.current = null;
+      setVoiceListening(false);
+      setVoiceError(d.voiceFailed);
+    }
+  };
+
+  const speechRecAvailable =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as Record<string, unknown>).SpeechRecognition ??
+        (window as unknown as Record<string, unknown>).webkitSpeechRecognition
+    );
 
   const handleSpeak = (): void => {
     if (!text.trim() || busy) return;
@@ -470,7 +643,9 @@ export const SpeechPanel: React.FC = () => {
     if (error) {
       if (error.code === 'unsupported') return d.unsupported;
       if (error.code === 'config') return d.configMissing;
-      return error.message;
+      const status = /^HTTP \d{3}$/.test(error.message) ? ' · ' + error.message : '';
+      if (error.code === 'auth') return d.authFailed + status;
+      return isCloud ? d.cloudFailed + status : d.browserFailed;
     }
     if (status === 'speaking') return d.speaking;
     if (status === 'preparing') return d.preparing;
@@ -500,32 +675,70 @@ export const SpeechPanel: React.FC = () => {
             rows={3}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                 e.preventDefault();
                 handleSpeak();
               }
             }}
+            aria-label={d.title}
             placeholder={d.placeholder}
-            className="flex-1 min-w-0 resize-none bg-transparent text-[12.5px] leading-snug outline-none select-text"
+            className="flex-1 min-w-0 resize-none bg-transparent text-base lg:text-[13px] leading-snug focus-visible:outline-2 rounded-md select-text"
             style={{ color: 'var(--md-sys-color-on-surface)' }}
           />
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          {statusText !== d.idle && (
+          {statusText !== d.idle ? (
             <p
-              className="min-w-0 flex-1 px-1 text-[10.5px] font-medium truncate"
+              className="min-w-0 flex-1 px-1 text-[12px] font-medium [overflow-wrap:anywhere]" role="status"
               style={{ color: statusColor }}
               aria-live="polite"
             >
               {statusText}
             </p>
+          ) : voiceError ? (
+            <p
+              className="min-w-0 flex-1 px-1 text-[11px] font-medium [overflow-wrap:anywhere]"
+              role="status"
+              style={{ color: 'var(--md-sys-color-error)' }}
+              aria-live="polite"
+            >
+              {voiceError}
+            </p>
+          ) : voiceListening ? (
+            <p
+              className="min-w-0 flex-1 px-1 text-[10.5px] font-medium truncate"
+              style={{ color: 'var(--md-sys-color-primary)' }}
+              aria-live="polite"
+            >
+              {lastHeard || d.voiceListening}
+            </p>
+          ) : null}
+          {speechRecAvailable && (
+            <button
+              type="button"
+              onClick={handleToggleVoiceCommand}
+              title={d.voiceCommandTitle}
+              className="md3-interactive h-8 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0"
+              style={{
+                background: voiceListening
+                  ? 'var(--md-sys-color-secondary-container)'
+                  : 'var(--md-sys-color-surface-container)',
+                color: voiceListening
+                  ? 'var(--md-sys-color-on-secondary-container)'
+                  : 'var(--md-sys-color-on-surface-variant)',
+                border: '1px solid var(--md-sys-color-outline-variant)',
+              }}
+            >
+              {voiceListening ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+              <span>{d.voiceCommand}</span>
+            </button>
           )}
           <button
             type="button"
             onClick={() => (busy ? engine.stop() : handleSpeak())}
             disabled={!busy && !text.trim()}
-            className="md3-interactive ml-auto h-8 px-3 rounded-full text-[12px] font-medium flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-default"
+            className="md3-interactive ml-auto min-h-11 lg:min-h-9 px-3 rounded-full text-[12px] font-medium flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-default"
             style={{
               background: 'var(--md-sys-color-primary)',
               color: 'var(--md-sys-color-on-primary)',

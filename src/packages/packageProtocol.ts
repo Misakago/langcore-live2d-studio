@@ -3,16 +3,21 @@ import type { ParamId } from '../types/live2d.ts';
 import type { AgentKeyframe } from '../types/agentDriver.ts';
 import type { CharacterPack } from '../characters/types.ts';
 import type { ParsedGitHubRepo, RepoAccessoryItem } from '../accessories/githubAccessoryRepo.ts';
+import type { SarItem } from '../sarCard/sarPresets.ts';
 
 export const PACKAGE_TEMPLATE_REPO_SPEC = 'Misakago/langcore-live2d-package-template';
 export const PACKAGE_TEMPLATE_REPO_URL = `https://github.com/${PACKAGE_TEMPLATE_REPO_SPEC}`;
-export const PACKAGE_REPOS_STORAGE_KEY = 'langcore:github-packages:v1';
 
 export const PACKAGE_LIMITS = {
   maxRepos: 8,
   maxCharactersPerRepo: 8,
   maxAccessoriesPerRepo: 48,
   maxPluginsPerRepo: 8,
+  maxSarCardsPerRepo: 24,
+  /** One JSON file of a repo. SAR cards embed pictures and use the size limit of the card importer instead. */
+  maxManifestBytes: 2 * 1024 * 1024,
+  /** All JSON files of one repo together, the same total as for a local character pack (`LOCAL_PACK_LIMITS`). */
+  maxTotalManifestBytes: 192 * 1024 * 1024,
   maxRemoteRigParts: 128,
   maxRemoteCanvasDim: 4096,
   maxDeclarativeExpressions: 24,
@@ -22,6 +27,7 @@ export const PACKAGE_LIMITS = {
   maxMotionDurationSec: 60,
   maxSandboxCodeBytes: 150_000,
   maxPluginStorageBytes: 65_536,
+  maxPluginStorageKeys: 32,
   maxRpcCallsPerSec: 60,
   maxWidgetWidth: 340,
   maxWidgetHeight: 320,
@@ -131,6 +137,8 @@ export interface LoadedGitHubPackage {
   characters: CharacterPack[];
   accessories: RepoAccessoryItem[];
   plugins: LoadedPackagePlugin[];
+  /** SAR cards, card art and effects listed under `sarCards` (read-only workshop items). */
+  sarCards: SarItem[];
 }
 
 export function resolveLocalizedText(fallback: string, localized: LocalizedText | undefined, locale: Locale): string {
@@ -162,9 +170,47 @@ export function isSafeRepoRelativePath(
   return allowedExts.some((ext) => lower.endsWith(ext));
 }
 
+const ALLOWED_GITHUB_CDN_ORIGINS = new Set([
+  'https://raw.githubusercontent.com',
+  'https://cdn.jsdelivr.net',
+]);
+
+function decodeSafeCdnPathname(pathname: string): string | null {
+  if (pathname.includes('..') || pathname.includes('\\') || pathname.includes('/./')) {
+    return null;
+  }
+  let current = pathname;
+  const maxPasses = 3;
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+    if (
+      next.includes('\\') ||
+      next.includes('/./') ||
+      next.includes('/../') ||
+      next.split('/').some((seg) => seg === '.' || seg === '..')
+    ) {
+      return null;
+    }
+    if (next === current) {
+      return current;
+    }
+    if (/%2e|%2f|%5c/i.test(next)) {
+      return null;
+    }
+    current = next;
+  }
+  return null;
+}
+
 /** Validates an HTTPS URL strictly hosted on GitHub raw or jsDelivr GitHub CDN. */
 export function isAllowedGitHubCdnUrl(rawUrl: string, allowedExts?: readonly string[]): boolean {
   if (rawUrl.includes('..') || rawUrl.includes('\\')) return false;
+  if (/%2e|%2f|%5c/i.test(rawUrl)) return false;
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -172,15 +218,17 @@ export function isAllowedGitHubCdnUrl(rawUrl: string, allowedExts?: readonly str
     return false;
   }
   if (parsed.protocol !== 'https:') return false;
-  if (parsed.hostname !== 'raw.githubusercontent.com' && parsed.hostname !== 'cdn.jsdelivr.net') {
-    return false;
-  }
+  if (parsed.username !== '' || parsed.password !== '' || parsed.port !== '') return false;
+  if (!ALLOWED_GITHUB_CDN_ORIGINS.has(parsed.origin)) return false;
   if (parsed.hostname === 'cdn.jsdelivr.net' && !parsed.pathname.startsWith('/gh/')) {
     return false;
   }
-  if (parsed.pathname.includes('..') || parsed.pathname.includes('\\')) return false;
+  const rawAfterOrigin = rawUrl.slice(parsed.origin.length).split(/[?#]/, 1)[0];
+  if (rawAfterOrigin.includes('/./')) return false;
+  const decodedPathname = decodeSafeCdnPathname(parsed.pathname);
+  if (!decodedPathname) return false;
   if (allowedExts && allowedExts.length > 0) {
-    const lower = parsed.pathname.toLowerCase();
+    const lower = decodedPathname.toLowerCase();
     if (!allowedExts.some((ext) => lower.endsWith(ext))) return false;
   }
   return true;

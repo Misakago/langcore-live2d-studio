@@ -11,7 +11,6 @@ import {
   parseAccessoryAnchor,
   sanitizeAccessoryName,
   type AccessoryAnchor,
-  type AccessoryItem,
   type AccessoryPlacement,
 } from './accessoryProtocol.ts';
 import { isAllowedRemoteAccessoryUrl } from './githubAccessoryRepo.ts';
@@ -77,10 +76,6 @@ export function accessoryPartId(anchor: AccessoryAnchor, key: string): string {
   return `prop_user_${safe}`;
 }
 
-export function isUserAccessoryPartId(partId: string): boolean {
-  return partId.startsWith('prop_user_') || partId.startsWith('badge_user_');
-}
-
 export function accessoryPartGeometry(
   rig: RigFrame,
   worn: Pick<WornAccessory, 'anchor' | 'placement' | 'width' | 'height'>
@@ -139,16 +134,46 @@ export function augmentRigManifest(base: ParsedRigManifest, worn: readonly WornA
   };
 }
 
-export function wornFromLibraryItem(item: AccessoryItem): WornAccessory {
+/** Live placement edits bypass texture loading. Capture them with the URLs that actually loaded. */
+export function snapshotRigForExport(
+  base: ParsedRigManifest,
+  loaded: ParsedRigManifest,
+  worn: readonly WornAccessory[]
+): ParsedRigManifest {
+  if (loaded === base || !worn.length) return base;
+  const current = new Map(worn.map((item) => [accessoryPartId(item.anchor, item.key), item]));
+  const accessories = loaded.parts.slice(base.parts.length).flatMap((part) => {
+    const item = current.get(part.id);
+    return item ? [{ ...item, src: part.src }] : [];
+  });
+  return augmentRigManifest(base, accessories);
+}
+
+/** Generates a random 16-hex-char accessory key matching `KEY_PATTERN`. */
+export function generateLocalAccessoryKey(): string {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+    const bytes = new Uint8Array(8);
+    cryptoApi.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  let out = '';
+  for (let i = 0; i < 16; i++) {
+    out += Math.floor(Math.random() * 16).toString(16);
+  }
+  return out;
+}
+
+/** Clamps oversized natural image dimensions proportionally to `ACCESSORY_LIMITS.maxDimension`. */
+export function fitAccessoryDimensions(item: WornAccessory): WornAccessory {
+  // Geometry uses the stored aspect ratio. Fit both image dimensions with one scale.
+  const longest = Math.max(item.width, item.height);
+  if (longest <= ACCESSORY_LIMITS.maxDimension) return item;
+  const scale = ACCESSORY_LIMITS.maxDimension / longest;
   return {
-    key: item.id,
-    libraryId: item.id,
-    name: item.name,
-    anchor: item.anchor,
-    placement: normalizePlacement(item.placement),
-    src: accessoryImageUrl(item.id),
-    width: item.width,
-    height: item.height,
+    ...item,
+    width: Math.max(1, Math.round(item.width * scale)),
+    height: Math.max(1, Math.round(item.height * scale)),
   };
 }
 
@@ -156,7 +181,7 @@ export function wornFromLibraryItem(item: AccessoryItem): WornAccessory {
 export function wearAccessory(worn: readonly WornAccessory[], next: WornAccessory): WornAccessory[] | null {
   const without = worn.filter((w) => w.key !== next.key);
   if (without.length >= MAX_WORN_ACCESSORIES) return null;
-  return [...without, next];
+  return [...without, fitAccessoryDimensions(next)];
 }
 
 /** Persists remote GitHub accessories (and legacy library IDs); local blob drafts stay in memory. */

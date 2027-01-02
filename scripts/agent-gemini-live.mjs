@@ -9,7 +9,7 @@
  *
  * Environment variables:
  *   GEMINI_API_KEY       Required. Your Gemini API key (never committed to source).
- *   AGENT_DRIVER_URL     Optional. Local Studio bridge URL (default: http://127.0.0.1:5173).
+ *   AGENT_DRIVER_URL     Optional. Local Studio bridge URL (default: http://127.0.0.1:5179).
  *   GEMINI_LIVE_MODEL    Optional. Bidi model name (default: models/gemini-2.5-flash-native-audio-latest).
  *   GEMINI_VOICE         Optional. Prebuilt voice name (default: Aoede).
  *   GEMINI_WS_BASE_URL   Optional. Custom WebSocket base URL for compatible proxies.
@@ -21,11 +21,56 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
-const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:5173';
+const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:5179';
 const DEFAULT_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-latest';
 const DEFAULT_VOICE = 'Aoede';
 const DEFAULT_WS_BASE =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+export const BRIDGE_TIMEOUT_MS = 15_000;
+export const BRIDGE_REFRESH_TIMEOUT_MS = 1_500;
+export const DEFAULT_MAX_PCM_BYTES = 16 * 1024 * 1024;
+export const DEFAULT_MAX_TRANSCRIPT_CHARS = 32_768;
+export const DEFAULT_TURN_IDLE_TIMEOUT_MS = 30_000;
+export const DEFAULT_TURN_MAX_TIMEOUT_MS = 120_000;
+export const DEFAULT_BRIDGE_CAPABILITIES = Object.freeze({
+  role: 'studio',
+  characterId: 'avatar',
+  expressions: Object.freeze(['default', 'happy', 'surprised']),
+  props: Object.freeze([]),
+});
+
+export function normalizeBridgeCapabilities(raw) {
+  const expressions =
+    Array.isArray(raw?.expressions) && raw.expressions.length > 0
+      ? raw.expressions
+      : [...DEFAULT_BRIDGE_CAPABILITIES.expressions];
+  const props = Array.isArray(raw?.props) ? raw.props : [];
+  return {
+    role: typeof raw?.role === 'string' && raw.role ? raw.role : DEFAULT_BRIDGE_CAPABILITIES.role,
+    characterId:
+      typeof raw?.characterId === 'string' && raw.characterId
+        ? raw.characterId
+        : DEFAULT_BRIDGE_CAPABILITIES.characterId,
+    expressions,
+    props,
+  };
+}
+
+export function formatBridgeToolResponse(applied) {
+  if (applied?.ok) {
+    return { ok: true, status: applied.status };
+  }
+  const explicitError =
+    typeof applied?.data?.error === 'string'
+      ? applied.data.error.trim()
+      : applied?.data?.error;
+  const error =
+    explicitError ||
+    (typeof applied?.data?.raw === 'string' && applied.data.raw.trim()
+      ? applied.data.raw.trim()
+      : `Bridge returned HTTP ${applied?.status ?? 'error'}`);
+  return { ok: false, status: applied?.status, error };
+}
 
 export function normalizeModelName(rawModel) {
   const trimmed = String(rawModel || DEFAULT_LIVE_MODEL).trim();
@@ -127,7 +172,7 @@ function printHelp() {
   console.log(`LangCore Live2D Studio — Gemini Live Example Bridge
 
 Usage:
-  GEMINI_API_KEY="<your-key>" npm run agent:gemini-live
+  GEMINI_API_KEY="<your-key>" pnpm run agent:gemini-live
 
 Environment variables:
   GEMINI_API_KEY       Required. Gemini API key (never hardcode or commit).
@@ -141,22 +186,146 @@ Interactive commands:
   <message>            Send a message; avatar updates expression/props and speaks live.
   /stop                Immediately interrupt current speech and flush queue (barge-in).
   /status              Print current /api/agent/status summary.
+  /refresh             Re-probe connected Live2D client capabilities.
   /quit                Close session and exit.
 `);
 }
 
-async function callBridge(baseUrl, method, pathname, body) {
-  const res = await fetch(`${baseUrl}${pathname}`, {
+let bridgeMutationChain = Promise.resolve();
+
+async function fetchBridge(baseUrl, method, pathname, body, timeoutMs = BRIDGE_TIMEOUT_MS) {
+  const init = {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  };
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    init.signal = AbortSignal.timeout(timeoutMs);
+  }
+  const res = await fetch(`${baseUrl}${pathname}`, init);
   const text = await res.text();
   try {
     return { ok: res.ok, status: res.status, data: JSON.parse(text) };
   } catch {
     return { ok: res.ok, status: res.status, data: { raw: text } };
   }
+}
+
+function callBridge(baseUrl, method, pathname, body, timeoutMs = BRIDGE_TIMEOUT_MS) {
+  if (method === 'GET' || method === 'HEAD') {
+    return fetchBridge(baseUrl, method, pathname, body, timeoutMs);
+  }
+  const task = bridgeMutationChain.then(() =>
+    fetchBridge(baseUrl, method, pathname, body, timeoutMs)
+  );
+  bridgeMutationChain = task.catch(() => undefined);
+  return task;
+}
+
+export function createServerContentProcessor({
+  sendBridge,
+  onFinishTurn,
+  log = (msg) => console.log(msg),
+  maxPcmBytes = DEFAULT_MAX_PCM_BYTES,
+  maxTranscriptChars = DEFAULT_MAX_TRANSCRIPT_CHARS,
+}) {
+  let pcmChunks = [];
+  let pcmBytes = 0;
+  let pcmTruncated = false;
+  let transcript = '';
+  let transcriptTruncated = false;
+
+  function reset() {
+    pcmChunks = [];
+    pcmBytes = 0;
+    pcmTruncated = false;
+    transcript = '';
+    transcriptTruncated = false;
+  }
+
+  async function handleServerContent(sc) {
+    if (!sc || typeof sc !== 'object') return;
+
+    if (sc.interrupted) {
+      reset();
+      try {
+        await sendBridge('POST', '/api/agent/interrupt', { resetState: false });
+      } finally {
+        onFinishTurn();
+      }
+      return;
+    }
+
+    if (sc.modelTurn?.parts) {
+      for (const part of sc.modelTurn.parts) {
+        if (part.inlineData?.data) {
+          const buf = Buffer.from(part.inlineData.data, 'base64');
+          const remaining = maxPcmBytes - pcmBytes;
+          if (remaining > 0) {
+            if (buf.length <= remaining) {
+              pcmChunks.push(buf);
+              pcmBytes += buf.length;
+            } else {
+              pcmChunks.push(buf.subarray(0, remaining));
+              pcmBytes += remaining;
+              if (!pcmTruncated) {
+                pcmTruncated = true;
+                log(`  [Warning]: PCM buffer reached ${maxPcmBytes} bytes cap; truncating audio.`);
+              }
+            }
+          } else if (!pcmTruncated) {
+            pcmTruncated = true;
+            log(`  [Warning]: PCM buffer reached ${maxPcmBytes} bytes cap; truncating audio.`);
+          }
+        }
+      }
+    }
+
+    if (sc.outputTranscription?.text) {
+      const remainingChars = maxTranscriptChars - transcript.length;
+      if (remainingChars > 0) {
+        const piece = String(sc.outputTranscription.text);
+        if (piece.length <= remainingChars) {
+          transcript += piece;
+        } else {
+          transcript += piece.slice(0, remainingChars);
+          if (!transcriptTruncated) {
+            transcriptTruncated = true;
+            log(`  [Warning]: Transcript reached ${maxTranscriptChars} chars cap; truncating text.`);
+          }
+        }
+      } else if (!transcriptTruncated) {
+        transcriptTruncated = true;
+        log(`  [Warning]: Transcript reached ${maxTranscriptChars} chars cap; truncating text.`);
+      }
+    }
+
+    if (sc.turnComplete) {
+      const chunks = pcmChunks;
+      const spokenText = transcript.trim();
+      reset();
+      try {
+        if (chunks.length > 0) {
+          const wav = pcm16ToWav(Buffer.concat(chunks), 24000);
+          log(`  [Avatar]: ${spokenText || '(audio clip)'}`);
+          await sendBridge('POST', '/api/agent/perform', {
+            mode: 'queue',
+            speech: {
+              text: spokenText,
+              audioBase64: wav.toString('base64'),
+              audioMime: 'audio/wav',
+            },
+          });
+        } else if (spokenText) {
+          log(`  [Avatar]: ${spokenText}`);
+        }
+      } finally {
+        onFinishTurn();
+      }
+    }
+  }
+
+  return { reset, handleServerContent };
 }
 
 async function main() {
@@ -176,30 +345,93 @@ async function main() {
   const voice = (process.env.GEMINI_VOICE || DEFAULT_VOICE).trim() || DEFAULT_VOICE;
   const wsBase = (process.env.GEMINI_WS_BASE_URL || DEFAULT_WS_BASE).trim();
 
-  const statusResp = await callBridge(bridgeUrl, 'GET', '/api/agent/status');
-  if (!statusResp.ok || !statusResp.data?.connectedClients) {
-    console.error(
-      `No Live2D client connected at ${bridgeUrl}. Start "npm run dev" and open Studio (or Desktop Pet) first.`
-    );
-    process.exit(1);
+  let activeCapabilities = normalizeBridgeCapabilities(null);
+  let bridgeConnected = false;
+
+  async function refreshCapabilities({ silent = false, timeoutMs = BRIDGE_REFRESH_TIMEOUT_MS } = {}) {
+    try {
+      const statusResp = await callBridge(bridgeUrl, 'GET', '/api/agent/status', undefined, timeoutMs);
+      const clients = Array.isArray(statusResp.data?.clients) ? statusResp.data.clients : [];
+      if (statusResp.ok && statusResp.data?.connectedClients && clients.length > 0) {
+        const picked = clients.find((c) => c && c.primary) || clients[0];
+        const wasConnected = bridgeConnected;
+        activeCapabilities = normalizeBridgeCapabilities(picked);
+        bridgeConnected = true;
+        if (!wasConnected || !silent) {
+          console.log(
+            `[Bridge] Connected to ${activeCapabilities.role} (character=${activeCapabilities.characterId}, expressions=${activeCapabilities.expressions.length}, props=${activeCapabilities.props.length})`
+          );
+        }
+        return { connected: true, capabilities: activeCapabilities };
+      }
+      bridgeConnected = false;
+      if (!silent) {
+        console.warn(
+          `[Bridge Warning] No Live2D client connected at ${bridgeUrl}; running in degraded audio/text mode.`
+        );
+      }
+      return { connected: false, capabilities: activeCapabilities };
+    } catch (err) {
+      bridgeConnected = false;
+      if (!silent) {
+        console.warn(
+          `[Bridge Warning] Unable to reach ${bridgeUrl} (${err instanceof Error ? err.message : String(err)}); running in degraded audio/text mode.`
+        );
+      }
+      return { connected: false, capabilities: activeCapabilities };
+    }
   }
 
-  const primary =
-    statusResp.data.clients.find((c) => c.primary) || statusResp.data.clients[0];
-  console.log(
-    `[Bridge] Connected to ${primary.role} (character=${primary.characterId}, expressions=${primary.expressions.length}, props=${primary.props.length})`
-  );
+  await refreshCapabilities({ silent: false, timeoutMs: BRIDGE_TIMEOUT_MS });
 
   const wsUrl = `${wsBase}?key=${encodeURIComponent(apiKey)}`;
   const ws = new WebSocket(wsUrl);
 
-  let pcmChunks = [];
-  let transcript = '';
   let pendingTurnResolve = null;
+  let turnIdleTimer = null;
+  let turnMaxTimer = null;
+  let wsMessageChain = Promise.resolve();
+  let sessionClosed = false;
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 
+  function clearTurnTimers() {
+    if (turnIdleTimer !== null) {
+      clearTimeout(turnIdleTimer);
+      turnIdleTimer = null;
+    }
+    if (turnMaxTimer !== null) {
+      clearTimeout(turnMaxTimer);
+      turnMaxTimer = null;
+    }
+  }
+
+  function refreshTurnIdleTimer() {
+    if (!pendingTurnResolve) return;
+    if (turnIdleTimer !== null) clearTimeout(turnIdleTimer);
+    turnIdleTimer = setTimeout(() => {
+      turnIdleTimer = null;
+      if (pendingTurnResolve) {
+        console.error('[Turn Timeout] No response activity from Gemini Live; ending turn.');
+        finishTurn();
+      }
+    }, DEFAULT_TURN_IDLE_TIMEOUT_MS);
+  }
+
+  function armTurnTimers() {
+    clearTurnTimers();
+    refreshTurnIdleTimer();
+    turnMaxTimer = setTimeout(() => {
+      turnMaxTimer = null;
+      if (pendingTurnResolve) {
+        console.error('[Turn Timeout] Turn exceeded maximum duration; ending turn.');
+        finishTurn();
+      }
+    }, DEFAULT_TURN_MAX_TIMEOUT_MS);
+  }
+
   function finishTurn() {
+    clearTurnTimers();
     if (pendingTurnResolve) {
       const resolve = pendingTurnResolve;
       pendingTurnResolve = null;
@@ -207,70 +439,161 @@ async function main() {
     }
   }
 
+  function closeSession() {
+    if (sessionClosed) return;
+    sessionClosed = true;
+    finishTurn();
+    rl.close();
+  }
+
+  rl.on('close', () => {
+    sessionClosed = true;
+    finishTurn();
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+      ws.close();
+    }
+  });
+
+  const serverContentProcessor = createServerContentProcessor({
+    sendBridge: (method, pathname, body) => callBridge(bridgeUrl, method, pathname, body),
+    onFinishTurn: finishTurn,
+  });
+
   function promptUser() {
+    if (sessionClosed) return;
     rl.question('\nYou > ', async (rawInput) => {
+      if (sessionClosed) return;
       const text = rawInput.trim();
       if (!text) return promptUser();
 
       if (text === '/quit' || text === '/exit') {
-        ws.close();
-        rl.close();
+        closeSession();
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close();
+        }
         return;
       }
 
-      if (text === '/stop') {
-        await callBridge(bridgeUrl, 'POST', '/api/agent/interrupt', { resetState: true });
-        console.log('  [Interrupted]');
-        return promptUser();
-      }
+      try {
+        if (text === '/stop') {
+          await callBridge(bridgeUrl, 'POST', '/api/agent/interrupt', { resetState: true });
+          console.log('  [Interrupted]');
+          if (!sessionClosed) promptUser();
+          return;
+        }
 
-      if (text === '/status') {
-        const latest = await callBridge(bridgeUrl, 'GET', '/api/agent/status');
-        console.log(JSON.stringify(latest.data, null, 2));
-        return promptUser();
-      }
+        if (text === '/status') {
+          const latest = await callBridge(bridgeUrl, 'GET', '/api/agent/status');
+          console.log(JSON.stringify(latest.data, null, 2));
+          if (!sessionClosed) promptUser();
+          return;
+        }
 
-      await callBridge(bridgeUrl, 'POST', '/api/agent/state', { state: 'thinking' });
-      pcmChunks = [];
-      transcript = '';
-      const turnDone = new Promise((resolve) => {
-        pendingTurnResolve = resolve;
-      });
-      ws.send(
-        JSON.stringify({
-          clientContent: {
-            turns: [{ role: 'user', parts: [{ text }] }],
-            turnComplete: true,
-          },
-        })
-      );
-      await turnDone;
-      promptUser();
+        if (text === '/refresh') {
+          const refreshed = await refreshCapabilities({ silent: false, timeoutMs: BRIDGE_TIMEOUT_MS });
+          console.log(
+            JSON.stringify(
+              {
+                connected: refreshed.connected,
+                capabilities: refreshed.capabilities,
+              },
+              null,
+              2
+            )
+          );
+          if (!sessionClosed) promptUser();
+          return;
+        }
+
+        if (!bridgeConnected) {
+          await refreshCapabilities({ silent: true, timeoutMs: BRIDGE_REFRESH_TIMEOUT_MS });
+        }
+
+        if (bridgeConnected) {
+          try {
+            const stateResp = await callBridge(
+              bridgeUrl,
+              'POST',
+              '/api/agent/state',
+              { state: 'thinking' },
+              BRIDGE_REFRESH_TIMEOUT_MS
+            );
+            if (!stateResp.ok) {
+              console.warn(
+                `[Bridge Warning] Failed to set thinking state (HTTP ${stateResp.status}).`
+              );
+            }
+          } catch (err) {
+            bridgeConnected = false;
+            console.warn(
+              `[Bridge Warning] Bridge unavailable while setting thinking state (${err instanceof Error ? err.message : String(err)}); continuing turn.`
+            );
+          }
+        }
+
+        if (sessionClosed) return;
+        if (ws.readyState === WebSocket.CONNECTING) {
+          console.warn('[Live WS] Connection is still opening; please retry in a moment.');
+          promptUser();
+          return;
+        }
+        if (ws.readyState !== WebSocket.OPEN) {
+          console.error('[Live WS] Connection is not open; closing session.');
+          closeSession();
+          return;
+        }
+        serverContentProcessor.reset();
+        const turnDone = new Promise((resolve) => {
+          pendingTurnResolve = resolve;
+        });
+        armTurnTimers();
+        ws.send(
+          JSON.stringify({
+            clientContent: {
+              turns: [{ role: 'user', parts: [{ text }] }],
+              turnComplete: true,
+            },
+          })
+        );
+        await turnDone;
+      } catch (err) {
+        finishTurn();
+        console.error('[Bridge Error]', err instanceof Error ? err.message : String(err));
+      }
+      if (!sessionClosed) {
+        promptUser();
+      }
     });
   }
 
   ws.on('open', () => {
-    ws.send(
-      JSON.stringify({
-        setup: {
-          model,
-          systemInstruction: {
-            parts: [{ text: buildSystemPrompt(primary, process.env.AGENT_SYSTEM_PROMPT) }],
-          },
-          tools: [buildControlAvatarTool(primary)],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+    if (sessionClosed || ws.readyState !== WebSocket.OPEN) return;
+    try {
+      ws.send(
+        JSON.stringify({
+          setup: {
+            model,
+            systemInstruction: {
+              parts: [{ text: buildSystemPrompt(activeCapabilities, process.env.AGENT_SYSTEM_PROMPT) }],
             },
+            tools: [buildControlAvatarTool(activeCapabilities)],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+              },
+            },
+            outputAudioTranscription: {},
           },
-          outputAudioTranscription: {},
-        },
-      })
-    );
+        })
+      );
+    } catch (err) {
+      console.error('[Live WS Error]', err instanceof Error ? err.message : String(err));
+      closeSession();
+    }
   });
 
-  ws.on('message', async (raw) => {
+  ws.on('message', (raw) => {
     let msg;
     try {
       msg = JSON.parse(raw.toString('utf8'));
@@ -284,75 +607,64 @@ async function main() {
       return;
     }
 
-    if (msg.toolCall?.functionCalls) {
-      const responses = [];
-      for (const fc of msg.toolCall.functionCalls) {
-        console.log(`  [Tool] ${fc.name}:`, JSON.stringify(fc.args));
+    if (msg.toolCall?.functionCalls || msg.serverContent) {
+      refreshTurnIdleTimer();
+    }
+
+    wsMessageChain = wsMessageChain.then(async () => {
+      if (sessionClosed) return;
+      if (msg.toolCall?.functionCalls) {
+        const responses = [];
+        for (const fc of msg.toolCall.functionCalls) {
+          console.log(`  [Tool] ${fc.name}:`, JSON.stringify(fc.args));
+          try {
+            const applied = await callBridge(bridgeUrl, 'POST', '/api/agent/state', fc.args);
+            responses.push({
+              id: fc.id,
+              name: fc.name,
+              response: formatBridgeToolResponse(applied),
+            });
+          } catch (err) {
+            bridgeConnected = false;
+            responses.push({
+              id: fc.id,
+              name: fc.name,
+              response: { ok: false, error: err instanceof Error ? err.message : String(err) },
+            });
+          }
+        }
+        if (!sessionClosed && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+          } catch (err) {
+            console.error('[Live WS Error]', err instanceof Error ? err.message : String(err));
+            closeSession();
+          }
+        }
+        return;
+      }
+
+      if (msg.serverContent) {
         try {
-          const applied = await callBridge(bridgeUrl, 'POST', '/api/agent/state', fc.args);
-          responses.push({
-            id: fc.id,
-            name: fc.name,
-            response: { ok: applied.ok, status: applied.status },
-          });
+          await serverContentProcessor.handleServerContent(msg.serverContent);
         } catch (err) {
-          responses.push({
-            id: fc.id,
-            name: fc.name,
-            response: { ok: false, error: err instanceof Error ? err.message : String(err) },
-          });
+          console.error('[Bridge Error]', err instanceof Error ? err.message : String(err));
         }
       }
-      ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
-      return;
-    }
-
-    const sc = msg.serverContent;
-    if (sc?.interrupted) {
-      pcmChunks = [];
-      transcript = '';
-      await callBridge(bridgeUrl, 'POST', '/api/agent/interrupt', { resetState: false });
-      finishTurn();
-      return;
-    }
-
-    if (sc?.modelTurn?.parts) {
-      for (const part of sc.modelTurn.parts) {
-        if (part.inlineData?.data) {
-          pcmChunks.push(Buffer.from(part.inlineData.data, 'base64'));
-        }
-      }
-    }
-
-    if (sc?.outputTranscription?.text) {
-      transcript += sc.outputTranscription.text;
-    }
-
-    if (sc?.turnComplete && pcmChunks.length > 0) {
-      const wav = pcm16ToWav(Buffer.concat(pcmChunks), 24000);
-      const spokenText = transcript.trim();
-      pcmChunks = [];
-      transcript = '';
-
-      console.log(`  [Avatar]: ${spokenText || '(audio clip)'}`);
-      await callBridge(bridgeUrl, 'POST', '/api/agent/perform', {
-        mode: 'queue',
-        speech: {
-          text: spokenText,
-          audioBase64: wav.toString('base64'),
-          audioMime: 'audio/wav',
-        },
-      });
-      finishTurn();
-    }
+    }).catch((err) => {
+      console.error('[Bridge Error]', err instanceof Error ? err.message : String(err));
+    });
   });
 
   ws.on('error', (err) => {
     console.error('[Live WS Error]', err.message);
+    if (ws.readyState !== WebSocket.OPEN) {
+      closeSession();
+    }
   });
 
   ws.on('close', () => {
-    rl.close();
+    closeSession();
   });
 }
 

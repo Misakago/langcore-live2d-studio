@@ -1,7 +1,10 @@
+import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Download, Eraser, Pencil, SquareDashedMousePointer, Trash2, Undo2, X } from 'lucide-react';
-import type { Locale } from '../i18n/translations';
+import { useI18n, type Locale } from '../i18n/translations';
+import { REGION_FEEDBACK_BUTTON_LABEL } from './regionFeedbackLabels';
+import { PromptDialog } from './PromptDialog';
 import { PARAM_DEFINITIONS, type Live2DPartMeta, type ParamValues, type RigManifest } from '../types/live2d';
 
 /**
@@ -59,6 +62,7 @@ interface Note {
 }
 
 interface RegionFeedbackProps {
+  mobile: boolean;
   active: boolean;
   onClose: () => void;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
@@ -98,7 +102,7 @@ interface FeedbackCopy {
 
 export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
   'zh-CN': {
-    button: '框选提意见',
+    button: REGION_FEEDBACK_BUTTON_LABEL['zh-CN'],
     hint: '在模型上拖一个框，圈出有问题的地方（滚轮缩放，Esc 退出）',
     hintMore: '继续拖框再加一处 · 点已有的框切换 · 滚轮缩放',
     title: (n) => `修改意见 · 共 ${n} 处`,
@@ -121,7 +125,7 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     pasteTip: '文字和图一次复制好，粘贴一下就行。有的输入框只收其中一样，图里已经写全了每处的意见和部件。',
   },
   'zh-TW': {
-    button: '框選提意見',
+    button: REGION_FEEDBACK_BUTTON_LABEL['zh-TW'],
     hint: '在模型上拖一個框，圈出有問題的地方（滾輪縮放，Esc 退出）',
     hintMore: '繼續拖框再加一處 · 點已有的框切換 · 滾輪縮放',
     title: (n) => `修改意見 · 共 ${n} 處`,
@@ -144,7 +148,7 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     pasteTip: '文字和圖一次複製好，貼一下就行。有的輸入框只收其中一樣，圖裡已經寫全了每處的意見和部件。',
   },
   en: {
-    button: 'Box feedback',
+    button: REGION_FEEDBACK_BUTTON_LABEL.en,
     hint: 'Drag a box over the part that looks wrong (wheel to zoom, Esc to exit)',
     hintMore: 'Drag again to add another · click a box to switch · wheel to zoom',
     title: (n) => `Feedback · ${n} region${n === 1 ? '' : 's'}`,
@@ -167,7 +171,7 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     pasteTip: 'Text and image are copied together, so one paste is enough. Some inputs keep only one of them; the image spells out every note and part.',
   },
   ja: {
-    button: '範囲フィードバック',
+    button: REGION_FEEDBACK_BUTTON_LABEL.ja,
     hint: '気になる部分をドラッグで囲んでください（ホイールで拡大、Esc で終了）',
     hintMore: 'もう一度ドラッグで追加 · 枠をクリックで切替 · ホイールで拡大',
     title: (n) => `修正コメント · ${n} か所`,
@@ -190,7 +194,7 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     pasteTip: '文章と画像を同時にコピーするので、貼り付けは一回で済みます。片方しか受け取らない入力欄でも、画像に全コメントとパーツが書いてあります。',
   },
   ko: {
-    button: '영역 피드백',
+    button: REGION_FEEDBACK_BUTTON_LABEL.ko,
     hint: '문제가 있는 부분을 드래그해서 선택하세요 (휠로 확대, Esc 종료)',
     hintMore: '다시 드래그하면 추가 · 상자를 클릭해 전환 · 휠로 확대',
     title: (n) => `수정 의견 · ${n}곳`,
@@ -228,7 +232,7 @@ interface SidebarCopy {
 
 const SIDEBAR_COPY: Record<Locale, SidebarCopy> = {
   'zh-CN': {
-    empty: '还没有框选。在模型上拖一个框，这里会列出你圈过的每一处。',
+    empty: '在模型上拖框，写下修改意见，再复制图文给 AI。不会自动发送。',
     save: '保存图片',
     toolBox: '框选',
     toolPen: '红笔',
@@ -239,7 +243,7 @@ const SIDEBAR_COPY: Record<Locale, SidebarCopy> = {
     clearStrokes: '擦掉全部笔迹',
   },
   'zh-TW': {
-    empty: '還沒有框選。在模型上拖一個框，這裡會列出你圈過的每一處。',
+    empty: '在模型上拖框，寫下修改意見，再複製圖文給 AI。不會自動傳送。',
     save: '儲存圖片',
     toolBox: '框選',
     toolPen: '紅筆',
@@ -250,7 +254,7 @@ const SIDEBAR_COPY: Record<Locale, SidebarCopy> = {
     clearStrokes: '擦掉全部筆跡',
   },
   en: {
-    empty: 'Nothing boxed yet. Drag a box on the model and every region you mark is listed here.',
+    empty: 'Drag a box on the model and write a note. Copy it with the image to an AI chat. Nothing is sent automatically.',
     save: 'Save image',
     toolBox: 'Box',
     toolPen: 'Red pen',
@@ -261,7 +265,7 @@ const SIDEBAR_COPY: Record<Locale, SidebarCopy> = {
     clearStrokes: 'Erase all strokes',
   },
   ja: {
-    empty: 'まだ範囲がありません。モデル上をドラッグすると、囲んだ場所がここに並びます。',
+    empty: 'モデル上をドラッグで囲み、コメントを書いて画像と一緒にコピーします。外部には自動送信されません。',
     save: '画像を保存',
     toolBox: '範囲',
     toolPen: '赤ペン',
@@ -272,7 +276,7 @@ const SIDEBAR_COPY: Record<Locale, SidebarCopy> = {
     clearStrokes: '線をすべて消す',
   },
   ko: {
-    empty: '아직 선택한 영역이 없습니다. 모델 위를 드래그하면 여기에 목록으로 표시됩니다.',
+    empty: '모델 위를 드래그해 영역을 선택하고 의견을 적으세요. 이미지와 함께 복사해 AI에 직접 전달할 수 있어요.',
     save: '이미지 저장',
     toolBox: '영역',
     toolPen: '빨간 펜',
@@ -834,29 +838,9 @@ function buildContactSheet(input: {
   return sheet;
 }
 
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-}
-
 export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   active,
+  mobile,
   onClose,
   canvasRef,
   manifest,
@@ -873,7 +857,11 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   const nextIdRef = useRef(1);
   const [dragBox, setDragBox] = useState<{ l: number; t: number; r: number; b: number } | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [removedNotes, setRemovedNotes] = useState<Note[]>([]);
+  const panelRef = useRef<HTMLElement>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
+  const { t } = useI18n();
+  const [manualText, setManualText] = useState('');
   const [justCopied, setJustCopied] = useState<'all' | null>(null);
   const [hoverId, setHoverId] = useState<number | null>(null);
   const [tool, setTool] = useState<'box' | 'pen'>('box');
@@ -913,18 +901,20 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
 
   // A new character invalidates every box (different canvas, different parts).
   useEffect(() => {
+    setRemovedNotes([]);
     clearAll();
   }, [manifest?.packId, clearAll]);
 
   useEffect(() => {
     if (!active) {
+      setManualText('');
       dragRef.current = null;
       setDragBox(null);
       return;
     }
     const onResize = () => bumpLayout((n) => n + 1);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open]')) return;
       e.stopPropagation();
       e.preventDefault();
       onClose();
@@ -936,6 +926,29 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
       window.removeEventListener('keydown', onKey, true);
     };
   }, [active, onClose]);
+
+  useEffect(() => {
+    if (!active || !mobile) return;
+    const viewport = window.visualViewport;
+    const panel = panelRef.current;
+    if (!viewport || !panel) return;
+    const adjust = () => {
+      // When a soft keyboard covers the bottom, keep the editor inside the visible viewport.
+      const keyboard = Math.max(0, innerHeight - viewport.offsetTop - viewport.height);
+      panel.style.setProperty('--keyboard-offset', keyboard + 'px');
+      panel.style.setProperty('--visible-height', viewport.height + 'px');
+      if (keyboard > 60 && document.activeElement instanceof HTMLTextAreaElement) {
+        document.activeElement.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    adjust();
+    viewport.addEventListener('resize', adjust);
+    viewport.addEventListener('scroll', adjust);
+    return () => {
+      viewport.removeEventListener('resize', adjust);
+      viewport.removeEventListener('scroll', adjust);
+    };
+  }, [active, mobile]);
 
   const patchNote = useCallback((id: number, patch: Partial<Note>) => {
     setNotes((prev) => prev.map((note) => (note.id === id ? { ...note, ...patch } : note)));
@@ -1077,12 +1090,14 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
       params: { ...getParams() },
       zoom: view.zoom,
     };
+    setRemovedNotes([]);
     setNotes((prev) => [...prev, note]);
     setActiveId(id);
     void measureHitParts(manifest, box).then((hits) => patchNote(id, { hits }));
   };
 
   const removeNote = (id: number) => {
+    setRemovedNotes(notes.filter((note) => note.id === id));
     const rest = notes.filter((note) => note.id !== id);
     setNotes((prev) => prev.filter((note) => note.id !== id));
     if (activeId === id) setActiveId(rest.length ? rest[rest.length - 1].id : null);
@@ -1097,6 +1112,12 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   const ensureComplete = (): boolean => {
     const missing = notes.findIndex((note) => !note.comment.trim());
     if (missing < 0) return true;
+    const noteId = notes[missing].id;
+    requestAnimationFrame(() => {
+      const field = document.getElementById(`region-note-${noteId}`)?.querySelector('textarea');
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: 'center' });
+    });
     setActiveId(notes[missing].id);
     onToast(copy.needComment(missing + 1));
     return false;
@@ -1123,15 +1144,22 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
       }
     }
     const ok = await copyTextToClipboard(text);
-    onToast(ok ? copy.copiedTextOnly : copy.failed);
-    if (ok) flashCopied('all');
+    if (ok) {
+      onToast(copy.copiedTextOnly);
+      flashCopied('all');
+    } else {
+      setManualText(text);
+    }
   };
 
   const handleDownload = async () => {
     if (!manifest || notes.length === 0 || !ensureComplete()) return;
     const sheet = buildContactSheet({ manifest, characterName, notes, locale });
     const blob = sheet ? await canvasToBlob(sheet) : null;
-    if (!blob) return;
+    if (!blob) {
+      onToast(copy.failed);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1178,13 +1206,19 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   return (
     <>
       <div
+        data-feedback-canvas
         ref={overlayRef}
         className="absolute inset-0 z-[15] touch-none select-none"
         style={{ cursor: 'crosshair' }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={() => {
+          dragRef.current = null;
+          strokeRef.current = null;
+          setDragBox(null);
+          setLiveStroke(null);
+        }}
         onMouseDown={stop}
         onMouseMove={stop}
         onDoubleClick={stop}
@@ -1260,9 +1294,10 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
 
       {createPortal(
         <aside
+          ref={panelRef}
           role="dialog"
           aria-label={copy.title(notes.length)}
-          className="fixed z-[60] rounded-[18px] flex flex-col overflow-hidden"
+          className="studio-feedback fixed z-[60] rounded-[18px] flex flex-col overflow-hidden"
           style={{
             left: 12,
             top: 76,
@@ -1286,10 +1321,21 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
               <h2 className="text-[13px] font-semibold leading-tight truncate">{copy.title(notes.length)}</h2>
             </div>
             <div className="flex items-center gap-1 shrink-0">
+              {removedNotes.length > 0 && (
+                <button type="button" aria-label={t.undo} data-tooltip={t.undo} style={softButton}
+                  className="md3-interactive grid size-8 place-items-center rounded-full cursor-pointer"
+                  onClick={() => {
+                    setNotes((prev) => [...prev, ...removedNotes].sort((a, b) => a.id - b.id));
+                    setActiveId(removedNotes[0].id);
+                    setRemovedNotes([]);
+                  }}>
+                  <Undo2 size={15} />
+                </button>
+              )}
               {notes.length > 0 && (
                 <button
                   type="button"
-                  onClick={clearAll}
+                  onClick={() => { setRemovedNotes(notes); clearAll(); }}
                   className="md3-interactive px-2 h-7 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer"
                   style={softButton}
                 >
@@ -1301,7 +1347,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label={copy.close}
-                title={copy.close}
+                data-tooltip={copy.close}
                 className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
                 style={softButton}
               >
@@ -1347,7 +1393,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto studio-scroll p-2.5 flex flex-col gap-2">
+          <div className="feedback-notes flex-1 overflow-y-auto overscroll-contain studio-scroll p-2.5 flex flex-col gap-2">
             {notes.length === 0 && (
               <div
                 className="rounded-[12px] px-3 py-6 text-center text-[12px] leading-relaxed"
@@ -1412,7 +1458,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                       type="button"
                       onClick={() => removeNote(note.id)}
                       aria-label={copy.remove}
-                      title={copy.remove}
+                      data-tooltip={copy.remove}
                       className="md3-interactive shrink-0 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer"
                       style={softButton}
                     >
@@ -1497,7 +1543,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                                 type="button"
                                 disabled={note.strokes.length === 0}
                                 onClick={() => patchNote(note.id, { strokes: note.strokes.slice(0, -1) })}
-                                title={side.undoStroke}
+                                data-tooltip={side.undoStroke}
                                 aria-label={side.undoStroke}
                                 className="md3-interactive shrink-0 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
                                 style={softButton}
@@ -1508,7 +1554,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                                 type="button"
                                 disabled={note.strokes.length === 0}
                                 onClick={() => patchNote(note.id, { strokes: [] })}
-                                title={side.clearStrokes}
+                                data-tooltip={side.clearStrokes}
                                 aria-label={side.clearStrokes}
                                 className="md3-interactive shrink-0 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
                                 style={softButton}
@@ -1521,16 +1567,17 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                       })()}
 
                       <textarea
-                        autoFocus
+                        autoFocus={!mobile}
+                        aria-label={copy.placeholder}
                         value={note.comment}
                         onChange={(e) => patchNote(note.id, { comment: e.target.value })}
                         onKeyDown={(e) => {
                           e.stopPropagation();
-                          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void handleCopyAll();
+                          if (!e.nativeEvent.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void handleCopyAll();
                         }}
                         placeholder={copy.placeholder}
-                        rows={4}
-                        className="w-full shrink-0 resize-y rounded-[10px] px-2.5 py-2 text-[12.5px] leading-relaxed outline-none"
+                        rows={mobile ? 3 : 4}
+                        className="w-full shrink-0 resize-y rounded-[10px] px-2.5 py-2 text-base lg:text-[13px] leading-relaxed focus-visible:outline-2 select-text"
                         style={{
                           background: 'var(--md-sys-color-surface)',
                           color: 'var(--md-sys-color-on-surface)',
@@ -1551,7 +1598,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                                   key={h.part.id}
                                   type="button"
                                   aria-pressed={!off}
-                                  title={`${h.part.id} · ${Math.round(h.boxShare * 100)}%`}
+                                  data-tooltip={`${h.part.id} · ${Math.round(h.boxShare * 100)}%`}
                                   onClick={() =>
                                     patchNote(note.id, {
                                       excluded: off
@@ -1605,7 +1652,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                 type="button"
                 disabled={notes.length === 0}
                 onClick={() => void handleDownload()}
-                title={copy.download}
+                data-tooltip={copy.download}
                 className="md3-interactive shrink-0 px-3 h-9 rounded-full text-[12px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-default"
                 style={softButton}
               >
@@ -1613,10 +1660,27 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                 <span>{side.save}</span>
               </button>
             </div>
-            <p className="text-[10.5px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">{copy.pasteTip}</p>
+            <p className="text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">{copy.pasteTip}</p>
           </div>
         </aside>,
         document.body
+      )}
+      {manualText && (
+        <PromptDialog titleId="feedback-manual-title" wide onClose={() => setManualText('')}>
+          <h2 id="feedback-manual-title" className="font-semibold">{t.manualPrompt}</h2>
+          <label className="text-sm">
+            {t.manualCopyText}
+            <textarea readOnly rows={6} value={manualText}
+              onClick={selectCopyField} onFocus={selectCopyField}
+              className="mt-2 w-full rounded-xl p-3 text-base lg:text-sm bg-[var(--md-sys-color-surface-container-high)]" />
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="min-h-11 rounded-full px-4 cursor-pointer"
+              onClick={() => setManualText('')}>{copy.close}</button>
+            <button type="button" className="min-h-11 rounded-full px-4 bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] cursor-pointer"
+              onClick={() => void handleDownload()}>{copy.download}</button>
+          </div>
+        </PromptDialog>
       )}
     </>
   );

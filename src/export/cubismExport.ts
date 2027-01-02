@@ -1,16 +1,19 @@
+import { compositeOver } from './psdComposite.ts';
 import type { Locale } from '../i18n/translations';
+import { listExpressionPresets } from '../characters/expressions.ts';
+import type { CharacterExpressionSpec } from '../characters/types.ts';
 import {
-  EXPRESSION_PRESETS,
   PARAM_DEFINITIONS,
   VOWEL_PRESETS,
   type ExpressionPreset,
   type Live2DPartMeta,
   type ParamDefinition,
   type RigManifest,
-} from '../types/live2d';
-import { buildKitPrompt, buildRiggingPrompt } from './cubismPrompt';
-import { writePsd, type PsdLayer } from './psdWriter';
-import { writeZip, type ZipEntry } from './zipWriter';
+} from '../types/live2d.ts';
+import { buildKitPrompt, buildRiggingPrompt } from './cubismRiggingPrompt.ts';
+import { buildPoseChecks } from './poseChecks.ts';
+import { writePsd, type PsdLayer } from './psdWriter.ts';
+import { writeZip, type ZipEntry } from './zipWriter.ts';
 
 /** Parameter ids that exist in Live2D's standard parameter list (driven by trackers out of the box). */
 const STANDARD_CUBISM_PARAMS = new Set<string>([
@@ -55,6 +58,8 @@ export interface ExportedPart {
   clipBy: string | null;
   /** True for parts the studio hides by default (props). The converter gives each a show / hide parameter. */
   hidden: boolean;
+  /** Rig opacity, before tracking or expression changes. */
+  opacity: number;
   suggestedMesh: { cols: number; rows: number };
 }
 
@@ -115,20 +120,24 @@ class StraightAlphaReader {
     const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     if (bitmap.width > maxSize || bitmap.height > maxSize) return null;
     const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    let out: Uint8Array | null = null;
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
-      out = new Uint8Array(bitmap.width * bitmap.height * 4);
+    if (!tex) return null;
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        return null;
+      }
+      const out = new Uint8Array(bitmap.width * bitmap.height * 4);
       gl.readPixels(0, 0, bitmap.width, bitmap.height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      return out;
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteTexture(tex);
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteTexture(tex);
-    return out;
   }
 
   dispose(): void {
@@ -146,34 +155,6 @@ function readViaCanvas(bitmap: ImageBitmap, width: number, height: number): Uint
   ctx.drawImage(bitmap, 0, 0, width, height);
   const data = ctx.getImageData(0, 0, width, height).data;
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-}
-
-/** Source-over composite of a straight-alpha layer onto a straight-alpha canvas. */
-function compositeOver(
-  dst: Uint8Array,
-  dstWidth: number,
-  dstHeight: number,
-  layer: PsdLayer
-): void {
-  const src = layer.rgba;
-  for (let y = 0; y < layer.height; y++) {
-    const dy = layer.top + y;
-    if (dy < 0 || dy >= dstHeight) continue;
-    for (let x = 0; x < layer.width; x++) {
-      const dx = layer.left + x;
-      if (dx < 0 || dx >= dstWidth) continue;
-      const si = (y * layer.width + x) * 4;
-      const sa = (src[si + 3] / 255) * layer.opacity;
-      if (sa <= 0) continue;
-      const di = (dy * dstWidth + dx) * 4;
-      const da = dst[di + 3] / 255;
-      const oa = sa + da * (1 - sa);
-      for (let c = 0; c < 3; c++) {
-        dst[di + c] = Math.round((src[si + c] * sa + dst[di + c] * da * (1 - sa)) / oa);
-      }
-      dst[di + 3] = Math.round(oa * 255);
-    }
-  }
 }
 
 function exportedParams(): ExportedParam[] {
@@ -194,10 +175,29 @@ function safeFileStem(id: string): string {
   return id.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'character';
 }
 
+/**
+ * Builds a ZIP path for an expression. Only characters that are unsafe in file names are replaced,
+ * so ids like `happy_2.0` or `害羞` keep the file name they had in earlier exports.
+ */
+export function buildSafeExpressionEntryPath(id: string, usedStems: Set<string>): string {
+  const base =
+    id.replace(/^\.+/, '').replace(/[<>:"/\\|?*\u0000-\u001f\u007f]+/g, '-').replace(/^-+$/, '') ||
+    'expression';
+  let stem = base;
+  let suffix = 2;
+  while (usedStems.has(stem.toLowerCase())) {
+    stem = `${base}-${suffix++}`;
+  }
+  usedStems.add(stem.toLowerCase());
+  return `expressions/${stem}.exp3.json`;
+}
+
 export interface CubismExportInput {
   manifest: RigManifest;
   characterName: string;
   locale: Locale;
+  /** Optional pack-declared extra expressions to include alongside built-in `.exp3.json` presets. */
+  packExpressions?: readonly CharacterExpressionSpec[];
   /** Reports 0..1 while layers are being read. */
   onProgress?: (fraction: number) => void;
 }
@@ -208,46 +208,90 @@ export interface CubismExportInput {
  * script that fetches the VTube Studio conversion kit, and PROMPT.md for rigging by hand in Cubism Editor.
  */
 export async function exportCubismPackage(input: CubismExportInput): Promise<CubismExportResult> {
-  const { manifest, characterName, locale, onProgress } = input;
+  const { manifest, characterName, locale, packExpressions, onProgress } = input;
   const parts: Live2DPartMeta[] = [...manifest.parts].sort((a, b) => a.zIndex - b.zIndex);
   if (parts.length === 0) throw new Error('This rig has no parts to export');
 
-  const bitmaps = await Promise.all(parts.map((p) => decodeImage(p.src)));
-
-  // Packs may ship textures at an integer multiple of the rig canvas (e.g. 3x), and a few parts at a
-  // higher one (eyes at 10x). Export at the multiple that covers the most area; the rest is resampled.
-  const areaByScale = new Map<number, number>();
-  parts.forEach((p, i) => {
-    if (p.bounds.w <= 0) return;
-    const s = Math.max(1, Math.min(8, Math.round(bitmaps[i].width / p.bounds.w)));
-    areaByScale.set(s, (areaByScale.get(s) ?? 0) + p.bounds.w * p.bounds.h);
-  });
-  let scale = 1;
-  let widest = 0;
-  for (const [s, area] of areaByScale) {
-    if (area > widest || (area === widest && s > scale)) {
-      scale = s;
-      widest = area;
+  const settled = await Promise.allSettled(parts.map((p) => decodeImage(p.src)));
+  const bitmaps: Array<ImageBitmap | null> = [];
+  let firstErr: unknown = null;
+  for (const item of settled) {
+    if (item.status === 'fulfilled') {
+      bitmaps.push(item.value);
+    } else if (firstErr === null) {
+      firstErr = item.reason;
     }
   }
-  const docWidth = Math.round(manifest.canvasWidth * scale);
-  const docHeight = Math.round(manifest.canvasHeight * scale);
+  if (firstErr !== null) {
+    for (const bm of bitmaps) {
+      try {
+        bm?.close();
+      } catch {
+        // ignore close errors during failure cleanup
+      }
+    }
+    throw firstErr;
+  }
 
-  const reader = new StraightAlphaReader();
+  let docWidth = 0;
+  let docHeight = 0;
+  let scale = 1;
+  let reader: StraightAlphaReader | null = null;
   const layers: PsdLayer[] = [];
   const exportedParts: ExportedPart[] = [];
-  const composite = new Uint8Array(docWidth * docHeight * 4);
 
   try {
+    // Packs may ship textures at an integer multiple of the rig canvas (e.g. 3x), and a few parts at a
+    // higher one (eyes at 10x). Export at the multiple that covers the most area; the rest is resampled.
+    const areaByScale = new Map<number, number>();
+    parts.forEach((p, i) => {
+      const bm = bitmaps[i];
+      if (!bm) return;
+      if (
+        !Number.isFinite(p.bounds.w) ||
+        !Number.isFinite(p.bounds.h) ||
+        p.bounds.w <= 0 ||
+        p.bounds.h <= 0
+      ) {
+        return;
+      }
+      const s = Math.max(1, Math.min(8, Math.round(bm.width / p.bounds.w)));
+      areaByScale.set(s, (areaByScale.get(s) ?? 0) + p.bounds.w * p.bounds.h);
+    });
+    let widest = 0;
+    for (const [s, area] of areaByScale) {
+      if (area > widest || (area === widest && s > scale)) {
+        scale = s;
+        widest = area;
+      }
+    }
+    docWidth = Math.round(manifest.canvasWidth * scale);
+    docHeight = Math.round(manifest.canvasHeight * scale);
+    if (
+      !Number.isInteger(docWidth) ||
+      !Number.isInteger(docHeight) ||
+      docWidth <= 0 ||
+      docHeight <= 0 ||
+      docWidth > 30000 ||
+      docHeight > 30000
+    ) {
+      throw new RangeError(`PSD canvas is limited to 1..30000 px (got ${docWidth}x${docHeight})`);
+    }
+
+    reader = new StraightAlphaReader();
+    const composite = new Uint8Array(docWidth * docHeight * 4);
+
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
-      const bitmap = bitmaps[i];
+      const bitmap = bitmaps[i]!;
       const width = Math.max(1, Math.round(part.bounds.w * scale));
       const height = Math.max(1, Math.round(part.bounds.h * scale));
       const exact = bitmap.width === width && bitmap.height === height;
       const rgba = (exact ? reader.read(bitmap) : null) ?? readViaCanvas(bitmap, width, height);
       bitmap.close();
+      bitmaps[i] = null;
 
+      const hidden = part.visible === false;
       const layer: PsdLayer = {
         name: part.id,
         left: Math.round(part.bounds.x * scale),
@@ -256,10 +300,10 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
         height,
         rgba,
         visible: true,
-        opacity: 1,
+        // Keep hidden pose artwork available for rigging, even when authored at zero opacity.
+        opacity: hidden && part.opacity === 0 ? 1 : part.opacity,
       };
       layers.push(layer);
-      const hidden = part.visible === false;
       if (!hidden && !ALTERNATE_STATE_PART.test(part.id)) compositeOver(composite, docWidth, docHeight, layer);
 
       exportedParts.push({
@@ -272,87 +316,104 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
         pivot: [round(part.pivot[0] * scale, 1), round(part.pivot[1] * scale, 1)],
         clipBy: part.clipBy ?? null,
         hidden,
+        opacity: part.opacity,
         suggestedMesh: { cols: part.meshCols, rows: part.meshRows },
       });
       onProgress?.((i + 1) / parts.length);
       // Yield so the UI can repaint between large layers.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
-  } finally {
-    reader.dispose();
-  }
 
-  const stem = safeFileStem(manifest.packId);
-  const psd = writePsd({ width: docWidth, height: docHeight, layers, composite });
+    const stem = safeFileStem(manifest.packId);
+    const psd = writePsd({ width: docWidth, height: docHeight, layers, composite });
 
-  const encoder = new TextEncoder();
-  const json = (value: unknown) => encoder.encode(JSON.stringify(value, null, 2) + '\n');
-  const params = exportedParams();
+    const encoder = new TextEncoder();
+    const json = (value: unknown) => encoder.encode(JSON.stringify(value, null, 2) + '\n');
+    const params = exportedParams();
 
-  const expressions: Array<{ id: string; name: string; nameZh: string; file: string }> = [];
-  const entries: ZipEntry[] = [{ path: `${stem}.psd`, data: psd }];
-  for (const preset of EXPRESSION_PRESETS) {
-    const file = buildExpressionFile(preset, PARAM_DEFINITIONS);
-    if (!file) continue;
-    const path = `expressions/${preset.id}.exp3.json`;
-    entries.push({ path, data: json(file) });
-    expressions.push({ id: preset.id, name: preset.name, nameZh: preset.nameZh, file: path });
-  }
+    const expressions: Array<{ id: string; name: string; nameZh: string; file: string }> = [];
+    const entries: ZipEntry[] = [{ path: `${stem}.psd`, data: psd }];
+    const allPresets = listExpressionPresets(
+      packExpressions ? { expressions: packExpressions } : null
+    );
+    const usedExpressionStems = new Set<string>();
+    for (const preset of allPresets) {
+      const file = buildExpressionFile(preset, PARAM_DEFINITIONS);
+      if (!file) continue;
+      const path = buildSafeExpressionEntryPath(preset.id, usedExpressionStems);
+      entries.push({ path, data: json(file) });
+      expressions.push({ id: preset.id, name: preset.name, nameZh: preset.nameZh, file: path });
+    }
 
-  const anchors = {
-    headPivot: manifest.headPivot.map((v) => round(v * scale, 1)),
-    neckPivot: manifest.neckPivot.map((v) => round(v * scale, 1)),
-    eyeLCenter: manifest.eyeLCenter.map((v) => round(v * scale, 1)),
-    eyeRCenter: manifest.eyeRCenter.map((v) => round(v * scale, 1)),
-    mouthCenter: manifest.mouthCenter.map((v) => round(v * scale, 1)),
-  };
+    const anchors = {
+      headPivot: manifest.headPivot.map((v) => round(v * scale, 1)),
+      neckPivot: manifest.neckPivot.map((v) => round(v * scale, 1)),
+      eyeLCenter: manifest.eyeLCenter.map((v) => round(v * scale, 1)),
+      eyeRCenter: manifest.eyeRCenter.map((v) => round(v * scale, 1)),
+      mouthCenter: manifest.mouthCenter.map((v) => round(v * scale, 1)),
+    };
 
-  entries.push({
-    path: 'parts.json',
-    data: json({
-      character: characterName,
-      psd: `${stem}.psd`,
+    entries.push({
+      path: 'parts.json',
+      data: json({
+        character: characterName,
+        psd: `${stem}.psd`,
+        canvas: { width: docWidth, height: docHeight },
+        /** PSD pixels per studio rig unit; motion amounts in the prompt are in rig units. */
+        scale,
+        anchors,
+        parts: exportedParts,
+      }),
+    });
+    entries.push({ path: 'parameters.json', data: json({ parameters: params }) });
+    entries.push({
+      path: 'reference/vowels.json',
+      data: json({
+        note: 'Studio mouth poses per vowel, absolute parameter values (not offsets).',
+        vowels: VOWEL_PRESETS.map((v) => ({ id: v.id, kana: v.kana, params: v.params })),
+      }),
+    });
+    entries.push({ path: 'reference/expressions.json', data: json({ expressions }) });
+    entries.push({ path: 'reference/pose-checks.json', data: json(buildPoseChecks(PARAM_DEFINITIONS)) });
+
+    const riggingPrompt = buildRiggingPrompt({
+      locale,
+      characterName,
+      stem,
       canvas: { width: docWidth, height: docHeight },
-      /** PSD pixels per studio rig unit; motion amounts in the prompt are in rig units. */
       scale,
-      anchors,
       parts: exportedParts,
-    }),
-  });
-  entries.push({ path: 'parameters.json', data: json({ parameters: params }) });
-  entries.push({
-    path: 'reference/vowels.json',
-    data: json({
-      note: 'Studio mouth poses per vowel, absolute parameter values (not offsets).',
-      vowels: VOWEL_PRESETS.map((v) => ({ id: v.id, kana: v.kana, params: v.params })),
-    }),
-  });
-  entries.push({ path: 'reference/expressions.json', data: json({ expressions }) });
+      params,
+      expressions,
+    });
+    entries.push({ path: 'PROMPT.md', data: encoder.encode(riggingPrompt + '\n') });
 
-  const riggingPrompt = buildRiggingPrompt({
-    locale,
-    characterName,
-    stem,
-    canvas: { width: docWidth, height: docHeight },
-    scale,
-    parts: exportedParts,
-    params,
-    expressions,
-  });
-  entries.push({ path: 'PROMPT.md', data: encoder.encode(riggingPrompt + '\n') });
+    // AI rules and the script that fetches the conversion kit. Loaded on demand.
+    const { loadVtsKitFiles } = await import('./vtsKitFiles');
+    for (const file of await loadVtsKitFiles()) {
+      entries.push({ path: file.path, data: encoder.encode(file.text) });
+    }
+    const prompt = buildKitPrompt(locale);
 
-  // AI rules and the script that fetches the conversion kit. Loaded on demand.
-  const { loadVtsKitFiles } = await import('./vtsKitFiles');
-  for (const file of await loadVtsKitFiles()) {
-    entries.push({ path: file.path, data: encoder.encode(file.text) });
+    return {
+      blob: writeZip(entries),
+      filename: `${stem}-cubism-export.zip`,
+      prompt,
+      layerCount: layers.length,
+      expressionCount: expressions.length,
+    };
+  } finally {
+    for (let i = 0; i < bitmaps.length; i++) {
+      const bm = bitmaps[i];
+      if (bm) {
+        try {
+          bm.close();
+        } catch {
+          // ignore close errors during cleanup
+        }
+        bitmaps[i] = null;
+      }
+    }
+    reader?.dispose();
   }
-  const prompt = buildKitPrompt(locale);
-
-  return {
-    blob: writeZip(entries),
-    filename: `${stem}-cubism-export.zip`,
-    prompt,
-    layerCount: layers.length,
-    expressionCount: expressions.length,
-  };
 }

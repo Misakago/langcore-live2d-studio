@@ -1,6 +1,8 @@
 'use strict';
 
 const { contextBridge, ipcRenderer } = require('electron');
+let playbackSeq = 0;
+let activePlaybackUnsub = null;
 
 function subscribe(channel, callback) {
   const handler = (_event, payload) => callback(payload);
@@ -11,6 +13,30 @@ function subscribe(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld('petAPI', {
+  schedulePlaybackCheck(callback, delay) {
+    if (activePlaybackUnsub) {
+      activePlaybackUnsub();
+      activePlaybackUnsub = null;
+    }
+    const id = ++playbackSeq;
+    const unsubscribe = subscribe('pet:playback-due', (due) => {
+      if (due !== id) return;
+      unsubscribe();
+      if (activePlaybackUnsub === unsubscribe) {
+        activePlaybackUnsub = null;
+      }
+      callback();
+    });
+    activePlaybackUnsub = unsubscribe;
+    ipcRenderer.send('pet:playback-deadline', id, delay);
+    return () => {
+      unsubscribe();
+      if (activePlaybackUnsub === unsubscribe) {
+        activePlaybackUnsub = null;
+      }
+      if (id === playbackSeq) ipcRenderer.send('pet:playback-deadline', id, null);
+    };
+  },
   setMousePassthrough(passthrough, ctrlUnlockArmed) {
     ipcRenderer.send('pet:set-passthrough', Boolean(passthrough), Boolean(ctrlUnlockArmed));
   },
@@ -43,6 +69,9 @@ contextBridge.exposeInMainWorld('petAPI', {
   },
   setClickThroughLocked(locked) {
     ipcRenderer.send('pet:set-locked', Boolean(locked));
+  },
+  getMainState() {
+    return ipcRenderer.invoke('pet:get-main-state');
   },
   showContextMenu() {
     ipcRenderer.send('pet:show-context-menu');

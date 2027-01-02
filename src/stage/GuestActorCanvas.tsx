@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getCharacterPack } from '../characters/registry';
+import { findCharacterPack } from '../characters/registry';
 import type { GuestActor } from './cast';
 import { GuestActorRuntime, type GuestRuntimeRegistry } from './guestRuntime';
 
@@ -8,7 +8,7 @@ interface GuestActorCanvasProps {
   registry: GuestRuntimeRegistry;
   /** Hidden while the desktop pet or the picture-in-picture mini stage owns the model. */
   hidden: boolean;
-  onError: (message: string) => void;
+  onError: (key: string, id: GuestActor['characterId']) => void;
 }
 
 /**
@@ -25,6 +25,7 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
     const onErrorRef = useRef(onError);
     onErrorRef.current = onError;
     const { key, characterId } = actor;
+    const localSourceId = findCharacterPack(characterId)?.localSource?.sourceId;
 
     useEffect(() => {
       const canvas = canvasRef.current;
@@ -32,8 +33,8 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
       let runtime: GuestActorRuntime;
       try {
         runtime = new GuestActorRuntime(canvas, () => setRestoreTick((n) => n + 1));
-      } catch (err) {
-        onErrorRef.current(err instanceof Error ? err.message : String(err));
+      } catch {
+        onErrorRef.current(key, characterId);
         return;
       }
       runtimeRef.current = runtime;
@@ -43,25 +44,36 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
         runtimeRef.current = null;
         runtime.dispose();
       };
-    }, [key, registry]);
+    }, [key, registry, characterId]);
 
     useEffect(() => {
       const runtime = runtimeRef.current;
       if (!runtime) return;
+      const pack = findCharacterPack(characterId);
+      if (!pack) {
+        setShown(false);
+        return;
+      }
       let cancelled = false;
+      const expectedSeq = runtime.getLoadSeq() + 1;
       setShown(false);
-      runtime.load(getCharacterPack(characterId)).then(
+      runtime.load(pack).then(
         () => {
-          if (!cancelled) setShown(true);
+          if (!cancelled && runtime.isLoadCurrent(expectedSeq) && runtime.isReady()) {
+            setShown(true);
+          }
         },
-        (err: unknown) => {
-          if (!cancelled) onErrorRef.current(err instanceof Error ? err.message : String(err));
+        () => {
+          // Skip stale rejections racing between context restore and effect cleanup.
+          if (!cancelled && runtime.isLoadCurrent(expectedSeq)) {
+            onErrorRef.current(key, characterId);
+          }
         }
       );
       return () => {
         cancelled = true;
       };
-    }, [characterId, restoreTick]);
+    }, [key, characterId, localSourceId, restoreTick]);
 
     return (
       <canvas

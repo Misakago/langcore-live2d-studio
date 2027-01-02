@@ -10,7 +10,10 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { Live2DPartMeta } from '../types/live2d';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { useI18n } from '../i18n/translations';
+import { resolvePartDownloadHref } from '../utils/optimizedPartSrc';
+import { wheelZoomNotches } from '../utils/wheelZoom';
 
 interface PartPreviewModalProps {
   parts: Live2DPartMeta[];
@@ -30,8 +33,9 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [darkBackdrop, setDarkBackdrop] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ active: boolean; sx: number; sy: number; ox: number; oy: number }>({
+  const dragRef = useRef<{ active: boolean; pointerId: number | null; sx: number; sy: number; ox: number; oy: number }>({
     active: false,
+    pointerId: null,
     sx: 0,
     sy: 0,
     ox: 0,
@@ -41,6 +45,8 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   const currentIdx = activePartId ? parts.findIndex((p) => p.id === activePartId) : -1;
   const part = currentIdx >= 0 ? parts[currentIdx] : null;
 
+  const dialogRef = useModalDialog(part !== null);
+
   useEffect(() => {
     setZoom(1.15);
     setPan({ x: 0, y: 0 });
@@ -49,9 +55,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   useEffect(() => {
     if (!part) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      } else if (e.key === 'ArrowLeft' && parts.length > 1) {
+      if (e.key === 'ArrowLeft' && parts.length > 1) {
         const prev = (currentIdx - 1 + parts.length) % parts.length;
         onSelectPart(parts[prev].id);
       } else if (e.key === 'ArrowRight' && parts.length > 1) {
@@ -73,14 +77,46 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.22 : -0.22;
-      setZoom((z) => Math.max(0.5, Math.min(5, +(z + delta).toFixed(2))));
+      const delta = 0.22 * wheelZoomNotches(e);
+      setZoom((z) => Math.max(0.5, Math.min(5, z + delta)));
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);
   }, [part]);
 
   if (!part) return null;
+
+  const downloadHref = resolvePartDownloadHref(part.src);
+  const handleDownloadClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    let resolved: URL;
+    try {
+      resolved = new URL(downloadHref, window.location.href);
+    } catch {
+      return;
+    }
+    if (
+      (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') ||
+      resolved.origin === window.location.origin
+    ) {
+      return;
+    }
+    e.preventDefault();
+    try {
+      const res = await fetch(resolved.href);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = `${part.id}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch {
+      window.open(resolved.href, '_blank', 'noopener,noreferrer');
+    }
+  };
 
   const goPrev = () => {
     if (parts.length <= 1) return;
@@ -93,9 +129,15 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (dragRef.current.active || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic pointer events may not have an active pointer to capture.
+    }
     dragRef.current = {
       active: true,
+      pointerId: e.pointerId,
       sx: e.clientX,
       sy: e.clientY,
       ox: pan.x,
@@ -104,23 +146,34 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!dragRef.current.active) return;
+    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
     setPan({
       x: dragRef.current.ox + (e.clientX - dragRef.current.sx),
       y: dragRef.current.oy + (e.clientY - dragRef.current.sy),
     });
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
     dragRef.current.active = false;
+    dragRef.current.pointerId = null;
+    try {
+      const target = e.currentTarget as HTMLElement;
+      if (target.hasPointerCapture?.(e.pointerId)) {
+        target.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Capture may already have been released.
+    }
   };
 
   return (
-    <div
-      role="dialog"
+    <dialog
+      ref={dialogRef}
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
       aria-modal="true"
       aria-label={getPartLabel(part)}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
+      className="part-preview fixed inset-0 z-50 m-0 w-full max-w-none h-dvh max-h-none border-0 text-inherit items-center justify-center p-3 sm:p-6"
       style={{ background: 'rgba(10, 15, 28, 0.56)', backdropFilter: 'blur(8px)' }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -165,7 +218,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
               )}
             </div>
             <div className="mt-0.5 flex items-center gap-2 text-[11px] font-mono-num text-[var(--md-sys-color-on-surface-variant)]">
-              <span>{part.id}</span>
+              <span className="truncate" title={part.id}>{part.id}</span>
               <span>·</span>
               <span>
                 {part.bounds.w}×{part.bounds.h}px
@@ -212,6 +265,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
+          onLostPointerCapture={handlePointerUp}
           onDoubleClick={() => {
             setZoom(1.15);
             setPan({ x: 0, y: 0 });
@@ -239,6 +293,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
                   goPrev();
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
+                aria-label={t.prevLayer}
                 className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full hig-material flex items-center justify-center cursor-pointer transition-transform active:scale-95"
                 style={{ color: 'var(--md-sys-color-on-surface)' }}
               >
@@ -251,6 +306,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
                   goNext();
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
+                aria-label={t.nextLayer}
                 className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full hig-material flex items-center justify-center cursor-pointer transition-transform active:scale-95"
                 style={{ color: 'var(--md-sys-color-on-surface)' }}
               >
@@ -324,6 +380,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              aria-pressed={darkBackdrop}
               onClick={() => setDarkBackdrop((d) => !d)}
               className="md3-interactive h-8 px-2.5 rounded-full text-[11.5px] font-medium flex items-center gap-1 cursor-pointer"
               style={{
@@ -334,15 +391,16 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
                   ? 'var(--md-sys-color-on-secondary-container)'
                   : 'var(--md-sys-color-on-surface)',
               }}
-              title={t.previewBackdrop}
+              data-tooltip={t.previewBackdrop}
             >
               <Contrast className="w-3.5 h-3.5" />
               <span>{t.previewBackdrop}</span>
             </button>
 
             <a
-              href={part.src}
+              href={downloadHref}
               download={`${part.id}.png`}
+              onClick={handleDownloadClick}
               className="md3-interactive h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1"
               style={{
                 background: 'var(--md-sys-color-primary-container)',
@@ -355,6 +413,6 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 });

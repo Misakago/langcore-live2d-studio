@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -16,19 +16,10 @@
     <meta name="theme-color" content="#0e131f" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f4f6fb" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="./icon-192.png" />
     <link rel="canonical" href="https://langcore-live2d-studio.togetherconsider.workers.dev/" />
 
-    <title>语核酱 Studio · LangCore Live2D Studio — Zero-SDK WebGL2 Live2D &amp; ARKit 52 Face Tracking</title>
-    <meta
-      name="description"
-      content="Zero-SDK WebGL2 Live2D character studio powered by Nano Banana 3 layer decomposition, Bézier FFD, Stencil jelly eyes, Physics3 coupled pendulums, local MediaPipe ARKit 52 face tracking, lip-sync, and Desktop Pet / PiP mode. 开源零 SDK WebGL2 Live2D 工作室，支持大香蕉 3 拆件、物理摆动、本地面捕与透明桌宠。"
-    />
-    <meta
-      name="keywords"
-      content="Live2D, WebGL2, Zero-SDK Live2D, Nano Banana 3, ARKit 52, MediaPipe, Face Tracking, Physics3, VTuber, 语核酱, LangCore Live2D Studio, 开源 Live2D, 网页面捕, 桌面宠物"
-    />
+    <title>LangCore Live2D Studio · 免费开源 Live2D 网页工作室</title>
+    <meta name="description" content="免费开源 Live2D 网页工作室，支持 WebGL2 角色渲染、本地摄像头面捕、口型同步、角色包导入、OBS 透明输出与桌宠。Free browser-based Live2D and VTuber studio." />
     <meta name="author" content="Misakago / LangCore" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
 
@@ -36,15 +27,13 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="LangCore Live2D Studio" />
     <meta property="og:url" content="https://langcore-live2d-studio.togetherconsider.workers.dev/" />
-    <meta property="og:title" content="语核酱 Studio · LangCore Live2D Studio — Zero-SDK WebGL2 Live2D" />
-    <meta
-      property="og:description"
-      content="Commercial-grade, zero-SDK WebGL2 Live2D studio with Nano Banana 3 part decomposition, Physics3 pendulums, local MediaPipe ARKit 52 face tracking, and Desktop Pet / PiP mode."
-    />
-    <meta property="og:image" content="https://langcore-live2d-studio.togetherconsider.workers.dev/og-cover.jpg" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="675" />
-    <meta property="og:image:alt" content="LangCore Live2D Studio — Zero-SDK WebGL2 Live2D character showcase" />
+    <meta property="og:title" content="LangCore Live2D Studio · 免费开源 Live2D 网页工作室" />
+    <meta property="og:description" content="免费开源 Live2D 网页工作室，支持 WebGL2 角色渲染、本地摄像头面捕、口型同步、角色包导入、OBS 透明输出与桌宠。Free browser-based Live2D and VTuber studio." />
+    <meta property="og:image" content="https://langcore-live2d-studio.togetherconsider.workers.dev/seo/studio-preview.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1366" />
+    <meta property="og:image:height" content="854" />
+    <meta property="og:image:alt" content="LangCore Live2D Studio desktop workspace, character preview, expression controls and tracking settings" />
     <meta property="og:locale" content="zh_CN" />
     <meta property="og:locale:alternate" content="zh_TW" />
     <meta property="og:locale:alternate" content="en_US" />
@@ -53,41 +42,74 @@
 
     <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="语核酱 Studio · LangCore Live2D Studio — Zero-SDK WebGL2 Live2D" />
-    <meta
-      name="twitter:description"
-      content="Zero-SDK WebGL2 Live2D studio with Nano Banana 3 layer decomposition, Physics3, and local MediaPipe ARKit 52 face tracking."
-    />
-    <meta name="twitter:image" content="https://langcore-live2d-studio.togetherconsider.workers.dev/og-cover.jpg" />
+    <meta name="twitter:title" content="LangCore Live2D Studio · 免费开源 Live2D 网页工作室" />
+    <meta name="twitter:description" content="免费开源 Live2D 网页工作室，支持 WebGL2 角色渲染、本地摄像头面捕、口型同步、角色包导入、OBS 透明输出与桌宠。Free browser-based Live2D and VTuber studio." />
+    <meta name="twitter:image" content="https://langcore-live2d-studio.togetherconsider.workers.dev/seo/studio-preview.png" />
+    <meta name="twitter:image:alt" content="LangCore Live2D Studio desktop workspace, character preview, expression controls and tracking settings" />
 
     <!-- Structured Data (JSON-LD) -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "LangCore Live2D Studio",
-        "alternateName": "语核酱 Studio",
-        "url": "https://langcore-live2d-studio.togetherconsider.workers.dev/",
-        "image": "https://langcore-live2d-studio.togetherconsider.workers.dev/og-cover.jpg",
-        "description": "Zero-SDK WebGL2 Live2D studio featuring Nano Banana 3 part decomposition, Bézier FFD, Stencil masking, Physics3 coupled pendulums, local MediaPipe ARKit 52 face tracking, and Desktop Pet / PiP mode.",
-        "applicationCategory": "MultimediaApplication",
-        "operatingSystem": "Web, Windows, macOS, iOS, Android",
-        "inLanguage": ["zh-CN", "zh-TW", "en", "ja", "ko"],
-        "isAccessibleForFree": true,
-        "license": "https://www.gnu.org/licenses/agpl-3.0.html",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        },
-        "author": {
-          "@type": "Person",
-          "name": "Misakago",
-          "url": "https://github.com/Misakago"
-        },
-        "sameAs": [
-          "https://github.com/Misakago/langcore-live2d-studio",
-          "https://www.bilibili.com/video/BV1vgCez2Ekv/"
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://langcore-live2d-studio.togetherconsider.workers.dev/#website",
+            "name": "LangCore Live2D Studio",
+            "alternateName": "语核酱 Studio",
+            "url": "https://langcore-live2d-studio.togetherconsider.workers.dev/",
+            "inLanguage": [
+              "zh-CN",
+              "zh-TW",
+              "en",
+              "ja",
+              "ko"
+            ]
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://langcore-live2d-studio.togetherconsider.workers.dev/#studio",
+            "name": "LangCore Live2D Studio",
+            "alternateName": "语核酱 Studio",
+            "url": "https://langcore-live2d-studio.togetherconsider.workers.dev/",
+            "isPartOf": {
+              "@id": "https://langcore-live2d-studio.togetherconsider.workers.dev/#website"
+            },
+            "description": "Free, open-source browser-based Live2D character studio for VTubers, with WebGL2 rendering, local camera face tracking, lip-sync, character packs, OBS integration and desktop pet mode.",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "Web browser with WebGL2",
+            "browserRequirements": "Requires JavaScript and WebGL2",
+            "inLanguage": [
+              "zh-CN",
+              "zh-TW",
+              "en",
+              "ja",
+              "ko"
+            ],
+            "isAccessibleForFree": true,
+            "image": "https://langcore-live2d-studio.togetherconsider.workers.dev/seo/studio-preview.png",
+            "featureList": [
+              "WebGL2 Live2D character rendering",
+              "Local camera face tracking",
+              "Lip sync and expressions",
+              "Independent character packs",
+              "OBS integration",
+              "Desktop Pet mode"
+            ],
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "author": {
+              "@type": "Person",
+              "name": "Misakago",
+              "url": "https://github.com/Misakago"
+            },
+            "sameAs": [
+              "https://github.com/Misakago/langcore-live2d-studio"
+            ]
+          }
         ]
       }
     </script>
@@ -98,13 +120,14 @@
       <main style="max-width:720px;margin:48px auto;padding:0 20px;font-family:system-ui,-apple-system,sans-serif;line-height:1.6;">
         <h1>LangCore Live2D Studio (语核酱 Studio)</h1>
         <p>
-          Zero-SDK WebGL2 Live2D character studio powered by Nano Banana 3 part decomposition, Bézier FFD,
-          Stencil masking, Physics3 coupled pendulums, and local MediaPipe ARKit 52 face tracking.
+          免费开源的浏览器 Live2D 工作室，支持 WebGL2 角色渲染、本地面捕、口型同步、独立角色包、OBS 透明输出与桌宠。
+          This free and open-source Live2D studio supports local camera tracking, lipsync, and character packs.
           Please enable JavaScript and WebGL2 to run the interactive studio.
         </p>
         <p>
           <a href="https://github.com/Misakago/langcore-live2d-studio">GitHub Repository</a> ·
-          <a href="https://github.com/Misakago/langcore-live2d-studio/discussions/49">Community Workshop (创意工坊)</a>
+          <a href="https://github.com/Misakago/langcore-live2d-studio/discussions/49">Community Workshop (创意工坊)</a> ·
+          <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/about/">项目介绍</a> · <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/en/about/" lang="en">About LangCore</a>
         </p>
       </main>
     </noscript>

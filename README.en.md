@@ -1,0 +1,437 @@
+> [!WARNING]
+> **Security warning: beware of fake Windows installers.** The third-party `LangCore-Live2D-Studio-x64.7z` archive and the `LangCore-Live2D-Studio-x64.exe` inside it were not published by this project and are suspected to contain malware. Do not download or run them.
+>
+> Get LangCore only from the [official repository](https://github.com/Misakago/langcore-live2d-studio), [official Releases](https://github.com/Misakago/langcore-live2d-studio/releases), or the sites listed in this README. If you ran the suspicious executable, disconnect that device from the network and run a full scan with a trusted security tool.
+
+<div align="center">
+
+<p>
+  <a href="./README.md">简体中文</a> ·
+  <a href="./docs/README.zh-TW.md">繁體中文</a> ·
+  <strong>English</strong> ·
+  <a href="./docs/README.ja.md">日本語</a> ·
+  <a href="./docs/README.ko.md">한국어</a>
+</p>
+
+# LangCore Live2D Studio
+
+<p align="center">
+  <a href="https://deepmind.google/models/nano-banana/nano-banana-3/"><img src="./docs/nano-banana.svg" alt="Nano Banana 3" width="64" height="64" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Misakago/langcore-live2d-studio/releases/latest"><img src="https://img.shields.io/github/v/release/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Release&amp;color=7c3aed" alt="Latest release" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="https://img.shields.io/badge/Live%20Demo-Try%20Now-2557D6?style=for-the-badge&amp;logo=cloudflare&amp;logoColor=white" alt="Live Demo" /></a>
+  <a href="https://github.com/Misakago/langcore-live2d-studio/stargazers"><img src="https://img.shields.io/github/stars/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Stars&amp;color=f59e0b" alt="GitHub Stars" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/Code-AGPL--3.0--only-10b981?style=for-the-badge" alt="Source code license AGPL-3.0-only" /></a>
+</p>
+
+<p align="center">
+  <sub><a href="https://trendshift.io/repositories/404940">Dec 10–11, 2026 · #1 in JavaScript two days in a row · #6 overall on Dec 10</a></sub>
+</p>
+
+One character sheet, 47 layers. Turn on your camera and watch LangCore follow your head turns, blinks and smiles.
+
+**[Open LangCore Studio](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[Mainland China site](https://live2d.misakamikoto.tech/)**　·　[Quick Start](#start-here)　·　[Character gallery](#characters)　·　[Community Workshop](#showcase)
+
+**[QQ group · 1136555205](https://qm.qq.com/q/6lHAoBYtfq)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
+
+<p align="center">
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./docs/previews/studio-desktop.webp" alt="Desktop Studio · LangCore · Character picker, expressions and mesh view" width="76.04%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./docs/previews/studio-mobile.webp" alt="Mobile Studio · Sori · Expression sheet" width="21.96%" /></a>
+</p>
+
+[Desktop GIF](./docs/studio-desktop.gif) · [Mobile GIF](./docs/studio-mobile.gif)
+
+**[LangCore source ZIP](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　[Download in mainland China](https://live2d.misakamikoto.tech/?download=source)　·　[Asset terms](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/README.txt)
+
+<a name="langcore-character-sheet"></a>
+
+<p align="center">
+<a href="./docs/langcore-design.jpg"><img src="./docs/previews/langcore-design.webp" width="40.11%" alt="LangCore"></a>
+<a href="https://qm.qq.com/q/6lHAoBYtfq"><img src="./docs/previews/qq-group.webp" alt="QQ · 1136555205" width="15.04%" /></a>
+</p>
+
+[**QQ · 1136555205**](https://qm.qq.com/q/6lHAoBYtfq)　Scan the code on the right with QQ or click it to join the group.
+
+`WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
+
+[AGPL-3.0-only](./LICENSE) · [Artwork & credits](./docs/ASSETS_LICENSE.md)
+
+</div>
+
+<a name="studio-preview-desktop--mobile"></a>
+
+## Studio preview · Desktop and mobile
+
+Open the character picker, try a wink, then press **W** to see the mesh. On a phone, tap **Expressions** to try the same controls.
+
+Full-size screenshots · [Desktop Studio](./docs/studio-desktop.png)　/　[Mobile Studio](./docs/studio-mobile.png)　/　[Studio overview](./docs/preview.png)
+
+### Head turns, before and after
+
+Both models follow the same motion. Compare the far eye, nose and jaw on the left with the updated rig on the right. [@BEIzzI-awa · `#253`](https://github.com/Misakago/langcore-live2d-studio/pull/253)
+
+<p align="center">
+  <a href="./docs/yuhe-head-comparison.webp"><img src="./docs/yuhe-head-comparison.webp" alt="Head turns, before and after" width="100%" /></a>
+</p>
+
+<details>
+<summary>Desktop Pet Mode · Cursor tracking</summary>
+
+<p align="center">
+  <a href="./docs/desktop-pet-preview.png"><img src="./docs/desktop-pet-preview.png" alt="Desktop Pet Mode · Frameless Windows overlay with click-through and proportional resizing" width="71.3%" /></a>
+  <a href="./docs/desktop-pet.gif"><img src="./docs/previews/desktop-pet.webp" alt="Cursor tracking · Simulated pointer input" width="26.7%" /></a>
+</p>
+
+Desktop Pet Mode · Frameless Windows overlay with click-through and proportional resizing · Cursor tracking · Simulated pointer input
+
+</details>
+
+## IRIS · Silk community demo
+
+https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
+
+56 seconds · Video by [Young-skyyy](https://github.com/Young-skyyy) · Music by [しゃろう (Sharou), “しゅわしゅわハニーレモン350ml”](https://opentracks.com/bgm/detail/14621) · [Full credits and sources](https://github.com/Misakago/langcore-live2d-studio/issues/267#issuecomment-7687360149)
+
+The artist customized the camera moves, gaze timing, embossed navy card back and point cloud for this LangCore video. These effects differ from Studio’s defaults. The face tracking sequence replays prerecorded motion data. The soundtrack uses edited excerpts and fades, played at 1.0368× speed with the original pitch preserved. [Music license](https://opentracks.com/help/articles/license/)
+
+<a name="characters"></a>
+
+## Character gallery
+
+Select a character to try it in Studio. [Art credits and sources](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
+
+<p align="center">
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/previews/langcore.webp" alt="LangCore" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/previews/dafeiyu.webp" alt="Dafeiyu" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/previews/idunn.webp" alt="Idunn" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/previews/xiongmaoren.webp" alt="Pandaman" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/previews/nukoruku.webp" alt="Nukoruku" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/previews/lunahsin.webp" alt="Luna 2 · Hsin" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/previews/sori.webp" alt="Sori" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/previews/lana.webp" alt="LanA" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/previews/kuroha.webp" alt="Kuroha" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/previews/yukishi.webp" alt="Yukishi" width="18.8%" /></a>
+</p>
+
+<details>
+<summary>Submit a character and review usage terms</summary>
+
+**Submit a character for the top-bar capsule**
+
+Use the [capsule application](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml) to submit a complete bio, design sheet and rights declaration from the original creator. Wait for maintainer approval before opening a PR. Capsule characters may be used for non-commercial promotion with credit. Commercial promotion and other commercial uses require the original creator’s prior written permission. [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md#character-capsule-promotion--角色胶囊宣传授权)
+
+</details>
+
+## AI Girls collection
+
+Select the portrait at the top of Studio, then choose **AI Girls** to browse 17 character designs. Open **Expressions** to try a wink, starry eyes or different mouth shapes. To open a specific character directly, append a parameter such as `?char=ai-deepseek` to the Studio URL.
+
+<p align="center">
+  <img src="./docs/previews/ai-claude.webp" alt="Claude" width="15%" />
+  <img src="./docs/previews/ai-deepseek.webp" alt="DeepSeek" width="15%" />
+  <img src="./docs/previews/ai-gemini.webp" alt="Gemini" width="15%" />
+  <img src="./docs/previews/ai-gpt.webp" alt="GPT" width="15%" />
+  <img src="./docs/previews/ai-mimo.webp" alt="MiMo" width="15%" />
+  <img src="./docs/previews/ai-llama-cozy.webp" alt="Llama with hands in pockets" width="15%" />
+</p>
+
+Community artists created the illustrations. Each design retains its original creator’s license. Read the [credits and per-pack terms](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection) and see the [17 original illustrations and offline layer restoration guide](./artwork/ai-girls/README.en.md).
+
+<a name="start-here"></a>
+
+## Quick Start
+
+1. **Choose a character.** Select the portrait at the top left to switch characters. The credit under each card links to the creator. On a phone, tap a bottom tab to open or close expressions, tracking, speech, parameters, layers or physics.
+2. **Adjust the view.** Drag and scroll on desktop. On mobile, use two fingers to pan and zoom, or one finger to pan in **Manual** mode. Double-click the stage or press `0` to recenter, `R` to reset parameters and `Ctrl/⌘ + Z` to undo. Open **Commands** with `⌘K` or `Ctrl+K`. Search by parameter name or ID in **All** or **Edit** and press Enter to focus its slider.
+3. **Try face tracking or speech.** Allow camera or microphone access when your browser prompts you. Privacy Mode hides the camera preview while capture continues. To stop capture, turn off the camera or microphone. Before using cloud text-to-speech, verify the service URL. Studio sends your text and API key to the selected service.
+4. **Save your work.** Use **Snapshot** to save a PNG or **More → Export look** to save editable data for the same character. Share links restore the character, view and built-in card styles. Save local images, music and accessories separately. Holo Cards export to offline HTML. You can also [export, publish and share SAR Cards](./docs/SAR_CARD_PUBLISHING.en.md).
+5. **Give feedback.** Choose **Box feedback**, drag over a detail and add your notes. Copy the annotated image and text or download the image. Studio sends nothing automatically.
+
+### Run locally
+
+From the repository root, install the dependencies and start the development server.
+
+```bash
+pnpm install
+pnpm run dev
+```
+
+Build the static site with relative URLs (`base: './'`). Bundled characters and face tracking work offline. Remote packages and cloud speech require a network connection.
+
+```bash
+pnpm run build
+```
+
+To deploy the build to Cloudflare Workers Static Assets, run the following command.
+
+```bash
+pnpm run deploy
+```
+
+For GitHub Actions deployments, set the repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit) and `CLOUDFLARE_ACCOUNT_ID`. See the [deployment guide](./docs/DEPLOYMENT.md) and [workflow](./.github/workflows/deploy.yml) for the rules governing pushes to `main` and published releases. To deploy manually, choose **Actions → Deploy Cloudflare Workers → Run workflow**.
+
+
+<details>
+<summary>Project Structure</summary>
+
+```text
+.
+├── .agents/skills/nb3-live2d-studio/  # Reusable end-to-end Agent Skill & references
+├── config/                            # Vite, Wrangler, env example
+├── public/model/                      # 47-part LangCore RGBA textures & rig.json
+└── src/engine/                        # Studio-side helpers; WebGL2, Physics3 and tracking live in banana-live2d-player
+```
+
+</details>
+
+## Build a character
+
+The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3. WebGL2 deforms the layers, and MediaPipe tracks 52 facial signals locally.
+
+[Agent Skill](./.agents/skills/nb3-live2d-studio/SKILL.md) · [Character compatibility checklist](./docs/CHARACTER_COMPATIBILITY_CHECKLIST.en.md) · [FAQ](./docs/FAQ_REMAKE.en.md) · [Rigging guide](./docs/LIVE2D_BEST_PRACTICES.en.md) · [Head turns](./docs/FACE_TURN.en.md) · [AI Girls sources and editable layers](./artwork/ai-girls/README.en.md) · [WebGL2](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) · [Physics3](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)
+
+To deliver a character ZIP that imports directly into an existing Studio (**Extensions → Accessories → Import Pack (.zip)**), package `pack.json`, `rig.json`, and `parts/` textures into `<id>-character.zip` with `pnpm run pack:character -- --pack <pack.json> --model <dir> --out <id>-character.zip` (or `--id <id>` for repository characters). Do not deliver a full static site bundle (`*-static.zip`) or asset-only archive as an importable character pack.
+
+### [Four-pass layer split](./scripts/nb3-batch-split/README.en.md)
+
+1. Start with a front-facing full-body image. Skip generation for aligned transparent layers.
+2. Body → face and hair in parallel → eyes. Expect up to 21 character parts and one background. Empty parts are skipped.
+3. Fill occluded areas in the first pass. Match the hair behind the face to the shadow at the nape. Inspect `rear_hair.png` first, then check the hair roots, shoulders, neck and lashes in `compare.jpg`. The split uses the midpoint between the eyes. The character’s right eye (`_R`) is on the viewer’s left. Retest head turns after each replacement.
+
+
+**[SAR Card](./docs/SAR_CARD_PUBLISHING.en.md)** · Pick art and effects in the library, then save the complete card under **In use**. Video export tries MP4 first and can fall back to WebM on browsers that support VP9. Use `.sarcard.json` for editing and sharing.
+
+
+<details>
+<summary>Highlights</summary>
+
+- **47-Part Nano Banana 3 Rig**: 7-layer jelly eyes per eye (stencil-clipped sclera, iris, dual highlights, starry overlay, upper/lower lashes, crease, happy closed lid), 6-layer AIUEO + VBridger mouth, earless face base + negative-parallax ears + high-parallax nose, layered hair, jacket, pleated skirt, straps, ribbons, and glowing cybernetic cat ears.
+- **Zero-SDK WebGL2 2.5D Engine** ([`banana-live2d-player`](https://github.com/banana-live2d/banana-live2d-player)): No closed-source Cubism SDK dependency. Features 4×4 Cubic Bézier surface FFD, 1D Bézier path deformation, unified `Body → Neck → Head` forward kinematics (zero head-neck detachment), and authentic anime rendering passes (**translucent brows & lashes over bangs** + dynamic bangs forehead cast shadow).
+- **Physics3 Coupled Multi-Pendulums** ([`physics.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)): 12 coupled spring-pendulum chains for bangs, 2-stage side/back hair, bouncy ahoge, cat ears, 2D eye-jelly highlights, outer eyelash micro-wiggle, pleated skirt, dangling ribbons, 3-stage tail, and head pendant.
+- **100% Local Privacy Face Tracking** ([`faceTracker.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts)): Bundled MediaPipe Face Landmarker (ARKit 52) + per-channel One-Euro adaptive filter + microphone lip-sync + **Privacy Mode** (enabled by default; renders dark facial landmarks only, hiding raw webcam video).
+- **Interactive Layer Zoom Lightbox**: Click any of the 47 layers to inspect transparent RGBA details at `50%–500%` zoom with light/dark checkerboard toggle and single-layer PNG download.
+- **Transparent Desktop Pet Mode** (local dev): Click **Desktop Pet** in the toolbar during `pnpm run dev` to pop out the active Live2D character (including custom imported characters) into a frameless, always-on-top transparent Windows overlay with pixel-accurate click-through (`Ctrl + Left Click` toggle), 120Hz dragging & proportional wheel/corner resizing, right-click & system tray menu, and background-safe face tracking & lip-sync.
+- **Desktop & Mobile Adaptive + 5 Languages**: Material Design 3 + Apple HIG frosted-glass UI with **简体中文 / 繁體中文 / English / 日本語 / 한국어**, light/dark themes, multi-touch pinch/pan/follow gestures, and non-blocking mobile bottom sheets.
+
+</details>
+
+<details>
+<summary>Reusable Agent Skill (`nb3-live2d-studio`)</summary>
+
+This repository ships a complete, production-tested **Agent Skill** at [`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md) so AI coding agents (Antigravity, Claude Code, Cursor, etc.) can replicate this exact end-to-end Live2D workflow for **any new character**:
+
+- Follow the six phases in [`SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md). Once the user is happy with the result, you may suggest a reply for the [Community Workshop](https://github.com/Misakago/langcore-live2d-studio/discussions).
+- **Reference Guides**:
+  - [`nb3-batch-split-template.md`](./.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md) — Default four-pass batch split pipeline, crop & registration rules, part-ID table, and known limits.
+  - [`nb3-part-decomposition.md`](./.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md) — 47-part PSD layering hierarchy, Nano Banana 3 prompt playbook & pixel-aligned `pngjs` extraction.
+  - [`webgl2-rig-physics-anime.md`](./.agents/skills/nb3-live2d-studio/references/webgl2-rig-physics-anime.md) — Zero-SDK WebGL2 Bézier FFD, Hardware Stencil masking, `Body → Neck → Head` FK (zero neck detachment), eye anti-shear, and anime translucent brows/lashes.
+  - [`studio-ui-tracking-mobile.md`](./.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG desktop & mobile Studio UI, local MediaPipe ARKit 52 + One-Euro filter, Privacy Mode, and multi-touch gestures.
+  - [`packaging-qa-cloudflare.md`](./.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — Zero-CDN static bundling, Playwright WebGL visual QA, demo recording, and Cloudflare Workers Static Assets deployment.
+
+**How to use in your own project**: copy `.agents/skills/nb3-live2d-studio/` into your workspace `.agents/skills/` directory (or global `~/.gemini/config/skills/`), give your agent a character reference sheet, and ask it to follow `nb3-live2d-studio`.
+
+</details>
+
+## Decentralized GitHub Packages & Plugins (`?pkg=owner/repo`)
+
+Host and share **full Live2D characters**, **custom accessories**, **declarative expression/motion/theme packs**, and **sandboxed iframe widgets** directly from any public GitHub repository — **100% client-side, zero PR or redeploy required**:
+
+- **Official 3-in-1 Template Repository**: **[Misakago/langcore-live2d-package-template](https://github.com/Misakago/langcore-live2d-package-template)** *(click **Use this template** to create your own pack)*
+
+What the official template includes out of the box (`langcore.json`, schema v1):
+1. **Full Live2D Character (`characters/`)** — 47-layer remote rig loaded via jsDelivr / GitHub Raw, selectable as main character or guest actor on the multi-character stage.
+2. **Custom accessory (`assets/octocat-headband.png`)**. Try the 512×320 transparent RGBA Octocat headband anchored to `head`. Studio also supports legacy `?accessories=owner/repo` links and local PNGs.
+3. **Declarative Plugin (`plugins/cyber-vibes/`)** — zero-code custom expressions, looping `AgentKeyframe` sway motion, and stage gradient themes.
+4. **Sandboxed widget (`plugins/pomodoro-buddy/`)**. The Pomodoro timer runs only after you select **Trust & Run**. Its isolated `iframe` allows scripts without `allow-same-origin`, enforces a strict CSP (`default-src 'none'`) and communicates through a rate-limited `postMessage` RPC bridge.
+
+SAR 3D cards (card art, holo effects and whole cards) publish the same way: list `.sarcard.json` files under `sarCards` in `langcore.json`, then share `?pkg=owner/repo&sar=<card>`. See [SAR_CARD_PUBLISHING.en.md](./docs/SAR_CARD_PUBLISHING.en.md).
+
+> **Third-Party Content Notice**: Third-party GitHub repositories are hosted and maintained by their respective authors. LangCore Live2D Studio is not responsible for third-party characters, accessories, or plugins. Sandboxed script plugins never auto-run from URLs and require explicit user approval.
+
+<a name="showcase"></a>
+
+## Community Workshop
+
+Select a cover to open the original work. Expand the list below for creator credits. [Discussions](https://github.com/Misakago/langcore-live2d-studio/discussions)
+
+<!-- WORKSHOP_GRID_START -->
+<p align="center">
+  <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./docs/workshop/yoloester114.jpg" alt="Tang Naiwa · @YoloEster114" width="25.05%" /></a>
+  <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./docs/workshop/zhu12588768.jpg" alt="One-sheet rig · @zhu12588768" width="12.56%" /></a>
+  <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./docs/workshop/bei351009016.jpg" alt="Local Qwen · @bei351009016" width="23.00%" /></a>
+  <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./docs/workshop/bv1gnczzsenb.jpg" alt="Walkthrough · 叫她小仙女以冬" width="33.38%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./docs/workshop/bv19ucezeecp.jpg" alt="Dafeiyu rig · 银河系第三旋臂交通委" width="23.00%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./docs/workshop/bv1jechzqejp.jpg" alt="Gemini · Viderkiher1124" width="23.00%" /></a>
+  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./docs/workshop/molinzzj-sunconure.jpg" alt="Sun Conure 2K · @Molinzzj" width="24.99%" /></a>
+  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./docs/workshop/bv193cpzleaz.jpg" alt="Sion (42-part) · 刀鸽" width="23.00%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./docs/workshop/bv1z7chzpee9.jpg" alt="Starlight Witch · 梦凛Estrella" width="28.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./docs/workshop/bv1hmcjzdeyg.jpg" alt="Dafeiyu WebGL2 · 奶茶味的香草" width="28.50%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./docs/workshop/rascal8023.jpg" alt="Seira 360° Rig · @rascal8023" width="19.86%" /></a>
+  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.jpg" alt="Dragon Horn Mobile · @yukidaruma05329" width="17.15%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.jpg" alt="Hand-Retouched OC · 一只星立" width="40.16%" /></a>
+  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./docs/workshop/xiaocaomiao.png" alt="Xiaocaomiao · @cyxc1124" width="28.02%" /></a>
+  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./docs/workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="25.82%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./docs/workshop/bv1fdyczpehb.jpg" alt="Seria the Vampire · 87 Layers · YOUTH_TH" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./docs/workshop/bv1zdyczfet5.jpg" alt="Demonbane · Al Azif · Kamishiroアリス" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./docs/workshop/bv1n8ywzieyn.jpg" alt="Three-Form Live2D Showcase · 冥花Lotus" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./docs/workshop/bv1nzcxzrex7.jpg" alt="Miki Hakimi · Gemini Web · 狸猫戴礼帽" width="23.50%" /></a>
+</p>
+<p align="center">
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="4-Character Pack · @liuzi226308-ai" width="39.20%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/saki-wireframe.jpg" alt="Saki Ayase · 48-layer study · @zhuiyingzi" width="24.93%" /></a>
+  <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="Elysia · 42 Layers · marisa1130" width="15.84%" /></a>
+  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="Little Whale · 50 Parts · @SUTIESSSS" width="14.03%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./docs/workshop/saki-beach.jpg" alt="Saki Ayase · Summer beach demo · 小坠的小龙娘" width="30.10%" /></a>
+  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./docs/workshop/kana2581-kisaki.jpg" alt="Kisaki · School uniform (33 layers) · @Kana2581" width="17.31%" /></a>
+  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./docs/workshop/shuangxian.jpg" alt="Shuangxian · Silver-haired swordswoman (59 layers) · 流年 (@zhangsan-feng)" width="16.49%" /></a>
+  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./docs/workshop/bv1mpcyz8ez3.jpg" alt="Shisi Xiaolu · Live2D test · Solar1SS" width="30.10%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./docs/workshop/bv1eacyz3ece.jpg" alt="Idunn · Debut · 奶块余途" width="32.28%" /></a>
+  <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./docs/workshop/qingshiyan-x-embed.jpg" alt="Qingshiyan · Model demo · 仙知 (@qingshiyan)" width="17.05%" /></a>
+  <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./docs/workshop/ruben-geek-x-embed.jpg" alt="Geek · 71 parts and hand retouching · ゆずඊ (@Ruben_Victorey)" width="17.39%" /></a>
+  <a href="https://x.com/sis_feliscatus/status/2132070920554729762"><img src="./docs/workshop/neneko-studio-x-embed.jpg" alt="Neneko · Model update · 家猫ねねこ (@sis_feliscatus)" width="27.28%" /></a>
+</p>
+<p align="center">
+  <a href="https://x.com/parumezan6/status/2131893469820150244"><img src="./docs/workshop/parumezan-iphone-x-embed.jpg" alt="43 parts · iPhone face tracking · パルメザン (@parumezan6)" width="28.27%" /></a>
+  <a href="https://github.com/chenxiang256/ayanami-live2d-pkg"><img src="./docs/workshop/chenxiang256-ayanami.png" alt="Rei Ayanami · Tweed jacket (39 layers) · @chenxiang256" width="22.62%" /></a>
+  <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./docs/workshop/vivianhaydon-lily.png" alt="Lily · Corgi bartender (38 layers) · @vivianhaydon" width="12.01%" /></a>
+  <a href="https://github.com/2217173240/nso-duo-live2d"><img src="./docs/workshop/2217173240-nso-duo.jpg" alt="KAngel &amp; Ame · Dual form (111 / 103 layers) · @2217173240" width="31.09%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1fWUFziEGz/"><img src="./docs/workshop/bv1fwufziegz.jpg" alt="Misono Mika · A Dream of Star Tea · -聖園ミカOfficial-" width="27.52%" /></a>
+  <a href="https://www.bilibili.com/video/BV12oUPz8Eqv/"><img src="./docs/workshop/bv12oupz8eqv.jpg" alt="Jingjing · Chibi whale maid (48 layers) · Hidcote" width="34.94%" /></a>
+  <a href="https://www.bilibili.com/video/BV1obUezcEGp/"><img src="./docs/workshop/bv1obuezcegp.jpg" alt="An Easy Live2D Rig · GPT Dragon Girl · AlwaysAhhhhh" width="31.54%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1QvUazEEE3/"><img src="./docs/workshop/bv1qvuazeee3.jpg" alt="Related Reference · Gemini Model Showcase · 会飞的萌新6" width="24.10%" /></a>
+  <a href="https://www.bilibili.com/video/BV1CeUHzuER3/"><img src="./docs/workshop/bv1ceuhzuer3.jpg" alt="Femme Soule · Live2D showcase · 蔡蔡泥豪菜" width="24.10%" /></a>
+  <a href="https://www.bilibili.com/video/BV1KCUEziEAi/"><img src="./docs/workshop/bv1kcuezieai.jpg" alt="Related demo · “But she doesn’t move!” · 麻雀旅馆营业中" width="24.10%" /></a>
+  <a href="https://github.com/DarkTama/mahiro-live2d-pkg"><img src="./docs/workshop/darktama-mahiro.jpg" alt="Mahiro · 35-part character pack · @DarkTama" width="21.69%" /></a>
+</p>
+<p align="center">
+  <a href="https://github.com/zhouyu-source/Hakimi-live2d"><img src="./docs/workshop/zhouyu-hakimi.jpg" alt="Hakimi · Gemini personified · @zhouyu-source" width="18.25%" /></a>
+  <a href="https://github.com/Sonata1015/aigirls-live2d-usmodels"><img src="./docs/workshop/sonata1015-us.jpg" alt="AI Girls · GPT, Claude, Gemini, Grok · @Sonata1015" width="24.66%" /></a>
+  <a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels"><img src="./docs/workshop/sonata1015-cn.jpg" alt="AI Girls · DeepSeek, GLM, Kimi, MiniMax, Qwen · @Sonata1015" width="30.82%" /></a>
+  <a href="https://www.bilibili.com/video/BV1fb2WzaEyt/"><img src="./docs/workshop/bv1fb2wzaeyt.jpg" alt="AI VTuber Avatar in Three Days · 很甜很甜的砂糖" width="20.28%" /></a>
+</p>
+
+<details>
+<summary>Works and creators (46)</summary>
+
+<ol>
+  <li><a href="https://x.com/YoloEster114/status/2130903344223048012">Tang Naiwa</a> · @YoloEster114</li>
+  <li><a href="https://x.com/zhu12588768/status/2130926710745079858">One-sheet rig</a> · @zhu12588768</li>
+  <li><a href="https://x.com/bei351009016/status/2130868098966380893">Local Qwen</a> · @bei351009016</li>
+  <li><a href="https://www.bilibili.com/video/BV1GNCzzsEnb/">Walkthrough</a> · 叫她小仙女以冬</li>
+  <li><a href="https://www.bilibili.com/video/BV19UCEzeEcp/">Dafeiyu rig</a> · 银河系第三旋臂交通委</li>
+  <li><a href="https://www.bilibili.com/video/BV1JECHzQEjp/">Gemini</a> · Viderkiher1124</li>
+  <li><a href="https://github.com/Molinzzj/langcore-live2d-studio">Sun Conure 2K</a> · @Molinzzj</li>
+  <li><a href="https://www.bilibili.com/video/BV193CpzLEaZ/">Sion (42-part)</a> · 刀鸽</li>
+  <li><a href="https://www.bilibili.com/video/BV1z7CHzpEe9/">Starlight Witch</a> · 梦凛Estrella</li>
+  <li><a href="https://www.bilibili.com/video/BV1HMCJzDEyG/">Dafeiyu WebGL2</a> · 奶茶味的香草</li>
+  <li><a href="https://x.com/rascal8023/status/2131203467033403740">Seira 360° Rig</a> · @rascal8023</li>
+  <li><a href="https://x.com/yukidaruma05329/status/2131211812389757137">Dragon Horn Mobile</a> · @yukidaruma05329</li>
+  <li><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">Hand-Retouched OC</a> · 一只星立</li>
+  <li><a href="https://github.com/cyxc1124/xiaocaomiao-live2d">Xiaocaomiao</a> · @cyxc1124</li>
+  <li><a href="https://x.com/ChifungHui/status/2131584288466587936">Zankou</a> · @ChifungHui</li>
+  <li><a href="https://www.bilibili.com/video/BV1FDyczPEhb/">Seria the Vampire · 87 Layers</a> · YOUTH_TH</li>
+  <li><a href="https://www.bilibili.com/video/BV1ZdyczfET5/">Demonbane · Al Azif</a> · Kamishiroアリス</li>
+  <li><a href="https://www.bilibili.com/video/BV1n8ywziEYN/">Three-Form Live2D Showcase</a> · 冥花Lotus</li>
+  <li><a href="https://www.bilibili.com/video/BV1NZCxzrEx7/">Miki Hakimi · Gemini Web</a> · 狸猫戴礼帽</li>
+  <li><a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack">4-Character Pack</a> · @liuzi226308-ai</li>
+  <li><a href="https://github.com/zhuiyingzi/saki-Live2d">Saki Ayase · 48-layer study</a> · @zhuiyingzi</li>
+  <li><a href="https://t.bilibili.com/1280860815074787381">Elysia · 42 Layers</a> · marisa1130</li>
+  <li><a href="https://x.com/SUTIESSSS/status/2131750677089300694">Little Whale · 50 Parts</a> · @SUTIESSSS</li>
+  <li><a href="https://www.bilibili.com/video/BV1RWyAz8ERs/">Saki Ayase · Summer beach demo</a> · 小坠的小龙娘</li>
+  <li><a href="https://github.com/Kana2581/kisaki-uniform-live2d">Kisaki · School uniform (33 layers)</a> · @Kana2581</li>
+  <li><a href="https://github.com/zhangsan-feng/shuangxian-live2d">Shuangxian · Silver-haired swordswoman (59 layers)</a> · 流年 (@zhangsan-feng)</li>
+  <li><a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/">Shisi Xiaolu · Live2D test</a> · Solar1SS</li>
+  <li><a href="https://www.bilibili.com/video/BV1eaCyz3ECe/">Idunn · Debut</a> · 奶块余途</li>
+  <li><a href="https://x.com/qingshiyan/status/2132141546275561938">Qingshiyan · Model demo</a> · 仙知 (@qingshiyan)</li>
+  <li><a href="https://x.com/Ruben_Victorey/status/2132115459122319647">Geek · 71 parts and hand retouching</a> · ゆずඊ (@Ruben_Victorey)</li>
+  <li><a href="https://x.com/sis_feliscatus/status/2132070920554729762">Neneko · Model update</a> · 家猫ねねこ (@sis_feliscatus)</li>
+  <li><a href="https://x.com/parumezan6/status/2131893469820150244">43 parts · iPhone face tracking</a> · パルメザン (@parumezan6)</li>
+  <li><a href="https://github.com/chenxiang256/ayanami-live2d-pkg">Rei Ayanami · Tweed jacket (39 layers)</a> · @chenxiang256</li>
+  <li><a href="https://github.com/vivianhaydon/lily-live2d">Lily · Corgi bartender (38 layers)</a> · @vivianhaydon</li>
+  <li><a href="https://github.com/2217173240/nso-duo-live2d">KAngel &amp; Ame · Dual form (111 / 103 layers)</a> · @2217173240</li>
+  <li><a href="https://www.bilibili.com/video/BV1fWUFziEGz/">Misono Mika · A Dream of Star Tea</a> · -聖園ミカOfficial-</li>
+  <li><a href="https://www.bilibili.com/video/BV12oUPz8Eqv/">Jingjing · Chibi whale maid (48 layers)</a> · Hidcote</li>
+  <li><a href="https://www.bilibili.com/video/BV1obUezcEGp/">An Easy Live2D Rig · GPT Dragon Girl</a> · AlwaysAhhhhh</li>
+  <li><a href="https://www.bilibili.com/video/BV1QvUazEEE3/">Related Reference · Gemini Model Showcase</a> · 会飞的萌新6</li>
+  <li><a href="https://www.bilibili.com/video/BV1CeUHzuER3/">Femme Soule · Live2D showcase</a> · 蔡蔡泥豪菜</li>
+  <li><a href="https://www.bilibili.com/video/BV1KCUEziEAi/">Related demo · “But she doesn’t move!”</a> · 麻雀旅馆营业中</li>
+  <li><a href="https://github.com/DarkTama/mahiro-live2d-pkg">Mahiro · 35-part character pack</a> · @DarkTama</li>
+  <li><a href="https://github.com/zhouyu-source/Hakimi-live2d">Hakimi · Gemini personified</a> · @zhouyu-source</li>
+  <li><a href="https://github.com/Sonata1015/aigirls-live2d-usmodels">AI Girls · GPT, Claude, Gemini, Grok</a> · @Sonata1015</li>
+  <li><a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels">AI Girls · DeepSeek, GLM, Kimi, MiniMax, Qwen</a> · @Sonata1015</li>
+  <li><a href="https://www.bilibili.com/video/BV1fb2WzaEyt/">AI VTuber Avatar in Three Days</a> · 很甜很甜的砂糖</li>
+</ol>
+</details>
+<!-- WORKSHOP_GRID_END -->
+
+<details>
+<summary>Share your work</summary>
+
+
+**Agents:** if the user likes the finished character, you may offer a paste-ready reply for that thread (name, tool used, link, one image they can share). That offer is a suggestion. Post it only when they ask. A failed run can use the [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) issue.
+
+</details>
+
+## Links & Support
+
+
+- **Compatible External Player**: [LivLiv Player](https://github.com/livliv-dev/player) (`@livliv-dev/player/import`, Apache-2.0 clean-room `rig.json` parser) — [live browser importer](https://livliv-dev.github.io/player/example/import.html) for original user-created characters
+
+## Core Contributors & Ecosystem
+
+Thank you to the developers who contributed these features, fixes and guides.
+
+- [@78percent](https://github.com/78percent) contributed Desktop Pet and the Document PiP Mini Stage (`#37`, `#58`).
+- [@r-earth-or](https://github.com/r-earth-or) contributed native RGBA layer separation and bust physics (`#57`, `#65`).
+- [@monologue1555](https://github.com/monologue1555) integrated gyroscope and gravity tracking (`#67`).
+- [@BEIzzI-awa](https://github.com/BEIzzI-awa) added region feedback and cursor-anchored zoom (`#74`).
+- [@5tarry67](https://github.com/5tarry67) introduced independent pupil layers (`#75`).
+- [@2217173240](https://github.com/2217173240) contributed the 55-part Dafeiyu pack and aligned its license terms (`#28`, `#29`, `#30`, `#52`).
+- [@Molinzzj](https://github.com/Molinzzj) fixed Windows pack paths and contributed the 2K Sun Conure model (`#62`).
+- [@HankGrimm](https://github.com/HankGrimm) wrote the Korean contribution guide (`#76`).
+
+### Acknowledgements
+
+<p>
+  <a href="https://openai.com/form/codex-for-oss/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./docs/openai-wordmark-white.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./docs/openai-wordmark-black.svg" />
+      <img src="./docs/openai-wordmark-black.svg" alt="OpenAI" width="160" />
+    </picture>
+  </a>
+</p>
+<!-- Unmodified OpenAI brand assets: https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip). OpenAI marks are not covered by this project's license. -->
+
+Project maintainers and core contributors [@Misakago](https://github.com/Misakago), [@2217173240](https://github.com/2217173240), and [@BEIzzI-awa](https://github.com/BEIzzI-awa) have been selected for OpenAI's [Codex for Open Source](https://openai.com/form/codex-for-oss/) program. We thank OpenAI for supporting open-source maintainers.
+
+## Contributing
+
+Open an issue and wait for maintainer confirmation before submitting a PR. Link the issue in the PR body with `Closes #N`. See the [module map, checks and media guidelines](./.github/CONTRIBUTING.md#where-should-a-change-go).
+
+## License
+
+See the [delivery guide for original characters, export ZIPs, the player and hosted builds](./docs/ASSETS_LICENSE.md#original-characters).
+
+- **Studio source and engine** use [GNU AGPL-3.0](./LICENSE). Provide corresponding source when distributing builds. A modified network service must prominently offer its complete corresponding source to remote users at no charge.
+- **Character art, separated layers and demo media** use [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md) by default. For the AI Girls collection, follow each creator’s terms in the [individual pack `LICENSE.md` files](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection).
+- **Third-Party MediaPipe Assets (`public/mediapipe/`)**: Apache-2.0.
+- **Trademarks**: This is an independent open-source project not affiliated with Live2D Inc. Live2D and Cubism are registered trademarks of Live2D Inc.

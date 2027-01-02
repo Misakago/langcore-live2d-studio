@@ -1,3 +1,4 @@
+import { cleanCodePoints, isRecord } from '../characters/packSpecParsers.ts';
 import type { Locale } from '../i18n/translations.ts';
 import { PARAM_DEFINITIONS, type ParamId } from '../types/live2d.ts';
 import type { AgentEase, AgentKeyframe } from '../types/agentDriver.ts';
@@ -26,13 +27,8 @@ const VALID_EASES = new Set<AgentEase>(['linear', 'easeIn', 'easeOut', 'easeInOu
 const SAFE_ID_RE = /^[A-Za-z0-9._-]{1,48}$/;
 const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function cleanShortText(raw: unknown, maxLen: number): string {
-  if (typeof raw !== 'string') return '';
-  return raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, maxLen);
+export function cleanText(raw: unknown, maxLen: number): string {
+  return cleanCodePoints(raw, maxLen);
 }
 
 export function parseLocalizedField(
@@ -40,14 +36,14 @@ export function parseLocalizedField(
   maxLen = 36
 ): { fallback: string; localized: LocalizedText } | null {
   if (typeof raw === 'string') {
-    const clean = cleanShortText(raw, maxLen);
+    const clean = cleanText(raw, maxLen);
     return clean ? { fallback: clean, localized: {} } : null;
   }
   if (isRecord(raw)) {
     const localized: LocalizedText = {};
     const locales: Locale[] = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'];
     for (const loc of locales) {
-      const clean = cleanShortText(raw[loc], maxLen);
+      const clean = cleanText(raw[loc], maxLen);
       if (clean) localized[loc] = clean;
     }
     const fallback =
@@ -94,10 +90,35 @@ function parseSafeKeyframes(raw: unknown): AgentKeyframe[] {
   return keyframes;
 }
 
+function inferRefFromAssetBaseUrl(assetBaseUrl: string, repo: ParsedGitHubRepo): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(assetBaseUrl);
+  } catch {
+    return null;
+  }
+  const ownerPrefix = `${repo.owner}/${repo.repo}`;
+  if (parsed.hostname === 'raw.githubusercontent.com') {
+    const prefix = `/${ownerPrefix}/`;
+    if (!parsed.pathname.startsWith(prefix)) return null;
+    const ref = parsed.pathname.slice(prefix.length).replace(/\/+$/, '');
+    return ref || null;
+  }
+  if (parsed.hostname === 'cdn.jsdelivr.net') {
+    const prefix = `/gh/${ownerPrefix}@`;
+    if (!parsed.pathname.startsWith(prefix)) return null;
+    const ref = parsed.pathname.slice(prefix.length).replace(/\/+$/, '');
+    return ref || null;
+  }
+  return null;
+}
+
 export function parseDeclarativePluginManifest(
   raw: unknown,
   opts: {
     repo: ParsedGitHubRepo;
+    /** Optional pinned ref used to fetch the manifest (defaults to the ref inside `assetBaseUrl` or `repo.ref`). */
+    sourceRef?: string;
     pluginId: string;
     pluginDir: string;
     entryPath: string;
@@ -117,7 +138,7 @@ export function parseDeclarativePluginManifest(
     parseLocalizedField(raw.name, 40) ??
     opts.fallbackName ?? { fallback: opts.pluginId, localized: {} };
   const description =
-    cleanShortText(raw.description, 160) || cleanShortText(opts.fallbackDescription, 160);
+    cleanText(raw.description, 160) || cleanText(opts.fallbackDescription, 160);
 
   const expressions: DeclarativeExpressionPreset[] = [];
   if (Array.isArray(raw.expressions)) {
@@ -133,7 +154,7 @@ export function parseDeclarativePluginManifest(
         fallback: id,
         localized: {},
       };
-      const icon = cleanShortText(item.icon, 4) || '✨';
+      const icon = cleanText(item.icon, 4) || '✨';
       seen.add(id);
       expressions.push({
         id,
@@ -163,7 +184,7 @@ export function parseDeclarativePluginManifest(
         fallback: id,
         localized: {},
       };
-      const icon = cleanShortText(item.icon, 4) || '🎬';
+      const icon = cleanText(item.icon, 4) || '🎬';
       seen.add(id);
       motions.push({
         id,
@@ -223,6 +244,11 @@ export function parseDeclarativePluginManifest(
     }
   }
 
+  const sourceRef =
+    opts.sourceRef?.trim() ||
+    inferRefFromAssetBaseUrl(opts.assetBaseUrl, opts.repo) ||
+    opts.repo.ref;
+
   return {
     kind: 'declarative',
     id: opts.pluginId,
@@ -232,7 +258,7 @@ export function parseDeclarativePluginManifest(
     description,
     repoSpec: opts.repo.spec,
     repoUrl: opts.repo.repoUrl,
-    sourceUrl: `${opts.repo.repoUrl}/blob/${opts.repo.ref}/${opts.entryPath}`,
+    sourceUrl: `${opts.repo.repoUrl}/blob/${sourceRef}/${opts.entryPath}`,
     expressions,
     motions,
     themes,

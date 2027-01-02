@@ -1,5 +1,8 @@
 # Dependencies & build outputs
 node_modules/
+.venv/
+__pycache__/
+*.py[cod]
 dist/
 coverage/
 exports/
@@ -7,6 +10,7 @@ exports/
 .env
 .env.*
 *.local
+public/avatars/
 
 # OS & editor files
 .DS_Store

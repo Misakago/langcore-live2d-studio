@@ -10,7 +10,9 @@ import {
 import {
   buildSmartRepoBaseUrls,
   fetchGitHubPackage,
+  fetchSandboxPluginSource,
   parsePackageSpecList,
+  resolveFloatingRefCommitSha,
 } from '../src/packages/githubPackageRepo.ts';
 import { parseGitHubRepoSpec } from '../src/accessories/githubAccessoryRepo.ts';
 
@@ -23,16 +25,29 @@ test('isPinnedGitRef distinguishes semver tags and commit SHAs from floating bra
   assert.equal(isPinnedGitRef('feat/accessories'), false);
 });
 
-test('buildSmartRepoBaseUrls prefers jsDelivr for pinned refs/assets and raw for floating manifests', () => {
+test('buildSmartRepoBaseUrls keeps floating refs on raw first and pinned refs on jsDelivr first', () => {
   const mainRepo = parseGitHubRepoSpec('Misakago/demo');
   assert.ok(mainRepo);
   assert.ok(buildSmartRepoBaseUrls(mainRepo, 'manifest')[0].startsWith('https://raw.githubusercontent.com/'));
-  assert.ok(buildSmartRepoBaseUrls(mainRepo, 'asset')[0].startsWith('https://cdn.jsdelivr.net/gh/'));
+  assert.ok(buildSmartRepoBaseUrls(mainRepo, 'manifest')[1].startsWith('https://cdn.jsdelivr.net/gh/'));
+  assert.ok(buildSmartRepoBaseUrls(mainRepo, 'asset')[0].startsWith('https://raw.githubusercontent.com/'));
+  assert.ok(buildSmartRepoBaseUrls(mainRepo, 'asset')[1].startsWith('https://cdn.jsdelivr.net/gh/'));
+
+  const branchRepo = parseGitHubRepoSpec('Misakago/demo@dev');
+  assert.ok(branchRepo);
+  assert.ok(buildSmartRepoBaseUrls(branchRepo, 'asset')[0].startsWith('https://raw.githubusercontent.com/'));
 
   const tagRepo = parseGitHubRepoSpec('Misakago/demo@v1.0.0');
   assert.ok(tagRepo);
   assert.ok(buildSmartRepoBaseUrls(tagRepo, 'manifest')[0].startsWith('https://cdn.jsdelivr.net/gh/'));
+  assert.ok(buildSmartRepoBaseUrls(tagRepo, 'manifest')[1].startsWith('https://raw.githubusercontent.com/'));
   assert.ok(buildSmartRepoBaseUrls(tagRepo, 'asset')[0].startsWith('https://cdn.jsdelivr.net/gh/'));
+  assert.ok(buildSmartRepoBaseUrls(tagRepo, 'asset')[1].startsWith('https://raw.githubusercontent.com/'));
+
+  const shaRepo = parseGitHubRepoSpec('Misakago/demo@a1b2c3d');
+  assert.ok(shaRepo);
+  assert.ok(buildSmartRepoBaseUrls(shaRepo, 'manifest')[0].startsWith('https://cdn.jsdelivr.net/gh/'));
+  assert.ok(buildSmartRepoBaseUrls(shaRepo, 'asset')[0].startsWith('https://cdn.jsdelivr.net/gh/'));
 });
 
 test('parsePackageSpecList deduplicates specs and rejects invalid entries', () => {
@@ -90,6 +105,14 @@ test('fetchGitHubPackage loads unified langcore.json and falls back to accessori
             ui: { mode: 'widget', width: 260, height: 160 },
             permissions: ['expressions:trigger', 'unknown:perm'],
           },
+          {
+            id: 'widget-ok',
+            kind: 'sandbox',
+            name: 'Widget OK',
+            entry: 'plugins/widget/index.html',
+            ui: { mode: 'widget', width: 260, height: 160 },
+            permissions: ['ui:widget'],
+          },
         ],
       },
     ],
@@ -108,20 +131,945 @@ test('fetchGitHubPackage loads unified langcore.json and falls back to accessori
   const mockFetch = async (url) => {
     const body = responses.get(String(url));
     if (!body) return { ok: false, status: 404 };
-    return { ok: true, status: 200, json: async () => body };
+    return Response.json(body);
   };
 
   const unified = await fetchGitHubPackage('Misakago/unified-demo', mockFetch);
   assert.equal(unified.manifestKind, 'unified');
   assert.equal(unified.accessories.length, 1);
-  assert.equal(unified.plugins.length, 1);
+  assert.equal(unified.plugins.length, 2);
   assert.equal(unified.plugins[0].kind, 'sandbox');
   if (unified.plugins[0].kind === 'sandbox') {
     assert.deepEqual(unified.plugins[0].permissions, ['expressions:trigger']);
+    // Without explicit ui:widget permission, widget mode must downgrade to headless
+    assert.equal(unified.plugins[0].uiMode, 'headless');
+  }
+  assert.equal(unified.plugins[1].kind, 'sandbox');
+  if (unified.plugins[1].kind === 'sandbox') {
+    assert.deepEqual(unified.plugins[1].permissions, ['ui:widget']);
+    assert.equal(unified.plugins[1].uiMode, 'widget');
   }
 
   const legacy = await fetchGitHubPackage('Misakago/legacy-acc', mockFetch);
   assert.equal(legacy.manifestKind, 'accessories');
   assert.equal(legacy.accessories.length, 1);
   assert.equal(legacy.accessories[0].id, 'bow');
+  assert.equal(
+    legacy.accessories[0].src,
+    'https://raw.githubusercontent.com/Misakago/legacy-acc/main/assets/bow.png'
+  );
+});
+
+test('fetchGitHubPackage keeps manifests, rigUrl, and assets on the same origin for floating, pinned, and fallback loads', async () => {
+  const samplePackJson = {
+    schema: 1,
+    id: 'miao',
+    accent: '#2E7EF7',
+    assetBase: '.',
+    rig: 'rig.json',
+    avatar: { candidates: ['avatar.png'], badgeStyle: 'portrait' },
+    render: { bangsShadow: { alpha: 0.2, offsetY: 10 } },
+    license: 'MIT',
+    i18n: {
+      'zh-CN': { name: '小草喵', studioTitle: '小草喵', tagline: '测试', featureHint: '', keywords: 'miao' },
+      en: { name: 'Miao', studioTitle: 'Miao', tagline: 'Test', featureHint: '', keywords: 'miao' },
+    },
+  };
+  const sampleLangcore = {
+    schema: 1,
+    name: 'Miao Pack',
+    author: 'cyxc1124',
+    characters: [{ pack: 'characters/miao/pack.json' }],
+    accessories: [{ id: 'ribbon', name: 'Ribbon', file: 'assets/ribbon.png', anchor: 'head' }],
+  };
+
+  // 1. Floating ref (`main`): raw.githubusercontent.com primary for both manifests and assets
+  const floatingRaw = 'https://raw.githubusercontent.com/cyxc1124/miao-live2d/main';
+  const floatingJsd = 'https://cdn.jsdelivr.net/gh/cyxc1124/miao-live2d@main';
+  const floatingPkg = await fetchGitHubPackage('cyxc1124/miao-live2d', async (url) => {
+    const u = String(url);
+    if (u === `${floatingRaw}/langcore.json`) return Response.json(sampleLangcore);
+    if (u === `${floatingRaw}/characters/miao/pack.json`) return Response.json(samplePackJson);
+    return { ok: false, status: 404 };
+  });
+  assert.equal(floatingPkg.characters.length, 1);
+  const fChar = floatingPkg.characters[0];
+  assert.equal(fChar.rigUrl, `${floatingRaw}/characters/miao/rig.json`);
+  assert.equal(fChar.assetBase, `${floatingRaw}/characters/miao`);
+  assert.equal(fChar.remoteSource?.assetBaseUrl, `${floatingRaw}/characters/miao`);
+  assert.equal(fChar.remoteSource?.fallbackAssetBaseUrl, `${floatingJsd}/characters/miao`);
+  assert.equal(fChar.remoteSource?.fallbackRigUrl, `${floatingJsd}/characters/miao/rig.json`);
+  assert.equal(fChar.remoteSource?.isFloatingRef, true);
+  assert.deepEqual(fChar.avatar.candidates, [
+    `${floatingRaw}/characters/miao/avatar.png`,
+    `${floatingJsd}/characters/miao/avatar.png`,
+  ]);
+  assert.equal(floatingPkg.accessories[0].src, `${floatingRaw}/assets/ribbon.png`);
+
+  // 2. Floating ref when raw.githubusercontent.com is blocked/unavailable -> jsDelivr wins coherently
+  const blockedRawPkg = await fetchGitHubPackage('cyxc1124/miao-live2d', async (url) => {
+    const u = String(url);
+    if (u === `${floatingJsd}/langcore.json`) return Response.json(sampleLangcore);
+    if (u === `${floatingJsd}/characters/miao/pack.json`) return Response.json(samplePackJson);
+    return { ok: false, status: 503 };
+  });
+  const bChar = blockedRawPkg.characters[0];
+  assert.equal(bChar.rigUrl, `${floatingJsd}/characters/miao/rig.json`);
+  assert.equal(bChar.remoteSource?.assetBaseUrl, `${floatingJsd}/characters/miao`);
+  assert.equal(bChar.remoteSource?.fallbackAssetBaseUrl, `${floatingRaw}/characters/miao`);
+  assert.equal(bChar.remoteSource?.fallbackRigUrl, `${floatingRaw}/characters/miao/rig.json`);
+  assert.equal(blockedRawPkg.accessories[0].src, `${floatingJsd}/assets/ribbon.png`);
+
+  // 3. Pinned tag (`@v2.0.0`): jsDelivr primary for both manifests and assets, raw fallback
+  const pinnedJsd = 'https://cdn.jsdelivr.net/gh/cyxc1124/miao-live2d@v2.0.0';
+  const pinnedRaw = 'https://raw.githubusercontent.com/cyxc1124/miao-live2d/v2.0.0';
+  const pinnedPkg = await fetchGitHubPackage('cyxc1124/miao-live2d@v2.0.0', async (url) => {
+    const u = String(url);
+    if (u === `${pinnedJsd}/langcore.json`) return Response.json(sampleLangcore);
+    if (u === `${pinnedJsd}/characters/miao/pack.json`) return Response.json(samplePackJson);
+    return { ok: false, status: 404 };
+  });
+  const pChar = pinnedPkg.characters[0];
+  assert.equal(pChar.rigUrl, `${pinnedJsd}/characters/miao/rig.json`);
+  assert.equal(pChar.remoteSource?.assetBaseUrl, `${pinnedJsd}/characters/miao`);
+  assert.equal(pChar.remoteSource?.fallbackAssetBaseUrl, `${pinnedRaw}/characters/miao`);
+  assert.equal(pChar.remoteSource?.fallbackRigUrl, `${pinnedRaw}/characters/miao/rig.json`);
+  assert.equal(pChar.remoteSource?.isFloatingRef, false);
+  assert.equal(pinnedPkg.accessories[0].src, `${pinnedJsd}/assets/ribbon.png`);
+
+  // 4. Standalone pack.json and accessories.json fallback when raw fails -> jsDelivr wins coherently
+  const standaloneRaw = 'https://raw.githubusercontent.com/cyxc1124/solo-char/main';
+  const standaloneJsd = 'https://cdn.jsdelivr.net/gh/cyxc1124/solo-char@main';
+  const soloPack = await fetchGitHubPackage('cyxc1124/solo-char', async (url) => {
+    if (String(url) === `${standaloneJsd}/pack.json`) return Response.json(samplePackJson);
+    return { ok: false, status: 404 };
+  });
+  assert.equal(soloPack.manifestKind, 'character');
+  assert.equal(soloPack.characters[0].rigUrl, `${standaloneJsd}/rig.json`);
+  assert.equal(soloPack.characters[0].remoteSource?.assetBaseUrl, standaloneJsd);
+  assert.equal(soloPack.characters[0].remoteSource?.fallbackAssetBaseUrl, standaloneRaw);
+  assert.equal(soloPack.characters[0].remoteSource?.fallbackRigUrl, `${standaloneRaw}/rig.json`);
+
+  const accJsd = 'https://cdn.jsdelivr.net/gh/cyxc1124/solo-acc@main';
+  const soloAcc = await fetchGitHubPackage('cyxc1124/solo-acc', async (url) => {
+    if (String(url) === `${accJsd}/accessories.json`) {
+      return Response.json({
+        schema: 1,
+        name: 'Solo Acc',
+        items: [{ id: 'pin', name: 'Pin', file: 'assets/pin.png', anchor: 'head' }],
+      });
+    }
+    return { ok: false, status: 404 };
+  });
+  assert.equal(soloAcc.manifestKind, 'accessories');
+  assert.equal(soloAcc.accessories[0].src, `${accJsd}/assets/pin.png`);
+});
+
+test('fetchSandboxPluginSource prefers the winning langcore origin without widening host allowlist', async () => {
+  const seen = [];
+  const rawUrl = 'https://raw.githubusercontent.com/cyxc1124/p-demo/main/plugins/a/index.html';
+  const jsdUrl = 'https://cdn.jsdelivr.net/gh/cyxc1124/p-demo@main/plugins/a/index.html';
+  const basePlugin = {
+    kind: 'sandbox',
+    id: 'a',
+    key: 'cyxc1124/p-demo:plugin:a',
+    name: 'A',
+    names: {},
+    description: '',
+    repoSpec: 'cyxc1124/p-demo',
+    repoUrl: 'https://github.com/cyxc1124/p-demo',
+    entryPath: 'plugins/a/index.html',
+    entryUrl: jsdUrl,
+    sourceUrl: 'https://github.com/cyxc1124/p-demo/blob/main/plugins/a/index.html',
+    uiMode: 'headless',
+    widgetWidth: 280,
+    widgetHeight: 180,
+    permissions: [],
+  };
+
+  const src = await fetchSandboxPluginSource(basePlugin, async (url) => {
+    seen.push(String(url));
+    if (String(url) === jsdUrl) return { ok: true, status: 200, text: async () => '<div>ok</div>' };
+    return { ok: false, status: 503 };
+  });
+  assert.equal(src, '<div>ok</div>');
+  assert.deepEqual(seen, [jsdUrl]);
+
+  // A tampered off-repo entryUrl is ignored; only the repo's allowed CDN URLs are fetched
+  const tamperedSeen = [];
+  const src2 = await fetchSandboxPluginSource(
+    { ...basePlugin, entryUrl: 'https://evil.example/plugins/a/index.html' },
+    async (url) => {
+      tamperedSeen.push(String(url));
+      if (String(url) === rawUrl) return { ok: true, status: 200, text: async () => '<div>safe</div>' };
+      return { ok: false, status: 404 };
+    }
+  );
+  assert.equal(src2, '<div>safe</div>');
+  assert.deepEqual(tamperedSeen, [rawUrl]);
+
+  // Resolved commit SHA in entryUrl is preserved (same owner/repo/entryPath) with same-SHA fallback and immutable caching
+  const sha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
+  const jsdShaUrl = `https://cdn.jsdelivr.net/gh/cyxc1124/p-demo@${sha}/plugins/a/index.html`;
+  const rawShaUrl = `https://raw.githubusercontent.com/cyxc1124/p-demo/${sha}/plugins/a/index.html`;
+  const shaSeen = [];
+  const src3 = await fetchSandboxPluginSource(
+    { ...basePlugin, entryUrl: jsdShaUrl },
+    async (url, init) => {
+      shaSeen.push({ url: String(url), cache: init?.cache });
+      if (String(url) === rawShaUrl) return { ok: true, status: 200, text: async () => '<div>sha-fallback</div>' };
+      return { ok: false, status: 503 };
+    }
+  );
+  assert.equal(src3, '<div>sha-fallback</div>');
+  assert.deepEqual(shaSeen, [
+    { url: jsdShaUrl, cache: undefined },
+    { url: rawShaUrl, cache: undefined },
+  ]);
+
+  // Git null OID (40 zeroes) in entryUrl is rejected and falls back to floating repoSpec with no-cache
+  const nullOidSeen = [];
+  const srcNull = await fetchSandboxPluginSource(
+    { ...basePlugin, entryUrl: `https://cdn.jsdelivr.net/gh/cyxc1124/p-demo@${'0'.repeat(40)}/plugins/a/index.html` },
+    async (url, init) => {
+      nullOidSeen.push({ url: String(url), cache: init?.cache });
+      if (String(url) === rawUrl) return { ok: true, status: 200, text: async () => '<div>null-safe</div>' };
+      return { ok: false, status: 404 };
+    }
+  );
+  assert.equal(srcNull, '<div>null-safe</div>');
+  assert.deepEqual(nullOidSeen, [{ url: rawUrl, cache: 'no-cache' }]);
+
+  // A SHA entryUrl pointing to a DIFFERENT repo is rejected and falls back to plugin.repoSpec
+  const otherRepoSeen = [];
+  const src4 = await fetchSandboxPluginSource(
+    { ...basePlugin, entryUrl: `https://cdn.jsdelivr.net/gh/attacker/evil@${sha}/plugins/a/index.html` },
+    async (url) => {
+      otherRepoSeen.push(String(url));
+      if (String(url) === rawUrl) return { ok: true, status: 200, text: async () => '<div>repo-safe</div>' };
+      return { ok: false, status: 404 };
+    }
+  );
+  assert.equal(src4, '<div>repo-safe</div>');
+  assert.deepEqual(otherRepoSeen, [rawUrl]);
+});
+
+test('fetchGitHubPackage resolves floating refs to commit SHA via /api/github-ref and uses immutable jsDelivr @<sha>', async () => {
+  const sha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
+  const jsdSha = `https://cdn.jsdelivr.net/gh/cyxc1124/miao-live2d@${sha}`;
+  const rawSha = `https://raw.githubusercontent.com/cyxc1124/miao-live2d/${sha}`;
+  const samplePack = {
+    schema: 1,
+    id: 'xiaocaomiao',
+    assetBase: '.',
+    rig: 'rig.json',
+    avatar: { candidates: ['avatar.png'], badgeStyle: 'portrait' },
+    i18n: { en: { name: 'Xiaocaomiao' } },
+  };
+  const sampleLangcore = {
+    schema: 1,
+    name: 'Miao Pack',
+    characters: [{ pack: 'characters/xiaocaomiao/pack.json' }],
+    accessories: [{ id: 'bell', name: 'Bell', file: 'assets/bell.png', anchor: 'head' }],
+    plugins: [{ id: 'hud', kind: 'sandbox', name: 'HUD', entry: 'plugins/hud/index.html', permissions: [] }],
+  };
+
+  const fetchedCalls = [];
+  const pkg = await fetchGitHubPackage(
+    'cyxc1124/miao-live2d',
+    async (url, init) => {
+      const u = String(url);
+      fetchedCalls.push({ url: u, cache: init?.cache });
+      if (u === 'https://studio.workers.dev/api/github-ref?owner=cyxc1124&repo=miao-live2d&ref=main') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json; charset=utf-8' }),
+          json: async () => ({ owner: 'cyxc1124', repo: 'miao-live2d', ref: 'main', sha }),
+        };
+      }
+      if (u === `${jsdSha}/langcore.json`) return Response.json(sampleLangcore);
+      if (u === `${jsdSha}/characters/xiaocaomiao/pack.json`) return Response.json(samplePack);
+      return { ok: false, status: 404 };
+    },
+    undefined,
+    { refResolverBaseUrl: 'https://studio.workers.dev' }
+  );
+  // Immutable @<sha> manifest fetches omit `no-cache` so browser HTTP cache can serve them cleanly
+  assert.equal(fetchedCalls.find((c) => c.url === `${jsdSha}/langcore.json`)?.cache, undefined);
+
+  // Canonical identifiers stay on user spec (`main`), while all CDN fetches pin to immutable @<sha> on jsDelivr
+  assert.equal(pkg.repo.spec, 'cyxc1124/miao-live2d');
+  assert.equal(pkg.repo.ref, 'main');
+  const ch = pkg.characters[0];
+  assert.equal(ch.id, 'gh:cyxc1124/miao-live2d:xiaocaomiao');
+  assert.equal(ch.rigUrl, `${jsdSha}/characters/xiaocaomiao/rig.json`);
+  assert.equal(ch.remoteSource?.assetBaseUrl, `${jsdSha}/characters/xiaocaomiao`);
+  assert.equal(ch.remoteSource?.fallbackAssetBaseUrl, `${rawSha}/characters/xiaocaomiao`);
+  assert.equal(ch.remoteSource?.fallbackRigUrl, `${rawSha}/characters/xiaocaomiao/rig.json`);
+  assert.equal(ch.remoteSource?.isFloatingRef, false);
+  assert.equal(ch.avatar.candidates[0], `${jsdSha}/characters/xiaocaomiao/avatar.png`);
+  assert.equal(pkg.accessories[0].src, `${jsdSha}/assets/bell.png`);
+  assert.equal(pkg.plugins[0].kind, 'sandbox');
+  if (pkg.plugins[0].kind === 'sandbox') {
+    assert.equal(pkg.plugins[0].entryUrl, `${jsdSha}/plugins/hud/index.html`);
+    assert.equal(pkg.plugins[0].sourceUrl, `https://github.com/cyxc1124/miao-live2d/blob/${sha}/plugins/hud/index.html`);
+  }
+
+  // Static deployment where /api/github-ref returns HTML SPA fallback -> gracefully falls back to raw floating ref with `no-cache`
+  const rawMain = 'https://raw.githubusercontent.com/cyxc1124/miao-live2d/main';
+  const staticCalls = [];
+  const staticPkg = await fetchGitHubPackage(
+    'cyxc1124/miao-live2d',
+    async (url, init) => {
+      const u = String(url);
+      staticCalls.push({ url: u, cache: init?.cache });
+      if (u.includes('/api/github-ref')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'text/html' }),
+          json: async () => {
+            throw new Error('not json');
+          },
+        };
+      }
+      if (u === `${rawMain}/langcore.json`) return Response.json(sampleLangcore);
+      if (u === `${rawMain}/characters/xiaocaomiao/pack.json`) return Response.json(samplePack);
+      return { ok: false, status: 404 };
+    },
+    undefined,
+    { refResolverBaseUrl: 'https://static-host.example' }
+  );
+  assert.equal(staticCalls.find((c) => c.url === `${rawMain}/langcore.json`)?.cache, 'no-cache');
+  assert.equal(staticPkg.characters[0].rigUrl, `${rawMain}/characters/xiaocaomiao/rig.json`);
+  assert.equal(staticPkg.characters[0].remoteSource?.isFloatingRef, true);
+
+  // Null OID (40 zeroes) from resolver is ignored
+  const mainRepo = parseGitHubRepoSpec('cyxc1124/miao-live2d');
+  assert.ok(mainRepo);
+  const nullSha = await resolveFloatingRefCommitSha(
+    mainRepo,
+    async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({ sha: '0'.repeat(40) }),
+    }),
+    undefined,
+    { refResolverBaseUrl: 'https://studio.workers.dev' }
+  );
+  assert.equal(nullSha, null);
+
+  // Pinned ref skips /api/github-ref completely
+  let resolverCalled = false;
+  const pinnedRepo = parseGitHubRepoSpec('cyxc1124/miao-live2d@v2.0.0');
+  assert.ok(pinnedRepo);
+  const pinnedSha = await resolveFloatingRefCommitSha(
+    pinnedRepo,
+    async () => {
+      resolverCalled = true;
+      return { ok: true, status: 200, json: async () => ({ sha }) };
+    },
+    undefined,
+    { refResolverBaseUrl: 'https://studio.workers.dev' }
+  );
+  assert.equal(pinnedSha, null);
+  assert.equal(resolverCalled, false);
+});
+
+test('fetchGitHubPackage preserves remote expressions, hidesParts, sibling transforms, 5-locale prop labels, and multi-codepoint emoji', async () => {
+  const rawBase = 'https://raw.githubusercontent.com/alice/duo-pack/main';
+  const tooManyExpressions = Array.from({ length: 30 }, (_, i) => ({
+    id: `expr_${i}`,
+    name: `Expr ${i}`,
+    nameZh: `表情${i}`,
+    accent: i === 0 ? '#FF66CC' : 'not-a-color',
+    params: {
+      ParamEyeLOpen: 1,
+      ParamEyeROpen: i === 0 ? 0 : 1,
+      ParamUnknownInjected: 99,
+      ParamMouthOpenY: Number.NaN,
+    },
+    partVisibility: i === 0 ? { hand_R: false, hand_R_peace: true } : undefined,
+    keywords: i === 0 ? ['wink', '剪刀手'] : undefined,
+  }));
+
+  const packA = {
+    schema: 1,
+    id: 'angel',
+    accent: '#F472B6',
+    assetBase: '.',
+    rig: 'rig.json',
+    avatar: { candidates: ['avatar.png'], badgeStyle: 'portrait' },
+    render: { bangsShadow: { alpha: 0.2, offsetY: 10 } },
+    license: 'MIT',
+    props: [
+      {
+        id: 'prop_hand_smartphone_R',
+        icon: '📱✨🌈🔥🚀', // >4 surrogate-pair emoji: must slice cleanly to 4 code points, never torn surrogate!
+        attach: 'hand_R',
+        hidesParts: ['hand_R', 'hand_R_nails'],
+        label: {
+          'zh-CN': '手机',
+          'zh-TW': '手機',
+          en: 'Smartphone',
+          ja: 'スマホ',
+          ko: '스마트폰',
+        },
+        keywords: ['手机', 'phone'],
+      },
+    ],
+    transform: {
+      target: 'dark',
+      icon: '🌙✨',
+      label: {
+        'zh-CN': '下播切换',
+        'zh-TW': '下播切換',
+        en: 'End Stream',
+        ja: '配信終了',
+        ko: '방송 종료',
+      },
+      keywords: ['end stream', '下播'],
+      accent: '#A855F7',
+      flashColor: '#C084FC',
+    },
+    expressions: tooManyExpressions,
+    i18n: {
+      'zh-CN': { name: '天使', studioTitle: '天使', tagline: '测试', featureHint: '', keywords: 'angel' },
+      en: { name: 'Angel', studioTitle: 'Angel', tagline: 'Test', featureHint: '', keywords: 'angel' },
+    },
+  };
+
+  const packB = {
+    schema: 1,
+    id: 'dark',
+    accent: '#7C3AED',
+    assetBase: '.',
+    rig: 'rig.json',
+    avatar: { candidates: ['avatar.png'], badgeStyle: 'portrait' },
+    render: { bangsShadow: { alpha: 0.2, offsetY: 10 } },
+    license: 'MIT',
+    transform: {
+      target: 'angel',
+      icon: '👼✨',
+      label: {
+        'zh-CN': '开播变身',
+        'zh-TW': '開播變身',
+        en: 'Go Live',
+        ja: '配信開始',
+        ko: '방송 시작',
+      },
+      keywords: ['go live', '开播'],
+    },
+    i18n: {
+      'zh-CN': { name: '暗面', studioTitle: '暗面', tagline: '测试', featureHint: '', keywords: 'dark' },
+      en: { name: 'Dark', studioTitle: 'Dark', tagline: 'Test', featureHint: '', keywords: 'dark' },
+    },
+  };
+
+  const langcore = {
+    schema: 1,
+    name: 'Duo Pack',
+    author: 'alice',
+    characters: [
+      { pack: 'characters/angel/pack.json' },
+      { pack: 'characters/dark/pack.json' },
+    ],
+  };
+
+  const pkg = await fetchGitHubPackage('alice/duo-pack', async (url) => {
+    const u = String(url);
+    if (u === `${rawBase}/langcore.json`) return Response.json(langcore);
+    if (u === `${rawBase}/characters/angel/pack.json`) return Response.json(packA);
+    if (u === `${rawBase}/characters/dark/pack.json`) return Response.json(packB);
+    return { ok: false, status: 404 };
+  });
+
+  assert.equal(pkg.characters.length, 2);
+  const [angel, dark] = pkg.characters;
+
+  // Prop preserves hidesParts, all 5 locales, and intact 4-codepoint surrogate-pair emoji
+  assert.equal(angel.props.length, 1);
+  const phone = angel.props[0];
+  assert.deepEqual(phone.hidesParts, ['hand_R', 'hand_R_nails']);
+  assert.equal(phone.icon, '📱✨🌈🔥');
+  assert.equal([...phone.icon].length, 4);
+  assert.equal(phone.icon.isWellFormed(), true);
+  assert.deepEqual(phone.label, {
+    'zh-CN': '手机',
+    'zh-TW': '手機',
+    en: 'Smartphone',
+    ja: 'スマホ',
+    ko: '스마트폰',
+  });
+  assert.equal(phone.keywords, '手机 phone');
+
+  // Sibling transform targets resolve to namespaced gh:<repo.spec>:<target> and keep 5 locales + emoji
+  assert.equal(angel.transform?.target, 'gh:alice/duo-pack:dark');
+  assert.equal(dark.transform?.target, 'gh:alice/duo-pack:angel');
+  assert.equal(angel.transform?.icon, '🌙✨');
+  assert.equal(angel.transform?.accent, '#A855F7');
+  assert.equal(angel.transform?.flashColor, '#C084FC');
+  assert.deepEqual(angel.transform?.label, {
+    'zh-CN': '下播切换',
+    'zh-TW': '下播切換',
+    en: 'End Stream',
+    ja: '配信終了',
+    ko: '방송 종료',
+  });
+
+  // Expressions capped at PACKAGE_LIMITS.maxDeclarativeExpressions (24), invalid params stripped, partVisibility preserved
+  assert.equal(angel.expressions?.length, 24);
+  assert.deepEqual(angel.expressions?.[0], {
+    id: 'expr_0',
+    name: 'Expr 0',
+    nameZh: '表情0',
+    accent: '#FF66CC',
+    description: '表情0',
+    params: { ParamEyeLOpen: 1, ParamEyeROpen: 0 },
+    partVisibility: { hand_R: false, hand_R_peace: true },
+    keywords: 'wink 剪刀手',
+  });
+  assert.equal(angel.expressions?.[1].accent, '#EC4899');
+});
+
+test('fetchGitHubPackage sanitizes extraOutfitAccessoryIds on remote packs', async () => {
+  const rawBase = 'https://raw.githubusercontent.com/alice/extra-pack/main';
+  const basePack = {
+    schema: 1,
+    id: 'extra',
+    order: 10,
+    accent: '#2E7EF7',
+    assetBase: '.',
+    avatar: { candidates: ['avatar.png'], badgeStyle: 'portrait' },
+    render: { bangsShadow: { alpha: 0.2, offsetY: 11 } },
+    props: [],
+    i18n: {
+      'zh-CN': { name: 'Extra', studioTitle: 'Extra', tagline: 't', description: 'd', featureHint: 'f', keywords: 'k' },
+      en: { name: 'Extra', studioTitle: 'Extra', tagline: 't', description: 'd', featureHint: 'f', keywords: 'k' },
+    },
+  };
+  const langcore = {
+    schema: 1,
+    name: 'Extra Pack',
+    author: 'alice',
+    characters: [{ pack: 'characters/extra/pack.json' }],
+  };
+  const withExtras = {
+    ...basePack,
+    extraOutfitAccessoryIds: ['bow_head_L', 'bow_head_L', '\u0000bad', 42, '', 'headdress'],
+  };
+
+  const pkg = await fetchGitHubPackage('alice/extra-pack', async (url) => {
+    const u = String(url);
+    if (u === `${rawBase}/langcore.json`) return Response.json(langcore);
+    if (u === `${rawBase}/characters/extra/pack.json`) return Response.json(withExtras);
+    return { ok: false, status: 404 };
+  });
+
+  assert.deepEqual(pkg.characters[0].extraOutfitAccessoryIds, ['bow_head_L', 'bad', 'headdress']);
+
+  const noExtrasPkg = await fetchGitHubPackage('alice/extra-pack', async (url) => {
+    const u = String(url);
+    if (u === `${rawBase}/langcore.json`) return Response.json(langcore);
+    if (u === `${rawBase}/characters/extra/pack.json`) return Response.json(basePack);
+    return { ok: false, status: 404 };
+  });
+  assert.equal(noExtrasPkg.characters[0].extraOutfitAccessoryIds, undefined);
+});
+
+test('fetchGitHubPackage downloads listed manifests in parallel and keeps their order, limits and failures', async () => {
+  const copy = (name) => ({ name, studioTitle: name, tagline: 'Test', featureHint: '', keywords: name });
+  const range = (n) => Array.from({ length: n }, (_, i) => i);
+  const files = {
+    'langcore.json': {
+      schema: 1,
+      name: 'Big Pack',
+      characters: range(3).map((i) => ({ pack: `characters/c${i}/pack.json` })),
+      plugins: [
+        { id: 'p0', kind: 'declarative', name: 'P0', entry: 'plugins/p0.json' },
+        { id: 'widget', kind: 'sandbox', name: 'Widget', entry: 'plugins/widget.html' },
+        { id: 'p1', kind: 'declarative', name: 'P1', entry: 'plugins/p1.json' },
+      ],
+      // 30 cards for 24 slots, with one repeated path and two that cannot be loaded.
+      sarCards: ['./cards/0.json', ...range(30).map((i) => `cards/${i}.json`)],
+    },
+  };
+  for (const i of range(3)) {
+    files[`characters/c${i}/pack.json`] = {
+      schema: 1,
+      id: `c${i}`,
+      assetBase: '.',
+      avatar: { candidates: ['avatar.png'] },
+      i18n: { 'zh-CN': copy(`c${i}`), en: copy(`c${i}`) },
+    };
+  }
+  for (const i of range(2)) {
+    files[`plugins/p${i}.json`] = {
+      schema: 1,
+      expressions: [{ id: 'smile', label: 'Smile', params: { ParamMouthForm: 1 } }],
+    };
+  }
+  for (const i of range(30)) {
+    files[`cards/${i}.json`] = { format: 'langcore-sar-card', version: 1, kind: 'effect', name: `Card ${i}`, effect: {} };
+  }
+  delete files['cards/3.json'];
+  files['cards/5.json'] = { format: 'something-else' };
+
+  const requested = [];
+  let active = 0;
+  let peak = 0;
+  const pkg = await fetchGitHubPackage('alice/big-pack@v1.0.0', async (url) => {
+    const { hostname, pathname } = new URL(url);
+    const path = pathname.split(/\/big-pack[@/]v1\.0\.0\//)[1];
+    requested.push(`${hostname}/${path}`);
+    peak = Math.max(peak, ++active);
+    // Later requests answer first, so the result order cannot come from the response order.
+    await new Promise((resolve) => setTimeout(resolve, Math.max(1, 20 - requested.length)));
+    active--;
+    return files[path] ? Response.json(files[path]) : { ok: false, status: 404 };
+  });
+
+  assert.deepEqual(pkg.characters.map((c) => c.id), range(3).map((i) => `gh:alice/big-pack@v1.0.0:c${i}`));
+  assert.deepEqual(pkg.plugins.map((p) => p.id), ['p0', 'widget', 'p1']);
+  assert.deepEqual(
+    pkg.sarCards.map((c) => c.name),
+    range(26).filter((i) => i !== 3 && i !== 5).map((i) => `Card ${i}`)
+  );
+  assert.equal(new Set(requested).size, requested.length, 'no manifest is downloaded twice');
+  assert.ok(!requested.some((r) => r.endsWith('cards/26.json')), 'cards past the limit are not downloaded');
+  assert.equal(peak, 6);
+});
+
+test('fetchGitHubPackage never downloads manifests of entries that parsing skips', async () => {
+  const plugin = { schema: 1, expressions: [{ id: 'smile', label: 'Smile', params: { ParamMouthForm: 1 } }] };
+  const load = async (langcore, files) => {
+    const requested = [];
+    const pkg = await fetchGitHubPackage('alice/skip-pack@v1.0.0', async (url) => {
+      const path = new URL(url).pathname.split(/\/skip-pack[@/]v1\.0\.0\//)[1];
+      if (path === 'langcore.json') return Response.json({ schema: 1, name: 'Skip', ...langcore });
+      if (!requested.includes(path)) requested.push(path);
+      return files[path] ? Response.json(files[path]) : { ok: false, status: 404 };
+    });
+    return { requested, plugins: pkg.plugins.map((p) => [p.id, p.kind]) };
+  };
+
+  assert.deepEqual(
+    await load(
+      {
+        characters: [null, 7, {}, { pack: 'characters/hero.txt' }, '../pack.json'],
+        plugins: [
+          null,
+          { entry: 'plugins/no-id.json' },
+          { id: 'bad id!', entry: 'plugins/bad-id.json' },
+          { id: 'ok', entry: 'plugins/ok.json' },
+          { id: 'ok', entry: 'plugins/repeated-id.json' },
+          { id: 'widget', kind: 'sandbox', entry: 'plugins/widget.html' },
+          { id: 'widget', entry: 'plugins/repeated-widget.json' },
+        ],
+        sarCards: [null, 7, {}, { file: 'cards/a.png' }, '../card.json'],
+      },
+      { 'plugins/ok.json': plugin }
+    ),
+    { requested: ['plugins/ok.json'], plugins: [['ok', 'declarative'], ['widget', 'sandbox']] }
+  );
+
+  // A repeated id still replaces an earlier entry that could not be loaded.
+  assert.deepEqual(
+    await load(
+      { plugins: [{ id: 'ok', entry: 'plugins/missing.json' }, { id: 'ok', entry: 'plugins/second.json' }] },
+      { 'plugins/second.json': plugin }
+    ),
+    { requested: ['plugins/missing.json', 'plugins/second.json'], plugins: [['ok', 'declarative']] }
+  );
+});
+
+test('fetchGitHubPackage stops queued manifest downloads when it is aborted', async () => {
+  const controller = new AbortController();
+  const requested = [];
+  await assert.rejects(
+    fetchGitHubPackage(
+      'alice/big-pack@v1.0.0',
+      async (url) => {
+        requested.push(String(url));
+        if (String(url).endsWith('/langcore.json')) {
+          return Response.json({ schema: 1, name: 'Big Pack', sarCards: Array.from({ length: 20 }, (_, i) => `cards/${i}.json`) });
+        }
+        controller.abort();
+        throw new Error('aborted');
+      },
+      controller.signal
+    ),
+    { name: 'AbortError' }
+  );
+  assert.equal(requested.length, 2);
+});
+
+const MIB = 1024 * 1024;
+
+/**
+ * Serves `langcore` and answers other paths with `respond(path, request, signal)`: a JSON value, or a byte count
+ * that is streamed in 1 MiB chunks. After these bytes the stream closes, fails (`drops`) or stays open until it is cancelled (`hangs`).
+ */
+function streamingRepo(langcore, respond) {
+  const requested = [];
+  const streams = new Map();
+  const fetchImpl = async (url, init) => {
+    const { hostname, pathname } = new URL(url);
+    const path = pathname.split(/\/bounds[@/]v1\.0\.0\//)[1];
+    requested.push(`${hostname === 'cdn.jsdelivr.net' ? 'jsd' : 'raw'}:${path}`);
+    const answer =
+      path === 'langcore.json' && langcore
+        ? { schema: 1, name: 'Bounds', ...langcore }
+        : await respond(path, requested.at(-1), init.signal);
+    if (answer === undefined) return new Response(null, { status: 404 });
+    if (typeof answer.bytes !== 'number') return Response.json(answer);
+    const stream = { sent: 0, cancelled: false };
+    streams.set(path, stream);
+    const body = new ReadableStream({
+      async pull(controller) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (stream.cancelled) return;
+        if (stream.sent >= answer.bytes) {
+          if (answer.drops) controller.error(new Error('connection lost'));
+          else if (answer.hangs) await new Promise(() => {});
+          else controller.close();
+          return;
+        }
+        stream.sent += MIB;
+        controller.enqueue(new Uint8Array(MIB).fill(0x20));
+      },
+      cancel() {
+        stream.cancelled = true;
+      },
+    });
+    return new Response(body, { headers: answer.headers });
+  };
+  return { requested, streams, load: (signal) => fetchGitHubPackage('alice/bounds@v1.0.0', fetchImpl, signal) };
+}
+
+const effectCard = (name) => ({ format: 'langcore-sar-card', version: 1, kind: 'effect', name, effect: {} });
+
+test('fetchGitHubPackage skips oversized concurrent manifests without asking the fallback host', async () => {
+  const oversized = {
+    'characters/huge/pack.json': { bytes: Infinity },
+    'plugins/huge.json': { bytes: Infinity },
+    // Rejected by its declared size before the body is read.
+    'cards/declared.json': { bytes: Infinity, headers: { 'content-length': String(41 * MIB) } },
+    'cards/huge.json': { bytes: Infinity },
+  };
+  const repo = streamingRepo(
+    {
+      characters: ['characters/huge/pack.json'],
+      plugins: [{ id: 'huge', entry: 'plugins/huge.json' }],
+      sarCards: ['cards/a.json', 'cards/declared.json', 'cards/huge.json', 'cards/b.json', 'cards/c.json'],
+    },
+    (path, request) => {
+      if (oversized[path]) return oversized[path];
+      // An unavailable file still comes from the fallback host.
+      return request === 'jsd:cards/b.json' ? undefined : effectCard(path);
+    }
+  );
+  const pkg = await repo.load();
+
+  assert.deepEqual(pkg.characters, []);
+  assert.deepEqual(pkg.plugins, []);
+  assert.deepEqual(pkg.sarCards.map((c) => c.name), ['cards/a.json', 'cards/b.json', 'cards/c.json']);
+  assert.deepEqual(repo.requested.filter((r) => r.startsWith('raw:')), ['raw:cards/b.json']);
+  const read = (path) => repo.streams.get(path).sent / MIB;
+  for (const path of Object.keys(oversized)) assert.ok(repo.streams.get(path).cancelled, `${path} is cancelled`);
+  // A stream buffers one or two chunks ahead of its reader.
+  assert.ok(read('characters/huge/pack.json') <= 5, 'character packs stop at 2 MiB');
+  assert.ok(read('plugins/huge.json') <= 5, 'plugins stop at 2 MiB');
+  assert.ok(read('cards/declared.json') <= 2, 'a declared size is checked before reading');
+  assert.ok(read('cards/huge.json') <= 43, 'SAR cards stop at 40 MiB');
+});
+
+test('fetchGitHubPackage cancels every running download once the package limit is crossed', async () => {
+  // Each card stays below its own limit; five of them cross the 192 MiB package limit while the sixth waits.
+  const repo = streamingRepo(
+    { sarCards: Array.from({ length: 12 }, (_, i) => `cards/${i}.json`) },
+    (path) => ({ bytes: path === 'cards/5.json' ? MIB : 39 * MIB, hangs: true })
+  );
+  await assert.rejects(repo.load(), /JSON files of this package exceed 192 MiB in total/);
+
+  assert.deepEqual(
+    repo.requested,
+    ['jsd:langcore.json', ...Array.from({ length: 6 }, (_, i) => `jsd:cards/${i}.json`)],
+    'no queued file and no fallback is requested'
+  );
+  assert.ok([...repo.streams.values()].every((s) => s.cancelled));
+  assert.ok([...repo.streams.values()].reduce((sum, s) => sum + s.sent, 0) <= (192 + 2 * 6 + 1) * MIB);
+});
+
+test('fetchGitHubPackage counts a file once when the fallback host sends it again', async () => {
+  // Four cards of 30 MiB are 120 MiB, but both downloads together are 240 MiB, more than the package limit.
+  const names = Array.from({ length: 4 }, (_, i) => `cards/${i}.json`);
+  const padding = 'x'.repeat(30 * MIB);
+  // The first host loses the connection near the end, or answers with invalid JSON (only spaces).
+  for (const failure of [{ bytes: 30 * MIB, drops: true }, { bytes: 30 * MIB }]) {
+    const repo = streamingRepo({ sarCards: names }, (path, request) =>
+      request.startsWith('jsd:') ? failure : { ...effectCard(path), padding }
+    );
+    assert.deepEqual((await repo.load()).sarCards.map((c) => c.name), names);
+  }
+});
+
+test('fetchGitHubPackage still stops at the package limit when no host has a usable file', async () => {
+  const invalid = { bytes: 30 * MIB };
+  const dropped = { bytes: 30 * MIB, drops: true };
+  const oversized = { bytes: Infinity, headers: { 'content-length': String(41 * MIB) } };
+  for (const [first, second] of [[invalid, invalid], [invalid, undefined], [invalid, oversized], [dropped, dropped]]) {
+    const repo = streamingRepo({ sarCards: Array.from({ length: 40 }, (_, i) => `cards/${i}.json`) }, (_path, request) =>
+      request.startsWith('jsd:') ? first : second
+    );
+    await assert.rejects(repo.load(), /JSON files of this package exceed 192 MiB in total/);
+    // Six failed files use up 180 MiB, and up to six more are running when the limit is crossed.
+    assert.ok(repo.streams.size <= 12, `${repo.streams.size} files were requested`);
+  }
+});
+
+test('fetchGitHubPackage rejects a package whose last files cross the limit while only fallback answers are pending', async () => {
+  // Six invalid 39 MiB files arrive one after another. The fallback host answers only after the last of them,
+  // so nothing is read any more when the final files run out of hosts.
+  const names = Array.from({ length: 6 }, (_, i) => `cards/${i}.json`);
+  const declaredOversized = { bytes: MIB, headers: { 'content-length': String(41 * MIB) } };
+  for (const fallbackAnswer of [undefined, declaredOversized]) {
+    const fallbackAsked = names.map(() => Promise.withResolvers());
+    const waiting = new Set();
+    const repo = streamingRepo({ sarCards: names }, async (path, request, signal) => {
+      const index = names.indexOf(path);
+      const isFallback = request.startsWith('raw:');
+      if (isFallback) fallbackAsked[index].resolve();
+      const turn = isFallback ? Promise.all(fallbackAsked.map((asked) => asked.promise)) : fallbackAsked[index - 1]?.promise;
+      const aborted = Promise.withResolvers();
+      signal.addEventListener('abort', () => aborted.reject(signal.reason), { once: true });
+      waiting.add(request);
+      await Promise.race([turn, aborted.promise]);
+      waiting.delete(request);
+      return isFallback ? fallbackAnswer : { bytes: 39 * MIB };
+    });
+    await assert.rejects(repo.load(), /JSON files of this package exceed 192 MiB in total/);
+    // The limit is crossed by the fifth file: the sixth and all pending fallback requests are aborted.
+    assert.deepEqual([...waiting].sort(), ['jsd:cards/5.json', ...names.slice(0, 4).map((name) => `raw:${name}`)].sort());
+    assert.ok(repo.streams.get('cards/4.json').cancelled);
+  }
+});
+
+test('fetchGitHubPackage keeps the SAR card limit for a path that characters or plugins list past their limit', async () => {
+  const early = Array.from({ length: 8 }, (_, i) => `early/${i}.json`);
+  const bigCard = { ...effectCard('Big'), padding: 'x'.repeat(3 * MIB) };
+  const asCharacters = (paths) => ({ characters: paths });
+  const asPlugins = (paths) => ({ plugins: paths.map((entry, i) => ({ id: `p${i}`, entry })) });
+  for (const list of [asCharacters, asPlugins]) {
+    const load = async (path, sarCards, answer) => {
+      const repo = streamingRepo({ ...list([...early, path]), sarCards }, (p) => (early.includes(p) ? { schema: 2 } : answer));
+      return { pkg: await repo.load(), repo };
+    };
+    const shared = await load('shared.json', ['shared.json'], bigCard);
+    assert.deepEqual(shared.pkg.sarCards.map((c) => c.name), ['Big']);
+    assert.equal(shared.repo.requested.filter((r) => r.endsWith(':shared.json')).length, 1);
+
+    // The ninth entry is loaded because the earlier ones are broken, and is limited to 2 MiB itself.
+    const late = await load('late.json', [], { bytes: Infinity });
+    assert.ok(late.repo.streams.get('late.json').sent <= 5 * MIB);
+  }
+});
+
+test('fetchGitHubPackage reports an oversized entry manifest', async () => {
+  for (const name of ['langcore.json', 'accessories.json', 'pack.json']) {
+    const repo = streamingRepo(null, (path) => (path === name ? { bytes: Infinity } : undefined));
+    await assert.rejects(repo.load(), new RegExp(`/${name} exceeds 2 MiB`));
+    assert.equal(repo.requested.filter((r) => r.endsWith(`:${name}`)).length, 1);
+  }
+});
+
+test('fetchGitHubPackage keeps the smaller limit for a plugin that is also listed as a SAR card', async () => {
+  const repo = streamingRepo(
+    { plugins: [{ id: 'p', entry: 'shared.json' }], sarCards: ['shared.json'] },
+    () => ({ bytes: Infinity })
+  );
+  assert.deepEqual((await repo.load()).plugins, []);
+  assert.ok(repo.streams.get('shared.json').sent <= 5 * MIB);
+});
+
+test('fetchGitHubPackage cancels bodies that are being read when it is aborted', async () => {
+  const controller = new AbortController();
+  const repo = streamingRepo({ sarCards: Array.from({ length: 12 }, (_, i) => `cards/${i}.json`) }, () => ({
+    bytes: MIB,
+    hangs: true,
+  }));
+  const load = repo.load(controller.signal);
+  while (repo.streams.size < 6 || [...repo.streams.values()].some((s) => s.sent === 0)) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  controller.abort();
+  await assert.rejects(load, { name: 'AbortError' });
+  assert.equal(repo.requested.length, 7);
+  assert.ok([...repo.streams.values()].every((s) => s.cancelled));
+});
+
+test('fetchGitHubPackage parses an invalid file only a few times when many entries repeat it', async (t) => {
+  const invalid = { schema: 2 };
+  const repo = streamingRepo(
+    {
+      characters: Array.from({ length: 500 }, () => 'characters/bad.json'),
+      plugins: Array.from({ length: 500 }, (_, i) => ({ id: `p${i}`, entry: 'plugins/bad.json' })),
+    },
+    () => invalid
+  );
+  const parse = t.mock.method(JSON, 'parse');
+  const pkg = await repo.load();
+  const parsed = parse.mock.calls.filter((call) => call.arguments[0] === JSON.stringify(invalid)).length;
+  assert.deepEqual([pkg.characters, pkg.plugins], [[], []]);
+  // Each of the two files is parsed once to check the download and once to read it.
+  assert.equal(parsed, 4);
+});
+
+test('fetchGitHubPackage downloads a file once when several entries use it', async () => {
+  const plugin = { schema: 1, expressions: [{ id: 'smile', label: 'Smile', params: { ParamMouthForm: 1 } }] };
+  const repo = streamingRepo(
+    {
+      characters: Array.from({ length: 20 }, () => 'shared.json'),
+      plugins: ['a', 'b', 'c'].map((id) => ({ id, entry: 'shared.json' })),
+      sarCards: ['shared.json', 'cards/a.json'],
+    },
+    (path) => (path === 'shared.json' ? plugin : effectCard(path))
+  );
+  const pkg = await repo.load();
+  assert.deepEqual(pkg.plugins.map((p) => p.id), ['a', 'b', 'c']);
+  assert.deepEqual(pkg.sarCards.map((c) => c.name), ['cards/a.json']);
+  assert.deepEqual(repo.requested, ['jsd:langcore.json', 'jsd:shared.json', 'jsd:cards/a.json']);
+});
+
+test('fetchGitHubPackage loads characters whose langcore.json path starts with ./', async () => {
+  const copy = { name: 'Hero', studioTitle: 'Hero', tagline: 'Test', featureHint: '', keywords: 'hero' };
+  const loadHero = async (entry) => {
+    const files = {
+      'langcore.json': { schema: 1, name: 'Dot Pack', characters: [entry] },
+      'characters/hero/pack.json': {
+        schema: 1,
+        id: 'hero',
+        assetBase: '.',
+        avatar: { candidates: ['avatar.png'] },
+        i18n: { 'zh-CN': copy, en: copy },
+      },
+    };
+    const pkg = await fetchGitHubPackage('alice/dot-pack@v1.0.0', async (url) => {
+      const file = files[new URL(url).pathname.split('@v1.0.0/')[1]];
+      return file ? Response.json(file) : { ok: false, status: 404 };
+    });
+    return pkg.characters;
+  };
+
+  const plain = await loadHero({ pack: 'characters/hero/pack.json' });
+  assert.equal(plain.length, 1);
+  assert.equal(
+    plain[0].rigUrl,
+    'https://cdn.jsdelivr.net/gh/alice/dot-pack@v1.0.0/characters/hero/rig.json'
+  );
+  assert.deepEqual(await loadHero({ pack: './characters/hero/pack.json' }), plain);
+  assert.deepEqual(await loadHero('./characters/hero/pack.json'), plain);
+  assert.deepEqual(await loadHero({ pack: '../characters/hero/pack.json' }), []);
 });

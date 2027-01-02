@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Puzzle, X } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
 import { resolveLocalizedText, type LoadedSandboxPlugin } from '../packages/packageProtocol';
@@ -7,7 +7,14 @@ import {
   PLUGIN_RPC_PROTOCOL,
   buildSandboxedPluginSrcdoc,
   createPluginRpcDispatcher,
+  createSandboxNavigationGuard,
+  createSandboxSessionId,
+  readScopedPluginStorage,
+  resolveEffectivePluginUiMode,
+  writeScopedPluginStorage,
   type PluginHostHandlers,
+  type PluginRpcDispatcher,
+  type SandboxNavigationGuard,
 } from './pluginSandboxBridge';
 
 export interface ActiveSandboxPluginInstance {
@@ -20,6 +27,7 @@ interface SandboxPluginFrameProps {
   themeMode: 'light' | 'dark';
   handlers: PluginHostHandlers;
   onStop: (pluginKey: string) => void;
+  onClearTimeline?: (pluginKey: string) => void;
 }
 
 const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
@@ -27,6 +35,7 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
   themeMode,
   handlers,
   onStop,
+  onClearTimeline,
 }) => {
   const { locale } = useI18n();
   const copy = EXTENSION_HUB_COPY[locale];
@@ -37,11 +46,53 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
 
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
+  const onStopRef = useRef(onStop);
+  onStopRef.current = onStop;
+  const onClearTimelineRef = useRef(onClearTimeline);
+  onClearTimelineRef.current = onClearTimeline;
 
-  const srcdoc = useMemo(
-    () => buildSandboxedPluginSrcdoc(sourceCode, plugin.entryPath, themeMode),
-    [sourceCode, plugin.entryPath, themeMode]
+  const { srcdoc, sessionId } = useMemo(() => {
+    const nextSessionId = createSandboxSessionId();
+    return {
+      sessionId: nextSessionId,
+      srcdoc: buildSandboxedPluginSrcdoc(sourceCode, plugin.entryPath, themeMode, nextSessionId),
+    };
+  }, [sourceCode, plugin.entryPath, themeMode]);
+
+  const navGuardRef = useRef<SandboxNavigationGuard | null>(null);
+  if (navGuardRef.current === null) {
+    navGuardRef.current = createSandboxNavigationGuard(srcdoc, sessionId);
+  }
+  const dispatcherRef = useRef<PluginRpcDispatcher | null>(null);
+  const tickTimerRef = useRef<number | null>(null);
+  const stoppedRef = useRef(false);
+
+  useLayoutEffect(() => {
+    navGuardRef.current?.resetForSrcdoc(srcdoc, sessionId);
+  }, [srcdoc, sessionId]);
+
+  const revokeAndStop = useCallback(
+    (reason: string) => {
+      if (stoppedRef.current) return;
+      stoppedRef.current = true;
+      dispatcherRef.current?.revoke(reason);
+      if (tickTimerRef.current !== null) {
+        window.clearInterval(tickTimerRef.current);
+        tickTimerRef.current = null;
+      }
+      handlersRef.current.clearParams(plugin.key);
+      onClearTimelineRef.current?.(plugin.key);
+      onStopRef.current(plugin.key);
+    },
+    [plugin.key]
   );
+  const revokeAndStopRef = useRef(revokeAndStop);
+  revokeAndStopRef.current = revokeAndStop;
+
+  const handleIframeLoad = useCallback(() => {
+    if (navGuardRef.current?.recordLoad() !== 'navigated') return;
+    revokeAndStopRef.current('Plugin navigated outside sandbox');
+  }, []);
 
   useEffect(() => {
     const dispatcher = createPluginRpcDispatcher(plugin, {
@@ -51,26 +102,32 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
       triggerExpression: (exprId) => handlersRef.current.triggerExpression(exprId),
       playTimeline: (k, kfs, loop) => handlersRef.current.playTimeline(k, kfs, loop),
       resizeWidget: (_k, width, height) => setSize({ width, height }),
-      storageGet: (prefix, key) => {
-        try {
-          return window.localStorage.getItem(`${prefix}${key}`);
-        } catch {
-          return null;
-        }
-      },
-      storageSet: (prefix, key, value) => {
-        try {
-          if (value === null) window.localStorage.removeItem(`${prefix}${key}`);
-          else window.localStorage.setItem(`${prefix}${key}`, value);
-        } catch {
-          // Ignore storage quota errors
-        }
-      },
+      storageGet: (prefix, key) =>
+        readScopedPluginStorage(() => window.localStorage, prefix, key),
+      storageSet: (prefix, key, value) =>
+        writeScopedPluginStorage(() => window.localStorage, prefix, key, value),
+      storageEnforcesQuota: true,
     });
+    dispatcherRef.current = dispatcher;
 
     const onMessage = (event: MessageEvent) => {
+      if (event.origin !== 'null') return;
       const targetWin = iframeRef.current?.contentWindow;
       if (!targetWin || event.source !== targetWin) return;
+      const guard = navGuardRef.current;
+      if (guard?.handleLifecycleMessage(event.data) === 'navigated') {
+        revokeAndStopRef.current('Plugin navigated outside sandbox');
+        return;
+      }
+      if (
+        typeof event.data !== 'object' ||
+        event.data === null ||
+        Array.isArray(event.data) ||
+        (event.data as Record<string, unknown>).protocol !== PLUGIN_RPC_PROTOCOL ||
+        (event.data as Record<string, unknown>).sessionId !== sessionId
+      ) {
+        return;
+      }
       const response = dispatcher.handleMessage(event.data);
       if (response) {
         targetWin.postMessage(response, '*');
@@ -80,9 +137,9 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
     window.addEventListener('message', onMessage);
 
     // Send throttled tick snapshot (10 Hz) only when params:read is granted
-    let tickTimer: number | null = null;
     if (plugin.permissions.includes('params:read')) {
-      tickTimer = window.setInterval(() => {
+      tickTimerRef.current = window.setInterval(() => {
+        if (navGuardRef.current?.isRevoked() || dispatcher.isRevoked()) return;
         const targetWin = iframeRef.current?.contentWindow;
         if (!targetWin) return;
         targetWin.postMessage(
@@ -98,21 +155,32 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
 
     return () => {
       window.removeEventListener('message', onMessage);
-      if (tickTimer !== null) window.clearInterval(tickTimer);
+      if (tickTimerRef.current !== null) {
+        window.clearInterval(tickTimerRef.current);
+        tickTimerRef.current = null;
+      }
+      dispatcher.revoke('Plugin stopped');
+      if (dispatcherRef.current === dispatcher) {
+        dispatcherRef.current = null;
+      }
       handlersRef.current.clearParams(plugin.key);
+      onClearTimelineRef.current?.(plugin.key);
     };
-  }, [plugin]);
+  }, [plugin, sessionId]);
 
   const displayName = resolveLocalizedText(plugin.name, plugin.names, locale);
+  const effectiveUiMode = resolveEffectivePluginUiMode(plugin);
 
-  if (plugin.uiMode === 'headless') {
+  if (effectiveUiMode === 'headless') {
     return (
       <iframe
+        key={sessionId}
         ref={iframeRef}
         title={displayName}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         srcDoc={srcdoc}
+        onLoad={handleIframeLoad}
         className="hidden"
       />
     );
@@ -120,7 +188,7 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
 
   return (
     <div
-      className="pointer-events-auto rounded-[16px] overflow-hidden flex flex-col"
+      className="pointer-events-auto rounded-[16px] overflow-hidden flex flex-col shrink-0 max-w-full"
       style={{
         width: minimized ? 220 : size.width,
         background: 'var(--md-sys-color-surface-container-lowest)',
@@ -151,16 +219,20 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
             type="button"
             onClick={() => setMinimized((v) => !v)}
             aria-label={minimized ? copy.widgetExpand : copy.widgetMinimize}
-            className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+            aria-expanded={!minimized}
+            className="size-10 lg:size-8 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
             style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
           >
             {minimized ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
           <button
             type="button"
-            onClick={() => onStop(plugin.key)}
+            onClick={() => {
+              onClearTimelineRef.current?.(plugin.key);
+              onStop(plugin.key);
+            }}
             aria-label={copy.widgetStop}
-            className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+            className="size-10 lg:size-8 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
             style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
           >
             <X className="w-3.5 h-3.5" />
@@ -169,11 +241,13 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
       </div>
 
       <iframe
+        key={sessionId}
         ref={iframeRef}
         title={displayName}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         srcDoc={srcdoc}
+        onLoad={handleIframeLoad}
         style={{
           width: '100%',
           height: minimized ? 0 : size.height,
@@ -192,6 +266,7 @@ interface PluginWidgetDockProps {
   isMobile: boolean;
   handlers: PluginHostHandlers;
   onStopPlugin: (pluginKey: string) => void;
+  onClearTimeline?: (pluginKey: string) => void;
 }
 
 export const PluginWidgetDock: React.FC<PluginWidgetDockProps> = ({
@@ -200,12 +275,13 @@ export const PluginWidgetDock: React.FC<PluginWidgetDockProps> = ({
   isMobile,
   handlers,
   onStopPlugin,
+  onClearTimeline,
 }) => {
   if (instances.length === 0) return null;
   return (
     <div
-      className={`pointer-events-none fixed z-40 flex flex-col gap-2.5 ${
-        isMobile ? 'left-3 bottom-[78px]' : 'left-[268px] bottom-5'
+      className={`plugin-dock pointer-events-none fixed z-15 flex flex-col gap-2.5 ${
+        isMobile ? 'left-3' : 'left-[288px]'
       }`}
     >
       {instances.map((inst) => (
@@ -215,6 +291,7 @@ export const PluginWidgetDock: React.FC<PluginWidgetDockProps> = ({
           themeMode={themeMode}
           handlers={handlers}
           onStop={onStopPlugin}
+          onClearTimeline={onClearTimeline}
         />
       ))}
     </div>

@@ -4,22 +4,38 @@ import {
   Crosshair,
   Layers,
   Maximize2,
+  Smile,
   Video,
   VideoOff,
+  X,
 } from 'lucide-react';
 import type { CharacterRenderConfig } from '../characters/types';
 import type { ParamValues, RenderOptions, RigManifest } from '../types/live2d';
-import { Live2DWebGLRenderer } from '../engine/webglRenderer';
+import { Live2DWebGLRenderer } from 'banana-live2d-player';
+import { isRendererManifestActive } from '../stage/guestRuntime';
 import {
+  canSyncMiniStagePartStates,
   clampMiniStagePan,
   clampMiniStageZoom,
   cycleMiniStageBackground,
   MINI_STAGE_DEFAULT_PAN_X,
   MINI_STAGE_DEFAULT_PAN_Y,
   MINI_STAGE_DEFAULT_ZOOM,
+  resolveMiniStageBackground,
+  resolveMiniStageCameraControl,
+  resolveMiniStageRetryTarget,
   type MiniStageBackground,
+  type MiniStageCustomBackground,
 } from '../bridge/miniStagePip';
+import {
+  createPetResizeDeferState,
+  notePetViewportResize,
+  resetPetResizeDeferState,
+  resolvePetRenderSizeOverride,
+} from '../bridge/petPerformance';
 import { useI18n } from '../i18n/translations';
+import { installFastTooltips } from '../utils/fastTooltip';
+import { wheelZoomNotches } from '../utils/wheelZoom';
 
 export interface MiniStagePipViewProps {
   pipWindow: Window;
@@ -27,14 +43,18 @@ export interface MiniStagePipViewProps {
   renderConfig?: CharacterRenderConfig;
   partStates: Record<string, { visible: boolean; opacity: number }>;
   showMeshWireframe: boolean;
+  head9AxisEnabled?: boolean;
+  customBackground?: MiniStageCustomBackground | null;
   webcamActive: boolean;
   cameraStarting: boolean;
   faceDetected: boolean;
+  autoExpressionEnabled: boolean;
   renderHookRef: React.MutableRefObject<((params: ParamValues) => void) | null>;
-  pipVideoRef: React.MutableRefObject<HTMLVideoElement | null>;
+  pipVideoRef: React.Ref<HTMLVideoElement>;
   onToggleCamera: () => void;
+  onToggleAutoExpression: () => void;
   onCalibrate: () => void;
-  onRecall: () => void;
+  onClose: () => void;
   onPointerLookAt: (nx: number, ny: number) => void;
 }
 
@@ -44,41 +64,83 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
   renderConfig,
   partStates,
   showMeshWireframe,
+  head9AxisEnabled = true,
+  customBackground = null,
   webcamActive,
   cameraStarting,
   faceDetected,
+  autoExpressionEnabled,
   renderHookRef,
   pipVideoRef,
   onToggleCamera,
+  onToggleAutoExpression,
   onCalibrate,
-  onRecall,
+  onClose: onRecall,
   onPointerLookAt,
 }) => {
   const { t } = useI18n();
+  useEffect(() => installFastTooltips(pipWindow.document), [pipWindow]);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
+  const resizeDeferRef = useRef(createPetResizeDeferState());
+  const renderOptsScratchRef = useRef<RenderOptions>({
+    showMeshWireframe: false,
+    showPivots: false,
+    showBounds: false,
+    head9AxisEnabled: true,
+    backgroundStyle: 'transparent',
+    zoom: MINI_STAGE_DEFAULT_ZOOM,
+    panX: MINI_STAGE_DEFAULT_PAN_X,
+    panY: MINI_STAGE_DEFAULT_PAN_Y,
+  });
 
-  const [bgStyle, setBgStyle] = useState<MiniStageBackground>('theme');
+  const [bgStyle, setBgStyle] = useState<MiniStageBackground>(() =>
+    customBackground ? 'stage' : 'theme'
+  );
+  const prevCustomBgKeyRef = useRef<string | null>(customBackground?.key ?? null);
+
+  useEffect(() => {
+    const nextKey = customBackground?.key ?? null;
+    if (nextKey === prevCustomBgKeyRef.current) return;
+    prevCustomBgKeyRef.current = nextKey;
+    if (nextKey) {
+      // Auto-adopt new main-stage background only when user has not pinned Dark or Chroma (OBS)
+      setBgStyle((cur) => (cur === 'theme' ? 'stage' : cur));
+    } else {
+      setBgStyle((cur) => resolveMiniStageBackground(cur, false));
+    }
+  }, [customBackground?.key]);
   const [zoom, setZoom] = useState<number>(MINI_STAGE_DEFAULT_ZOOM);
   const [pan, setPan] = useState<{ x: number; y: number }>({
     x: MINI_STAGE_DEFAULT_PAN_X,
     y: MINI_STAGE_DEFAULT_PAN_Y,
   });
   const [rigLoading, setRigLoading] = useState<boolean>(true);
+  const [rendererRetry, setRendererRetry] = useState(0);
+  const [rigRetry, setRigRetry] = useState(0);
   const [renderError, setRenderError] = useState<string | null>(null);
+  const loadedManifestRef = useRef<RigManifest | null>(null);
 
-  const viewRef = useRef<{ zoom: number; panX: number; panY: number; wireframe: boolean }>({
+  const viewRef = useRef<{
+    zoom: number;
+    panX: number;
+    panY: number;
+    wireframe: boolean;
+    head9AxisEnabled: boolean;
+  }>({
     zoom,
     panX: pan.x,
     panY: pan.y,
     wireframe: showMeshWireframe,
+    head9AxisEnabled,
   });
   viewRef.current = {
     zoom,
     panX: pan.x,
     panY: pan.y,
     wireframe: showMeshWireframe,
+    head9AxisEnabled,
   };
 
   const partStatesRef = useRef(partStates);
@@ -105,8 +167,14 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
 
     let renderer: Live2DWebGLRenderer;
     try {
-      renderer = new Live2DWebGLRenderer(canvas);
+      renderer = new Live2DWebGLRenderer(canvas, {
+        onContextRestored: () => {
+          resetPetResizeDeferState(resizeDeferRef.current);
+          setRigRetry((v) => v + 1);
+        },
+      });
       rendererRef.current = renderer;
+      loadedManifestRef.current = null;
       setRenderError(null);
     } catch (err) {
       setRenderError(err instanceof Error ? err.message : String(err));
@@ -114,56 +182,99 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
       return;
     }
 
+    const getNow = () =>
+      typeof pipWindow.performance?.now === 'function'
+        ? pipWindow.performance.now()
+        : performance.now();
+
+    const onPipResize = () => {
+      const rect = canvas.getBoundingClientRect();
+      notePetViewportResize(resizeDeferRef.current, canvas.width, canvas.height, getNow(), {
+        viewportWidth: rect.width,
+        viewportHeight: rect.height,
+      });
+    };
+    pipWindow.addEventListener('resize', onPipResize);
+
     renderHookRef.current = (params: ParamValues) => {
       const v = viewRef.current;
-      const opts: RenderOptions = {
-        showMeshWireframe: v.wireframe,
-        showPivots: false,
-        showBounds: false,
-        backgroundStyle: 'transparent',
-        zoom: v.zoom,
-        panX: v.panX,
-        panY: v.panY,
-      };
-      renderer.render(params, opts);
+      const opts = renderOptsScratchRef.current;
+      opts.showMeshWireframe = v.wireframe;
+      opts.head9AxisEnabled = v.head9AxisEnabled;
+      opts.zoom = v.zoom;
+      opts.panX = v.panX;
+      opts.panY = v.panY;
+      const sizeOverride = resolvePetRenderSizeOverride(resizeDeferRef.current, getNow());
+      renderer.render(params, opts, sizeOverride);
     };
 
     return () => {
+      pipWindow.removeEventListener('resize', onPipResize);
+      resetPetResizeDeferState(resizeDeferRef.current);
+      loadedManifestRef.current = null;
       renderHookRef.current = null;
       rendererRef.current = null;
       renderer.dispose();
     };
-  }, [pipWindow, renderHookRef]);
+  }, [pipWindow, renderHookRef, rendererRetry]);
 
   // Load or hot-swap character rig whenever manifest changes
   useEffect(() => {
-    let cancelled = false;
     const renderer = rendererRef.current;
+    loadedManifestRef.current = null;
     if (!manifest || !renderer) return;
 
+    const controller = new AbortController();
+    const { signal } = controller;
+    setRenderError(null);
     setRigLoading(true);
     void renderer
-      .loadRig(manifest, renderConfig)
+      .loadRig(manifest, renderConfig, signal)
       .then(() => {
-        if (cancelled) return;
+        if (
+          signal.aborted ||
+          rendererRef.current !== renderer ||
+          !isRendererManifestActive(renderer, manifest)
+        ) {
+          return;
+        }
+        loadedManifestRef.current = manifest;
         renderer.updatePartState(partStatesRef.current);
         setRigLoading(false);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (signal.aborted || rendererRef.current !== renderer) return;
         setRenderError(err instanceof Error ? err.message : String(err));
         setRigLoading(false);
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [manifest, renderConfig]);
+  }, [manifest, pipWindow, renderConfig, rendererRetry, rigRetry]);
 
-  // Sync part visibility/opacity changes in real time
+  // Sync part visibility/opacity changes in real time once the active manifest is loaded
   useEffect(() => {
+    if (
+      !canSyncMiniStagePartStates({
+        hasRenderer: Boolean(rendererRef.current),
+        rigLoading,
+        loadedManifest: loadedManifestRef.current,
+        activeManifest: manifest,
+      })
+    ) {
+      return;
+    }
     rendererRef.current?.updatePartState(partStates);
-  }, [partStates]);
+  }, [manifest, partStates, rigLoading]);
+
+  const handleRetry = useCallback(() => {
+    if (resolveMiniStageRetryTarget(Boolean(rendererRef.current)) === 'renderer') {
+      setRendererRetry((v) => v + 1);
+    } else {
+      setRigRetry((v) => v + 1);
+    }
+  }, []);
 
   // Wheel zoom inside PiP window
   useEffect(() => {
@@ -172,7 +283,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.07 : 0.93;
+      const factor = 1.07 ** wheelZoomNotches(e);
       setZoom((prev) => clampMiniStageZoom(prev * factor));
     };
 
@@ -219,20 +330,36 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     dragRef.current.active = false;
   };
 
-  const bgLabel =
-    bgStyle === 'theme'
-      ? t.miniStageBgTheme
-      : bgStyle === 'dark'
-        ? t.miniStageBgDark
-        : t.miniStageBgChroma;
+  const hasCustomBackground = Boolean(customBackground);
+  const effectiveBgStyle = resolveMiniStageBackground(bgStyle, hasCustomBackground);
+  const cameraControl = resolveMiniStageCameraControl(webcamActive, cameraStarting);
+  const cameraLabel =
+    cameraControl.action === 'cancel'
+      ? t.cancelTracking
+      : cameraControl.action === 'stop'
+        ? t.stopTracking
+        : t.startTracking;
+  const CameraIcon =
+    cameraControl.action === 'cancel' ? X : cameraControl.action === 'stop' ? Video : VideoOff;
 
-  const stageBgClass = bgStyle === 'theme' ? 'studio-stage-grid' : '';
+  const bgLabel =
+    effectiveBgStyle === 'stage'
+      ? t.miniStageBgStage
+      : effectiveBgStyle === 'theme'
+        ? t.miniStageBgTheme
+        : effectiveBgStyle === 'dark'
+          ? t.miniStageBgDark
+          : t.miniStageBgChroma;
+
+  const stageBgClass = effectiveBgStyle === 'theme' ? 'studio-stage-grid' : '';
   const stageBgStyle: React.CSSProperties =
-    bgStyle === 'dark'
-      ? { background: 'radial-gradient(circle at 50% 40%, #17223a 0%, #090d16 100%)' }
-      : bgStyle === 'chroma'
-        ? { background: '#00b140' }
-        : {};
+    effectiveBgStyle === 'stage' && customBackground
+      ? customBackground.style
+      : effectiveBgStyle === 'dark'
+        ? { background: 'radial-gradient(circle at 50% 40%, #17223a 0%, #090d16 100%)' }
+        : effectiveBgStyle === 'chroma'
+          ? { background: '#00b140' }
+          : {};
 
   return (
     <div
@@ -279,7 +406,15 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             color: 'var(--md-sys-color-on-error-container)',
           }}
         >
-          {t.loadFailed}: {renderError}
+          <p role="alert">{t.loadFailed}</p>
+          <details className="my-1 max-h-20 overflow-auto [overflow-wrap:anywhere]">
+            <summary className="cursor-pointer">{t.errorDetails}</summary>
+            {renderError}
+          </details>
+          <button type="button" className="rounded-full px-4 min-h-10 underline cursor-pointer"
+            onClick={handleRetry}>{t.retry}</button>
+          <button type="button" className="rounded-full px-4 min-h-10 underline cursor-pointer"
+            onClick={onRecall}>{t.miniStageRecall}</button>
         </div>
       )}
 
@@ -287,17 +422,18 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
       <div
         onMouseDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
-        className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 px-2 py-1.5 rounded-full hig-material opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200 max-w-[calc(100%-16px)]"
+        className="mini-stage-tools absolute bottom-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 px-2 py-1.5 rounded-full hig-material opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200 max-w-[calc(100%-16px)]"
       >
         <button
           type="button"
-          onClick={() => setBgStyle((cur) => cycleMiniStageBackground(cur))}
+          onClick={() => setBgStyle((cur) => cycleMiniStageBackground(cur, hasCustomBackground))}
           className="md3-interactive h-7 px-2 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
           style={{
             background: 'var(--md-sys-color-surface-container)',
             color: 'var(--md-sys-color-on-surface)',
           }}
-          title={`${t.switchBg}: ${bgLabel}`}
+          aria-label={bgLabel}
+          data-tooltip={`${t.switchBg}: ${bgLabel}`}
         >
           <Layers className="w-3.5 h-3.5 shrink-0" />
           <span>{bgLabel}</span>
@@ -305,25 +441,22 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
 
         <button
           type="button"
-          disabled={cameraStarting}
+          aria-busy={cameraControl.busy}
           onClick={onToggleCamera}
-          className="md3-interactive relative h-7 px-2 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          className="md3-interactive relative h-7 px-2 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
           style={{
-            background: webcamActive
+            background: cameraControl.active
               ? 'var(--md-sys-color-primary)'
               : 'var(--md-sys-color-surface-container)',
-            color: webcamActive
+            color: cameraControl.active
               ? 'var(--md-sys-color-on-primary)'
               : 'var(--md-sys-color-on-surface)',
           }}
-          title={webcamActive ? t.stopTracking : t.startTracking}
+          aria-label={cameraLabel}
+          data-tooltip={cameraLabel}
         >
-          {webcamActive ? (
-            <Video className="w-3.5 h-3.5 shrink-0" />
-          ) : (
-            <VideoOff className="w-3.5 h-3.5 shrink-0" />
-          )}
-          {webcamActive && faceDetected && (
+          <CameraIcon className="w-3.5 h-3.5 shrink-0" />
+          {cameraControl.active && faceDetected && (
             <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#6EF24C' }} />
           )}
         </button>
@@ -337,11 +470,39 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
               background: 'var(--md-sys-color-surface-container)',
               color: 'var(--md-sys-color-on-surface)',
             }}
-            title={t.calibrate}
+            aria-label={t.calibrate}
+            data-tooltip={t.calibrate}
           >
             <Crosshair className="w-3.5 h-3.5" />
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={onToggleAutoExpression}
+          aria-pressed={autoExpressionEnabled}
+          className="md3-interactive h-7 w-7 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+          style={{
+            background: autoExpressionEnabled
+              ? 'var(--md-sys-color-primary)'
+              : 'var(--md-sys-color-surface-container)',
+            color: autoExpressionEnabled
+              ? 'var(--md-sys-color-on-primary)'
+              : 'var(--md-sys-color-on-surface)',
+          }}
+          aria-label={
+            autoExpressionEnabled
+              ? t.miniStageAutoExpressionOn
+              : t.miniStageAutoExpressionOff
+          }
+          data-tooltip={
+            autoExpressionEnabled
+              ? t.miniStageAutoExpressionOn
+              : t.miniStageAutoExpressionOff
+          }
+        >
+          <Smile className="w-3.5 h-3.5" />
+        </button>
 
         <button
           type="button"
@@ -351,7 +512,8 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             background: 'var(--md-sys-color-surface-container)',
             color: 'var(--md-sys-color-on-surface)',
           }}
-          title={t.miniStageResetView}
+          aria-label={t.miniStageResetView}
+          data-tooltip={t.miniStageResetView}
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
@@ -364,7 +526,8 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             background: 'var(--md-sys-color-primary-container)',
             color: 'var(--md-sys-color-on-primary-container)',
           }}
-          title={t.miniStageRecall}
+          aria-label={t.miniStageRecall}
+          data-tooltip={t.miniStageRecall}
         >
           <ArrowUpLeft className="w-3.5 h-3.5 shrink-0" />
           <span>{t.miniStageRecall}</span>

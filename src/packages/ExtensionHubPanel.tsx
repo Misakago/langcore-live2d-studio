@@ -1,8 +1,9 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ExternalLink,
   FolderGit2,
+  Layers,
   Loader2,
   Palette,
   Play,
@@ -29,6 +30,7 @@ import {
 } from '../accessories/accessoryProtocol';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import {
+  probeAccessoryImageWithFallback,
   probeImageDimensions,
   resolveRepoAccessoryName,
   type RepoAccessoryItem,
@@ -36,6 +38,7 @@ import {
 import {
   DEFAULT_PLACEMENT,
   MAX_WORN_ACCESSORIES,
+  generateLocalAccessoryKey,
   wearAccessory,
   type WornAccessory,
 } from '../accessories/userAccessories';
@@ -49,7 +52,38 @@ import {
   type LoadedGitHubPackage,
   type LoadedSandboxPlugin,
 } from './packageProtocol';
-import { EXTENSION_HUB_COPY } from './packageI18n';
+import { EXTENSION_HUB_COPY, type ExtensionHubCopy } from './packageI18n';
+import { LocalPackLimitError } from './localZipEntries';
+import { LocalPackValidationError } from './localCharacterPack';
+
+function localPackErrorMessage(err: unknown, copy: ExtensionHubCopy): string {
+  if (err instanceof LocalPackLimitError) {
+    const mb = Math.round(err.limit / (1024 * 1024));
+    switch (err.kind) {
+      case 'archiveBytes':
+        return copy.localPackArchiveTooLarge(mb);
+      case 'fileBytes':
+        return copy.localPackFileTooLarge(err.path ?? '', mb);
+      case 'totalBytes':
+        return copy.localPackTotalTooLarge(mb);
+      case 'entries':
+        return copy.localPackTooManyFiles(err.limit);
+    }
+  }
+  if (err instanceof LocalPackValidationError) {
+    switch (err.kind) {
+      case 'missing_pack_with_rig':
+        return copy.localPackMissingManifestWithRig(err.rigPaths.join(', '));
+      case 'incompatible_legacy_rig':
+        return copy.localPackIncompatibleLegacyRig(
+          err.rigPath ?? 'rig.json',
+          err.missingFields.join(', '),
+          err.detail ?? err.message
+        );
+    }
+  }
+  return err instanceof Error ? err.message : String(err);
+}
 
 export interface ExtensionHubPanelProps {
   open: boolean;
@@ -57,14 +91,20 @@ export interface ExtensionHubPanelProps {
   onClose: () => void;
   packages: readonly LoadedGitHubPackage[];
   loadingRepo: boolean;
-  repoError: string | null;
+  repoError: { spec: string; detail?: string } | null;
   onLoadRepo: (spec: string) => Promise<void>;
   onUnloadRepo: (repoSpec: string) => void;
+  localCharacterPacks: readonly CharacterPack[];
+  onImportLocalCharacterZip: (file: File) => Promise<void>;
+  onImportLocalCharacterFolder: (files: FileList) => Promise<void>;
+  onOpenLayerAssembler?: () => void;
+  onUnloadLocalCharacterPack: (packId: CharacterId) => void;
   activeCharacterId: CharacterId;
   onSelectCharacter: (id: CharacterId) => void;
   onAddCharacterToStage: (id: CharacterId) => void;
   worn: readonly WornAccessory[];
   onChangeWorn: (updater: (prev: WornAccessory[]) => WornAccessory[]) => void;
+  onTakeOff: (key: string) => void;
   activeMotionKey: string | null;
   onPlayMotion: (motion: DeclarativeMotionPreset) => void;
   onStopMotion: () => void;
@@ -89,11 +129,17 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     repoError,
     onLoadRepo,
     onUnloadRepo,
+    localCharacterPacks,
+    onImportLocalCharacterZip,
+    onImportLocalCharacterFolder,
+    onOpenLayerAssembler,
+    onUnloadLocalCharacterPack,
     activeCharacterId,
     onSelectCharacter,
     onAddCharacterToStage,
     worn,
     onChangeWorn,
+    onTakeOff,
     activeMotionKey,
     onPlayMotion,
     onStopMotion,
@@ -105,7 +151,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     onStopSandbox,
     onNotify,
   }) => {
-    const { locale } = useI18n();
+    const { locale, t } = useI18n();
     const copy = EXTENSION_HUB_COPY[locale];
     const accCopy = ACCESSORY_COPY[locale];
 
@@ -116,7 +162,53 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     const [selectedPkgSpec, setSelectedPkgSpec] = useState<string | null>(null);
     const [localAnchor, setLocalAnchor] = useState<AccessoryAnchor>('head');
     const [wearingKey, setWearingKey] = useState<string | null>(null);
+    const [importingLocalPack, setImportingLocalPack] = useState(false);
+    const [localPackError, setLocalPackError] = useState<string | null>(null);
     const localInputRef = useRef<HTMLInputElement | null>(null);
+    const localZipInputRef = useRef<HTMLInputElement | null>(null);
+    const localFolderInputRef = useRef<HTMLInputElement | null>(null);
+    const wearProbeAbortRef = useRef<AbortController | null>(null);
+
+    useEffect(() => () => {
+      wearProbeAbortRef.current?.abort();
+      wearProbeAbortRef.current = null;
+    }, []);
+
+    const handlePickLocalZip = useCallback(
+      async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        setImportingLocalPack(true);
+        setLocalPackError(null);
+        try {
+          await onImportLocalCharacterZip(file);
+        } catch (err) {
+          setLocalPackError(localPackErrorMessage(err, copy));
+        } finally {
+          setImportingLocalPack(false);
+        }
+      },
+      [onImportLocalCharacterZip, copy]
+    );
+
+    const handlePickLocalFolder = useCallback(
+      async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = e.target.files;
+        if (!files || files.length === 0) return;
+        setImportingLocalPack(true);
+        setLocalPackError(null);
+        try {
+          await onImportLocalCharacterFolder(files);
+        } catch (err) {
+          setLocalPackError(localPackErrorMessage(err, copy));
+        } finally {
+          e.target.value = '';
+          setImportingLocalPack(false);
+        }
+      },
+      [onImportLocalCharacterFolder, copy]
+    );
 
     const activePkg =
       packages.find((p) => p.repo.spec === selectedPkgSpec) ?? packages[packages.length - 1] ?? null;
@@ -137,34 +229,55 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     const handleToggleWear = useCallback(
       async (item: RepoAccessoryItem) => {
         if (worn.some((w) => w.key === item.key)) {
-          onChangeWorn((prev) => prev.filter((w) => w.key !== item.key));
+          onTakeOff(item.key);
           return;
         }
+        wearProbeAbortRef.current?.abort();
+        const controller = new AbortController();
+        wearProbeAbortRef.current = controller;
         setWearingKey(item.key);
         try {
-          const dims = await probeImageDimensions(item.src);
-          const next = wearAccessory(worn, {
+          const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src, {
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) return;
+          const nextItem: WornAccessory = {
             key: item.key,
             libraryId: null,
             name: resolveRepoAccessoryName(item, locale),
-            src: item.src,
-            width: Math.min(dims.width, ACCESSORY_LIMITS.maxDimension),
-            height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
+            src: resolvedSrc,
+            width,
+            height,
             anchor: item.anchor,
             placement: { ...item.placement },
+          };
+          let outcome: 'pending' | 'added' | 'rejected' = 'pending';
+          onChangeWorn((prev) => {
+            const next = wearAccessory(prev, nextItem);
+            if (!next) {
+              if (outcome === 'pending') {
+                outcome = 'rejected';
+                queueMicrotask(() => {
+                  onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
+                });
+              }
+              return prev;
+            }
+            outcome = 'added';
+            return next;
           });
-          if (!next) {
-            onNotify?.(accCopy.limitReached.replace('{n}', String(MAX_WORN_ACCESSORIES)));
-          } else {
-            onChangeWorn(() => next);
-          }
         } catch {
-          onNotify?.(accCopy.repoLoadFailed.replace('{msg}', item.src));
+          if (!controller.signal.aborted) {
+            onNotify?.(accCopy.repoLoadFailed.replace('{msg}', item.src));
+          }
         } finally {
-          setWearingKey(null);
+          if (wearProbeAbortRef.current === controller) {
+            wearProbeAbortRef.current = null;
+            setWearingKey(null);
+          }
         }
       },
-      [worn, onChangeWorn, locale, onNotify, accCopy.limitReached, accCopy.repoLoadFailed]
+      [worn, onChangeWorn, onTakeOff, locale, onNotify, accCopy.limitReached, accCopy.repoLoadFailed]
     );
 
     const updateWornItem = useCallback(
@@ -194,30 +307,40 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             onNotify?.(accCopy.localInvalid);
             return;
           }
-          const key = `local-${Date.now().toString(36)}`;
-          const next = wearAccessory(worn, {
-            key,
+          const nextItem: WornAccessory = {
+            key: generateLocalAccessoryKey(),
             libraryId: null,
             name: file.name.replace(/\.png$/i, '').slice(0, 24) || 'PNG',
             src: url,
-            width: Math.min(dims.width, ACCESSORY_LIMITS.maxDimension),
-            height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
+            ...dims,
             anchor: localAnchor,
             placement: { ...DEFAULT_PLACEMENT[localAnchor] },
+          };
+          let outcome: 'pending' | 'added' | 'rejected' = 'pending';
+          onChangeWorn((prev) => {
+            const next = wearAccessory(prev, nextItem);
+            if (!next) {
+              if (outcome === 'pending') {
+                outcome = 'rejected';
+                queueMicrotask(() => {
+                  URL.revokeObjectURL(url);
+                  onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
+                });
+              }
+              return prev;
+            }
+            if (outcome === 'pending') {
+              outcome = 'added';
+              queueMicrotask(() => setTab('wearing'));
+            }
+            return next;
           });
-          if (!next) {
-            URL.revokeObjectURL(url);
-            onNotify?.(accCopy.limitReached.replace('{n}', String(MAX_WORN_ACCESSORIES)));
-          } else {
-            onChangeWorn(() => next);
-            setTab('wearing');
-          }
         } catch {
           URL.revokeObjectURL(url);
           onNotify?.(accCopy.localInvalid);
         }
       },
-      [worn, localAnchor, onChangeWorn, onNotify, accCopy.localInvalid, accCopy.limitReached]
+      [localAnchor, onChangeWorn, onNotify, accCopy.localInvalid, accCopy.limitReached]
     );
 
     if (!open) return null;
@@ -226,10 +349,11 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
 
     return (
       <section
+        data-extension-hub=""
         aria-label={copy.title}
         className={`pointer-events-auto fixed z-50 rounded-[20px] p-3.5 flex flex-col gap-3 ${
           isMobile
-            ? 'left-2.5 right-2.5 bottom-[calc(max(10px,env(safe-area-inset-bottom))+68px)] max-h-[min(76dvh,580px)]'
+            ? 'left-2.5 right-2.5 bottom-[calc(max(10px,env(safe-area-inset-bottom))+68px)] max-h-[min(calc(100dvh-150px-env(safe-area-inset-bottom)-env(safe-area-inset-top)),580px)]'
             : 'top-[68px] right-4 w-[392px] max-h-[calc(100vh-96px)]'
         }`}
         style={{
@@ -274,6 +398,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
               <button
                 key={id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setTab(id)}
                 className="h-7 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer truncate px-2"
                 style={
@@ -291,27 +416,17 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
           })}
         </div>
 
-        {/* Disclaimer */}
-        <div
-          className="flex items-start gap-2 rounded-[12px] px-2.5 py-2 text-[11px] leading-snug shrink-0"
-          style={{
-            background: 'var(--md-sys-color-surface-container-high)',
-            color: 'var(--md-sys-color-on-surface-variant)',
-          }}
-        >
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: 'var(--md-sys-color-primary)' }} />
-          <div className="min-w-0">
-            <span className="font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-              {copy.disclaimerTitle}:{' '}
-            </span>
-            {copy.disclaimerBody}
-          </div>
-        </div>
-
         {/* Body */}
-        <div className="overflow-y-auto min-h-0 flex-1 flex flex-col gap-3 pr-0.5">
+        <div key={tab} className="extension-hub-body overflow-y-auto overscroll-contain min-h-0 flex-1 flex flex-col gap-3 pr-0.5">
           {tab === 'repo' && (
             <>
+              <details className="rounded-[12px] px-2.5 py-2 text-xs leading-relaxed shrink-0 bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface-variant)]">
+                <summary className="cursor-pointer font-semibold">
+                  <AlertTriangle className="inline-block w-3.5 h-3.5 mr-1 text-[var(--md-sys-color-primary)]" />
+                  {copy.disclaimerTitle}
+                </summary>
+                <p className="mt-1">{copy.disclaimerBody}</p>
+              </details>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -321,10 +436,13 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
               >
                 <input
                   type="text"
+                  aria-label={copy.repoPlaceholder}
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={repoInput}
                   onChange={(e) => setRepoInput(e.target.value)}
                   placeholder={copy.repoPlaceholder}
-                  className="flex-1 min-w-0 h-8.5 px-3 rounded-full text-[12px] outline-none"
+                  className="flex-1 min-w-0 h-11 px-3 rounded-full text-base lg:text-[13px] focus-visible:outline-2"
                   style={{
                     background: 'var(--md-sys-color-surface-container)',
                     color: 'var(--md-sys-color-on-surface)',
@@ -334,7 +452,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                 <button
                   type="submit"
                   disabled={loadingRepo || !repoInput.trim()}
-                  className="md3-interactive h-8.5 px-3.5 rounded-full text-[12px] font-medium cursor-pointer shrink-0 disabled:opacity-50"
+                  className="md3-interactive h-11 px-3.5 rounded-full text-[12px] font-medium cursor-pointer shrink-0 disabled:opacity-50"
                   style={{
                     background: 'var(--md-sys-color-primary)',
                     color: 'var(--md-sys-color-on-primary)',
@@ -366,15 +484,21 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                 </a>
               </div>
 
-              {repoError && (
-                <div
+              {repoError && repoError.spec === repoInput.trim() && (
+                <div role="alert"
                   className="rounded-[12px] px-3 py-2 text-[11.5px]"
                   style={{
                     background: 'var(--md-sys-color-error-container)',
                     color: 'var(--md-sys-color-on-error-container)',
                   }}
                 >
-                  {repoError}
+                  {repoError.detail ? t.repoFailed : t.repoInvalid}
+                  {repoError.detail && (
+                    <details className="mt-1 [overflow-wrap:anywhere]">
+                      <summary className="cursor-pointer py-1">{t.errorDetails}</summary>
+                      {repoError.detail}
+                    </details>
+                  )}
                 </div>
               )}
 
@@ -465,7 +589,8 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                               <button
                                 type="button"
                                 onClick={() => onAddCharacterToStage(charPack.id)}
-                                title={copy.addToStage}
+                                aria-label={copy.addToStage}
+                                data-tooltip={copy.addToStage}
                                 className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
                                 style={{
                                   background: 'var(--md-sys-color-surface-container-high)',
@@ -613,6 +738,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                                       <button
                                         key={motion.key}
                                         type="button"
+                                        aria-pressed={playing}
                                         onClick={() => (playing ? onStopMotion() : onPlayMotion(motion))}
                                         className="md3-interactive h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
                                         style={
@@ -645,6 +771,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                                       <button
                                         key={theme.key}
                                         type="button"
+                                        aria-pressed={active}
                                         onClick={() => onApplyStageTheme(active ? null : theme)}
                                         className="md3-interactive h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
                                         style={
@@ -760,6 +887,179 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
 
           {tab === 'wearing' && (
             <div className="flex flex-col gap-3">
+              {/* Local Private Character Pack import (zero upload, client-side Blob URLs) */}
+              <div
+                className="rounded-[14px] p-2.5 flex flex-col gap-2"
+                style={{
+                  background: 'var(--md-sys-color-surface-container)',
+                  border: '1px solid var(--md-sys-color-outline-variant)',
+                }}
+              >
+                <div className="flex items-center gap-1.5">
+                  <UserRound className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--md-sys-color-primary)' }} />
+                  <span className="text-[11.5px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                    {copy.localPackTitle}
+                  </span>
+                </div>
+                <p className="text-[10.5px] leading-snug" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                  {copy.localPackHint}
+                </p>
+                <input
+                  ref={localZipInputRef}
+                  type="file"
+                  accept=".zip,application/zip,application/x-zip-compressed"
+                  data-testid="local-pack-zip-input"
+                  className="hidden"
+                  onChange={(e) => void handlePickLocalZip(e)}
+                />
+                <input
+                  ref={localFolderInputRef}
+                  type="file"
+                  webkitdirectory=""
+                  multiple
+                  data-testid="local-pack-folder-input"
+                  className="hidden"
+                  onChange={(e) => void handlePickLocalFolder(e)}
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={importingLocalPack}
+                    onClick={() => localZipInputRef.current?.click()}
+                    className="md3-interactive h-8 px-2.5 rounded-full text-[11px] font-medium cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    style={{
+                      background: 'var(--md-sys-color-primary)',
+                      color: 'var(--md-sys-color-on-primary)',
+                    }}
+                  >
+                    {importingLocalPack ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    <span>{importingLocalPack ? copy.localPackLoading : copy.localPackPickZip}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={importingLocalPack}
+                    onClick={() => localFolderInputRef.current?.click()}
+                    className="md3-interactive h-8 px-2.5 rounded-full text-[11px] font-medium cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    style={{
+                      background: 'var(--md-sys-color-surface-container-lowest)',
+                      color: 'var(--md-sys-color-on-surface)',
+                      border: '1px solid var(--md-sys-color-outline-variant)',
+                    }}
+                  >
+                    <FolderGit2 className="w-3.5 h-3.5" />
+                    <span>{copy.localPackPickFolder}</span>
+                  </button>
+                </div>
+                {onOpenLayerAssembler && (
+                  <button
+                    type="button"
+                    disabled={importingLocalPack}
+                    data-testid="open-layer-assembler-btn"
+                    onClick={onOpenLayerAssembler}
+                    className="md3-interactive h-8 px-2.5 w-full rounded-full text-[11px] font-medium cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    style={{
+                      background: 'var(--md-sys-color-surface-container-lowest)',
+                      color: 'var(--md-sys-color-on-surface)',
+                      border: '1px solid var(--md-sys-color-outline-variant)',
+                    }}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>{copy.localPackAssemble}</span>
+                  </button>
+                )}
+                {localPackError && (
+                  <div
+                    className="rounded-lg px-2 py-1.5 text-[10.5px] flex items-start gap-1.5"
+                    style={{
+                      background: 'var(--md-sys-color-error-container)',
+                      color: 'var(--md-sys-color-on-error-container)',
+                    }}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span className="break-all">{localPackError}</span>
+                  </div>
+                )}
+                {localCharacterPacks.length > 0 && (
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    {localCharacterPacks.map((charPack) => {
+                      const packCopy = resolvePackCopy(charPack, locale);
+                      const isMain = activeCharacterId === charPack.id;
+                      const avatarUrl = charPack.avatar.candidates[0];
+                      return (
+                        <div
+                          key={charPack.id}
+                          className="rounded-xl p-2 flex items-center justify-between gap-2"
+                          style={{
+                            background: 'var(--md-sys-color-surface-container-lowest)',
+                            border: isMain
+                              ? '1.5px solid var(--md-sys-color-primary)'
+                              : '1px solid var(--md-sys-color-outline-variant)',
+                          }}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {avatarUrl && (
+                              <img
+                                src={avatarUrl}
+                                alt={packCopy.name}
+                                className="w-8 h-8 rounded-lg object-cover shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-[11.5px] font-semibold truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                                {packCopy.name}
+                              </div>
+                              <div className="text-[10px] truncate" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                                {charPack.localSource?.label}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onSelectCharacter(charPack.id)}
+                              className="md3-interactive h-6 px-2 rounded-full text-[10.5px] font-medium cursor-pointer"
+                              style={
+                                isMain
+                                  ? {
+                                      background: 'var(--md-sys-color-primary)',
+                                      color: 'var(--md-sys-color-on-primary)',
+                                    }
+                                  : {
+                                      background: 'var(--md-sys-color-primary-container)',
+                                      color: 'var(--md-sys-color-on-primary-container)',
+                                    }
+                              }
+                            >
+                              {isMain ? copy.activeCharacter : copy.useCharacter}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onAddCharacterToStage(charPack.id)}
+                              title={copy.addToStage}
+                              aria-label={copy.addToStage}
+                              className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onUnloadLocalCharacterPack(charPack.id)}
+                              title={copy.localPackUnload}
+                              aria-label={copy.localPackUnload}
+                              className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* Local PNG try-on */}
               <div
                 className="rounded-[14px] p-2.5 flex flex-col gap-2"
@@ -846,7 +1146,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       </div>
                       <button
                         type="button"
-                        onClick={() => onChangeWorn((prev) => prev.filter((w) => w.key !== item.key))}
+                        onClick={() => onTakeOff(item.key)}
                         aria-label={copy.takeOff}
                         className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
                         style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
@@ -883,7 +1183,6 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       min={-PLACEMENT_RANGE.offset}
                       max={PLACEMENT_RANGE.offset}
                       step={0.05}
-                      defaultValue={0}
                       onChange={(x) => updateWornItem(item.key, { placement: { ...item.placement, x } })}
                     />
                     <StudioSlider
@@ -892,7 +1191,6 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       min={-PLACEMENT_RANGE.offset}
                       max={PLACEMENT_RANGE.offset}
                       step={0.05}
-                      defaultValue={0}
                       onChange={(y) => updateWornItem(item.key, { placement: { ...item.placement, y } })}
                     />
                     <StudioSlider
@@ -901,7 +1199,6 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       min={PLACEMENT_RANGE.minSize}
                       max={PLACEMENT_RANGE.maxSize}
                       step={0.05}
-                      defaultValue={DEFAULT_PLACEMENT[item.anchor].size}
                       onChange={(size) => updateWornItem(item.key, { placement: { ...item.placement, size } })}
                     />
                   </div>
@@ -909,7 +1206,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
               )}
               {worn.length >= MAX_WORN_ACCESSORIES && (
                 <div className="text-[11px] text-center" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                  {accCopy.limitReached.replace('{n}', String(MAX_WORN_ACCESSORIES))}
+                  {accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES))}
                 </div>
               )}
             </div>

@@ -1,8 +1,17 @@
-import { createReadStream, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
-import { rename, unlink } from 'node:fs/promises';
-import { createWriteStream } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import {
+  createReadStream as fsCreateReadStream,
+  createWriteStream as fsCreateWriteStream,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  statSync,
+} from 'node:fs';
+import { unlink } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { AGENT_QUEUE_CAPACITY, UPLOAD_EXPORT_TIMEOUT_MS } from '../src/types/agentDriver.ts';
 import type {
   AgentClientCapabilities,
   AgentClientInfo,
@@ -19,14 +28,21 @@ import type {
   AgentTarget,
 } from '../src/types/agentDriver.ts';
 
-export interface AgentWsLike {
-  readyState: number;
-  send(data: string): void;
-  on(event: 'message', cb: (data: Buffer | string) => void): void;
-  on(event: 'close', cb: () => void): void;
-  on(event: 'error', cb: (err: Error) => void): void;
-  close?: () => void;
-}
+import {
+  isAllowedObsOrigin,
+  isAuthorizedObsRequest,
+  isLocalHostHeader,
+  isLoopbackAddress,
+  type ObsWsLike,
+} from './obsBridgeCore.ts';
+
+export type AgentWsLike = ObsWsLike;
+export {
+  isAllowedObsOrigin as isAllowedOrigin,
+  isAuthorizedObsRequest as isAuthorizedLocalRequest,
+  isLocalHostHeader,
+  isLoopbackAddress,
+};
 
 export interface AgentDriverCoreOptions {
   projectRoot: string;
@@ -36,6 +52,11 @@ export interface AgentDriverCoreOptions {
   maxExportBytes?: number;
   /** Maximum JSON request body size in bytes (default 16 MB). */
   maxJsonBytes?: number;
+  /** Grace window in ms for completed recordings awaiting upload/export retirement (default `UPLOAD_EXPORT_TIMEOUT_MS`). */
+  uploadGraceMs?: number;
+  /** Optional stream factories (defaults to `node:fs`; injectable for deterministic error tests). */
+  createReadStream?: typeof fsCreateReadStream;
+  createWriteStream?: typeof fsCreateWriteStream;
 }
 
 export interface AgentDriverCore {
@@ -50,6 +71,7 @@ const DEFAULT_MAX_EXPORT_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MAX_JSON_BYTES = 16 * 1024 * 1024;
 
 export const AGENT_WS_PATH = '/ws/agent-driver';
+export const AGENT_WS_MAX_PAYLOAD_BYTES = 6 * 1024 * 1024;
 
 const ALLOWED_EXPORT_EXTS = new Set(['.webm']);
 const AUDIO_MIME_BY_EXT: Record<string, string> = {
@@ -78,59 +100,6 @@ export function isAgentDriverWsPath(url: string | undefined): boolean {
   } catch {
     return false;
   }
-}
-
-export function isLocalHostHeader(host: string | undefined): boolean {
-  if (!host) return false;
-  const lower = host.trim().toLowerCase();
-  return (
-    lower === 'localhost' ||
-    lower.startsWith('localhost:') ||
-    lower === '127.0.0.1' ||
-    lower.startsWith('127.0.0.1:') ||
-    lower === '[::1]' ||
-    lower.startsWith('[::1]:')
-  );
-}
-
-export function isLoopbackAddress(remoteAddress: string | undefined): boolean {
-  if (!remoteAddress) return false;
-  const normalized = remoteAddress.trim().toLowerCase();
-  return (
-    normalized === '127.0.0.1' ||
-    normalized === '::1' ||
-    normalized === '::ffff:127.0.0.1' ||
-    normalized === 'localhost'
-  );
-}
-
-export function isAllowedOrigin(origin: string | undefined, allowLan = false): boolean {
-  // Non-browser clients (curl, Python, MCP server, Node scripts) do not send an Origin header.
-  if (!origin) return true;
-  if (allowLan) return true;
-  try {
-    const parsed = new URL(origin);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-  } catch {
-    return false;
-  }
-}
-
-export function isAuthorizedLocalRequest(
-  req: Pick<IncomingMessage, 'headers' | 'socket'>,
-  allowLan = false
-): boolean {
-  if (allowLan) return true;
-  const remoteAddr = req.socket?.remoteAddress;
-  if (!isLoopbackAddress(remoteAddr)) return false;
-  if (!isLocalHostHeader(req.headers.host)) return false;
-  const originHeader = Array.isArray(req.headers.origin)
-    ? req.headers.origin[0]
-    : req.headers.origin;
-  if (!isAllowedOrigin(originHeader, false)) return false;
-  return true;
 }
 
 function canonicalizePath(targetPath: string): string {
@@ -218,7 +187,98 @@ export function resolveSafeAudioPath(projectRoot: string, rawRelPath: string): s
   );
 }
 
+export type ParsedByteRange =
+  | { kind: 'ignore' }
+  | { kind: 'unsatisfiable' }
+  | { kind: 'range'; start: number; end: number };
+
+/**
+ * Parses a single HTTP `Range: bytes=...` header per RFC 9110 §14.1.2.
+ * Clamps explicit end offsets past EOF to `totalSize - 1`, and resolves suffix
+ * ranges (`bytes=-N`) to the final `N` bytes of the representation.
+ */
+export function parseByteRange(rangeHeader: string | undefined, totalSize: number): ParsedByteRange {
+  if (!rangeHeader) return { kind: 'ignore' };
+  const trimmed = rangeHeader.trim();
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(trimmed);
+  if (!match) return { kind: 'ignore' };
+
+  const [, startStr, endStr] = match;
+  if (!startStr && !endStr) return { kind: 'ignore' };
+  if (!Number.isFinite(totalSize) || totalSize <= 0) return { kind: 'unsatisfiable' };
+
+  // Suffix byte range: `bytes=-N` -> last N bytes
+  if (!startStr) {
+    const suffixLen = Number.parseInt(endStr, 10);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) return { kind: 'unsatisfiable' };
+    const start = Math.max(0, totalSize - suffixLen);
+    return { kind: 'range', start, end: totalSize - 1 };
+  }
+
+  const start = Number.parseInt(startStr, 10);
+  if (!Number.isFinite(start) || start < 0 || start >= totalSize) {
+    return { kind: 'unsatisfiable' };
+  }
+
+  // Open-ended range: `bytes=start-`
+  if (!endStr) {
+    return { kind: 'range', start, end: totalSize - 1 };
+  }
+
+  const rawEnd = Number.parseInt(endStr, 10);
+  if (!Number.isFinite(rawEnd) || rawEnd < start) {
+    return { kind: 'unsatisfiable' };
+  }
+
+  return { kind: 'range', start, end: Math.min(rawEnd, totalSize - 1) };
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+export function mergeCachedStatePatch(
+  prev: AgentStateRequest | null,
+  payload: AgentStateRequest,
+  requestId: string
+): AgentStateRequest {
+  // A different rig starts with its own appearance, just as it does on a live client.
+  if (prev?.characterId && payload.characterId && payload.characterId !== prev.characterId) {
+    prev = { state: prev.state, params: prev.params };
+  }
+  const next: AgentStateRequest = {
+    ...prev,
+    ...payload,
+    requestId,
+  };
+
+  if (isPlainRecord(payload.props)) {
+    next.props = { ...(prev?.props ?? {}), ...(payload.props as Record<string, boolean>) };
+  } else if (prev?.props) {
+    next.props = { ...prev.props };
+  } else {
+    delete next.props;
+  }
+
+  if (payload.params === null) {
+    delete next.params;
+  } else if (isPlainRecord(payload.params)) {
+    next.params = { ...(payload.params as NonNullable<AgentStateRequest['params']>) };
+  } else if (payload.state === 'idle') {
+    delete next.params;
+  } else if (isPlainRecord(prev?.params)) {
+    next.params = { ...prev.params };
+  } else {
+    delete next.params;
+  }
+
+  return next;
+}
+
 function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
+  if (res.writableEnded || res.destroyed || Boolean((res as { ended?: boolean }).ended)) {
+    return;
+  }
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -233,8 +293,17 @@ function readJsonBody(
     const chunks: Buffer[] = [];
     let size = 0;
     let tooLarge = false;
+    let settled = false;
+    let ended = false;
+    const finish = (
+      result: { ok: true; data: Record<string, unknown> } | { ok: false; status: number; error: string }
+    ) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
     req.on('data', (chunk: Buffer | string) => {
-      if (tooLarge) return;
+      if (tooLarge || settled) return;
       const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
       size += buf.length;
       if (size > maxBytes) {
@@ -245,27 +314,36 @@ function readJsonBody(
       chunks.push(buf);
     });
     req.on('end', () => {
+      ended = true;
       if (tooLarge) {
-        resolve({ ok: false, status: 413, error: `Payload exceeds limit (${maxBytes} bytes)` });
+        finish({ ok: false, status: 413, error: `Payload exceeds limit (${maxBytes} bytes)` });
         return;
       }
       if (!chunks.length) {
-        resolve({ ok: true, data: {} });
+        finish({ ok: true, data: {} });
         return;
       }
       try {
         const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          resolve({ ok: false, status: 400, error: 'Request body must be a JSON object' });
+          finish({ ok: false, status: 400, error: 'Request body must be a JSON object' });
           return;
         }
-        resolve({ ok: true, data: parsed as Record<string, unknown> });
+        finish({ ok: true, data: parsed as Record<string, unknown> });
       } catch {
-        resolve({ ok: false, status: 400, error: 'Malformed JSON body' });
+        finish({ ok: false, status: 400, error: 'Malformed JSON body' });
+      }
+    });
+    req.on('aborted', () => {
+      finish({ ok: false, status: 400, error: 'Request aborted' });
+    });
+    req.on('close', () => {
+      if (!ended && !req.complete) {
+        finish({ ok: false, status: 400, error: 'Request closed prematurely' });
       }
     });
     req.on('error', () => {
-      resolve({ ok: false, status: 400, error: 'Failed to read request body' });
+      finish({ ok: false, status: 400, error: 'Failed to read request body' });
     });
   });
 }
@@ -286,6 +364,19 @@ interface ConnectedClient {
   ws: AgentWsLike;
   connectedAt: number;
   capabilities: AgentClientCapabilities;
+}
+
+interface Playback {
+  owner: ConnectedClient;
+  requestId: string;
+  target: AgentTarget;
+  phase: 'sent' | 'queued' | 'started' | 'uploading' | 'stopping';
+  state?: AgentSemanticState;
+  outputPath?: string;
+  committed?: boolean;
+  disconnected?: boolean;
+  inFlightUploads?: number;
+  expiry?: NodeJS.Timeout;
 }
 
 function makeDefaultCapabilities(role: AgentClientRole): AgentClientCapabilities {
@@ -330,7 +421,9 @@ function sanitizeCapabilities(
     availableCharacters,
     expressions,
     props,
-    canRecord: Boolean(obj.canRecord),
+    supportsPlaybackId: obj.supportsPlaybackId === true,
+    canRecord: Boolean(obj.canRecord) && obj.supportsPlaybackId === true,
+    ...(obj.paused === true ? { paused: true } : {}),
   };
 }
 
@@ -339,6 +432,9 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   const allowLan = Boolean(options.allowLan);
   const maxExportBytes = options.maxExportBytes ?? DEFAULT_MAX_EXPORT_BYTES;
   const maxJsonBytes = options.maxJsonBytes ?? DEFAULT_MAX_JSON_BYTES;
+  const uploadGraceMs = options.uploadGraceMs ?? UPLOAD_EXPORT_TIMEOUT_MS;
+  const openReadStream = options.createReadStream ?? fsCreateReadStream;
+  const openWriteStream = options.createWriteStream ?? fsCreateWriteStream;
 
   const clients = new Map<string, ConnectedClient>();
   let clientSeq = 0;
@@ -347,9 +443,26 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
 
   let currentState: AgentSemanticState = 'idle';
   let cachedStatePatch: AgentStateRequest | null = null;
-  let activeRequestId: string | null = null;
-  let queueLength = 0;
+  // A caller may reuse requestId. Each delivery has one owner through the final file commit.
+  const playbacks = new Map<string, Playback>();
+  // Only live, standalone HTTP uploads need a separate claim. A new recording
+  // retires that claim even if it finishes before the older request body does.
+  const directUploads = new Map<string, IncomingMessage>();
   let lastEvent: AgentRuntimeEvent | null = null;
+
+  function forgetPlayback(id: string): void {
+    clearTimeout(playbacks.get(id)?.expiry);
+    playbacks.delete(id);
+  }
+
+  function armUploadExpiry(id: string, p: Playback): void {
+    clearTimeout(p.expiry);
+    p.expiry = setTimeout(() => {
+      const current = playbacks.get(id);
+      if (!current || current !== p || (current.inFlightUploads ?? 0) > 0) return;
+      forgetPlayback(id);
+    }, uploadGraceMs).unref();
+  }
 
   function nextRequestId(prefix: string, explicit?: unknown): string {
     if (typeof explicit === 'string' && explicit.trim().length > 0) {
@@ -361,11 +474,11 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
 
   function pickPrimaryClientId(): string | null {
     // Prefer Desktop Pet when open (Studio pauses rendering when Pet is active),
-    // otherwise pick the most recently connected Studio client.
+    // otherwise pick the most recently connected non-paused Studio client.
     let latestPet: ConnectedClient | null = null;
     let latestStudio: ConnectedClient | null = null;
     for (const c of clients.values()) {
-      if (c.ws.readyState !== WS_OPEN) continue;
+      if (c.ws.readyState !== WS_OPEN || c.capabilities.paused) continue;
       if (c.role === 'pet') latestPet = c;
       else latestStudio = c;
     }
@@ -400,6 +513,30 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     return primary && primary.ws.readyState === WS_OPEN ? [primary] : [];
   }
 
+  function interruptPlaybacks(
+    target: AgentTarget,
+    targets: ConnectedClient[],
+    requestId: string,
+    replacementPath?: string
+  ): void {
+    const formerOwners = new Set<ConnectedClient>();
+    for (const [id, p] of playbacks) {
+      const direct = targets.includes(p.owner);
+      if (!direct && !(target === 'primary' && p.target === 'primary')) continue;
+      if (p.phase === 'uploading') {
+        // Stopping playback leaves finished recordings alone unless replacing the file.
+        if (replacementPath && p.outputPath === replacementPath) forgetPlayback(id);
+        continue;
+      }
+      p.phase = 'stopping';
+      p.outputPath = undefined;
+      if (!direct) formerOwners.add(p.owner);
+    }
+    for (const owner of formerOwners) {
+      safeSend(owner.ws, { type: 'interrupt', requestId, resetState: false, primaryOnly: true });
+    }
+  }
+
   function getStatus(): AgentStatusResponse {
     reconcilePrimary();
     const list: AgentClientInfo[] = [];
@@ -412,13 +549,19 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         ...c.capabilities,
       });
     }
+    let active: Playback | undefined;
+    let queueLength = 0;
+    for (const p of playbacks.values()) {
+      if (p.phase === 'queued') queueLength++;
+      if (p.phase === 'started' && (!active || p.owner.clientId === primaryClientId)) active = p;
+    }
     return {
       ok: true,
       connectedClients: list.length,
       primaryClientId,
       clients: list,
-      state: currentState,
-      activeRequestId,
+      state: active?.state ?? currentState,
+      activeRequestId: active?.requestId ?? null,
       queueLength,
       lastEvent,
     };
@@ -463,11 +606,59 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       if (!msg || typeof msg !== 'object') return;
 
       if (msg.type === 'hello' || msg.type === 'capabilities') {
+        const previousCharacterId = entry.capabilities.characterId;
         entry.capabilities = sanitizeCapabilities(entry.role, msg.capabilities);
+        // A client leaving the cached character means the user switched; replaying the agent's
+        // earlier look to the next client would revert that choice everywhere.
+        if (
+          cachedStatePatch?.characterId &&
+          previousCharacterId === cachedStatePatch.characterId &&
+          entry.capabilities.characterId !== previousCharacterId
+        ) {
+          cachedStatePatch = {
+            ...cachedStatePatch,
+            characterId: undefined,
+            expression: undefined,
+            props: undefined,
+          };
+        }
+        reconcilePrimary();
         return;
       }
 
       if (msg.type === 'event') {
+        let playbackId = msg.playbackId;
+        if (!playbackId && !entry.capabilities.supportsPlaybackId && msg.event !== 'state') {
+          // Older renderers only echo requestId. Dispatch enforces uniqueness per owner.
+          for (const [id, p] of playbacks) {
+            if (p.owner === entry && p.requestId === msg.requestId) {
+              playbackId = id;
+              break;
+            }
+          }
+        }
+        if (playbackId) {
+          const p = playbacks.get(playbackId);
+          // Mirrored windows can finish much earlier than the window playing the audio.
+          if (!p || p.owner !== entry || p.requestId !== msg.requestId) return;
+          if (p.phase === 'stopping' && msg.event !== 'interrupted') {
+            if (msg.event === 'done' || msg.event === 'error') forgetPlayback(playbackId);
+            return;
+          }
+          if (msg.event === 'started' || msg.event === 'queued') {
+            p.phase = msg.event;
+            if (msg.state && VALID_SEMANTIC_STATES.has(msg.state)) p.state = msg.state;
+          } else if (msg.event === 'done' && p.outputPath) {
+            p.phase = 'uploading';
+            if ((p.inFlightUploads ?? 0) === 0) armUploadExpiry(playbackId, p);
+          } else if (msg.event === 'error' && msg.component && p.phase !== 'uploading') {
+            if (msg.component === 'recording') p.outputPath = undefined;
+          } else {
+            forgetPlayback(playbackId);
+          }
+        } else if (msg.event !== 'state' && msg.event !== 'interrupted') {
+          return;
+        }
         const evt: AgentRuntimeEvent = {
           clientId,
           role: entry.role,
@@ -480,25 +671,28 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           ts: typeof msg.ts === 'number' ? msg.ts : Date.now(),
         };
         lastEvent = evt;
-        if (typeof msg.queueLength === 'number') {
-          queueLength = Math.max(0, msg.queueLength);
-        }
-        if (msg.state && VALID_SEMANTIC_STATES.has(msg.state)) {
+        if (msg.event === 'state' && msg.state && VALID_SEMANTIC_STATES.has(msg.state)) {
           currentState = msg.state;
-        }
-        if (msg.event === 'started' && msg.requestId) {
-          activeRequestId = msg.requestId;
-        } else if (
-          (msg.event === 'done' || msg.event === 'interrupted' || msg.event === 'error') &&
-          (!msg.requestId || activeRequestId === msg.requestId)
-        ) {
-          activeRequestId = null;
         }
       }
     });
 
     const cleanup = () => {
-      clients.delete(clientId);
+      if (!clients.delete(clientId)) return;
+      // HTTP can outlive its socket. Only the newest completed take for a path
+      // keeps its existing upload permission, bounded by the renderer's timeout.
+      const newerPaths = new Set<string>();
+      for (const [id, p] of Array.from(playbacks).reverse()) {
+        if (p.owner === entry) {
+          if (p.phase === 'uploading' && p.outputPath && !p.committed && !newerPaths.has(p.outputPath)) {
+            p.disconnected = true;
+            if (!p.expiry && (p.inFlightUploads ?? 0) === 0) armUploadExpiry(id, p);
+          } else {
+            forgetPlayback(id);
+          }
+        }
+        if (p.outputPath) newerPaths.add(p.outputPath);
+      }
       reconcilePrimary();
     };
     ws.on('close', cleanup);
@@ -524,30 +718,80 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       return;
     }
 
-    mkdirSync(path.dirname(absTarget), { recursive: true });
+    const playbackId = parsedUrl.searchParams.get('playbackId');
+    const canPublish = () => {
+      if (playbackId === null) {
+        // Standalone local uploads must not replace a managed recording.
+        for (const p of playbacks.values()) if (p.outputPath === absTarget) return false;
+        return true;
+      }
+      const p = playbacks.get(playbackId);
+      return p?.outputPath === absTarget && !p.committed;
+    };
+    if (!canPublish()) {
+      sendJson(res, 409, { ok: false, error: 'EXPORT_SUPERSEDED' });
+      return;
+    }
+
+    try {
+      mkdirSync(path.dirname(absTarget), { recursive: true });
+    } catch (err) {
+      sendJson(res, 500, {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to create export directory',
+      });
+      return;
+    }
     const tmpTarget = `${absTarget}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     let bytesWritten = 0;
-    let aborted = false;
+    let settled = false;
+    let reqEnded = false;
+    let finalized = false;
 
+    const managed = playbackId !== null ? playbacks.get(playbackId) : undefined;
+    if (managed) {
+      managed.inFlightUploads = (managed.inFlightUploads ?? 0) + 1;
+      clearTimeout(managed.expiry);
+      managed.expiry = undefined;
+    }
+    if (playbackId === null) directUploads.set(absTarget, req);
     await new Promise<void>((resolve) => {
-      const wsStream = createWriteStream(tmpTarget);
+      const wsStream = openWriteStream(tmpTarget);
 
-      const fail = async (status: number, message: string) => {
-        if (aborted) return;
-        aborted = true;
-        wsStream.destroy();
+      const closeWriteStream = () =>
+        new Promise<void>((done) => {
+          if (wsStream.closed) {
+            done();
+            return;
+          }
+          wsStream.once('close', () => done());
+          if (!wsStream.destroyed) {
+            wsStream.destroy();
+          }
+        });
+
+      const cleanupTempFile = async () => {
         try {
           await unlink(tmpTarget);
         } catch {
           // ignore cleanup failure
         }
-        sendJson(res, status, { ok: false, error: message });
+      };
+
+      const fail = async (status: number | null, message?: string) => {
+        if (settled) return;
+        settled = true;
+        await closeWriteStream();
+        await cleanupTempFile();
+        if (status !== null) {
+          sendJson(res, status, { ok: false, error: message ?? 'Upload failed' });
+        }
         resolve();
       };
 
       req.on('data', (chunk: Buffer | string) => {
-        if (aborted) return;
+        if (settled) return;
         const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
         bytesWritten += buf.length;
         if (bytesWritten > maxExportBytes) {
@@ -558,11 +802,34 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       });
 
       req.on('end', () => {
-        if (aborted) return;
-        wsStream.end(async () => {
-          if (aborted) return;
+        reqEnded = true;
+        if (settled) return;
+        wsStream.end(async (endErr?: Error | null) => {
+          if (settled) return;
+          const writeErr = endErr ?? wsStream.errored;
+          if (writeErr) {
+            await fail(500, writeErr.message || 'Failed to write export file');
+            return;
+          }
+          if (!canPublish() || (playbackId === null && directUploads.get(absTarget) !== req)) {
+            await fail(409, 'EXPORT_SUPERSEDED');
+            return;
+          }
+          settled = true;
+          finalized = true;
           try {
-            await rename(tmpTarget, absTarget);
+            // Do not yield between the ownership check and the atomic replacement.
+            renameSync(tmpTarget, absTarget);
+            if (playbackId !== null) {
+              // Dispatch order matters even when different role queues finish out of order.
+              for (const [id, p] of playbacks) {
+                if (id === playbackId) {
+                  p.committed = true;
+                  break;
+                }
+                if (p.outputPath === absTarget) p.outputPath = undefined;
+              }
+            }
             const relOutput = path.relative(projectRoot, absTarget).replace(/\\/g, '/');
             sendJson(res, 200, {
               ok: true,
@@ -570,11 +837,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
               bytes: bytesWritten,
             });
           } catch (err) {
-            try {
-              await unlink(tmpTarget);
-            } catch {
-              // ignore
-            }
+            await cleanupTempFile();
             sendJson(res, 500, {
               ok: false,
               error: err instanceof Error ? err.message : 'Failed to finalize export file',
@@ -584,12 +847,38 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         });
       });
 
+      req.on('aborted', () => {
+        void fail(null);
+      });
+      req.on('close', () => {
+        if (!reqEnded && !req.complete && !finalized) {
+          void fail(null);
+        }
+      });
+      res.on('close', () => {
+        const resEnded = res.writableEnded || Boolean((res as { ended?: boolean }).ended);
+        if (!finalized && !resEnded) {
+          void fail(null);
+        }
+      });
       req.on('error', () => {
         void fail(400, 'Upload stream interrupted');
       });
       wsStream.on('error', (err) => {
         void fail(500, err.message);
       });
+    }).finally(() => {
+      if (directUploads.get(absTarget) === req) directUploads.delete(absTarget);
+      if (managed && playbackId !== null) {
+        managed.inFlightUploads = Math.max(0, (managed.inFlightUploads ?? 1) - 1);
+        if (playbacks.get(playbackId) === managed && managed.inFlightUploads === 0) {
+          if (managed.disconnected) {
+            forgetPlayback(playbackId);
+          } else if (managed.phase === 'uploading') {
+            armUploadExpiry(playbackId, managed);
+          }
+        }
+      }
     });
   }
 
@@ -617,12 +906,21 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       return;
     }
 
-    if (!existsSync(absFile)) {
-      sendJson(res, 404, { ok: false, error: 'Audio file not found' });
+    let stat: ReturnType<typeof statSync>;
+    try {
+      stat = statSync(absFile);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        sendJson(res, 404, { ok: false, error: 'Audio file not found' });
+      } else {
+        sendJson(res, 500, {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to stat audio file',
+        });
+      }
       return;
     }
-
-    const stat = statSync(absFile);
     if (!stat.isFile()) {
       sendJson(res, 404, { ok: false, error: 'Audio path is not a file' });
       return;
@@ -636,43 +934,65 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'no-store');
 
-    if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
-      const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
-      const start = startStr ? Number.parseInt(startStr, 10) : 0;
-      const end = endStr ? Number.parseInt(endStr, 10) : stat.size - 1;
-      if (
-        !Number.isFinite(start) ||
-        !Number.isFinite(end) ||
-        start < 0 ||
-        end >= stat.size ||
-        start > end
-      ) {
-        res.statusCode = 416;
-        res.setHeader('Content-Range', `bytes */${stat.size}`);
-        res.end();
-        return;
-      }
+    const parsedRange = parseByteRange(rangeHeader, stat.size);
+    if (parsedRange.kind === 'unsatisfiable') {
+      res.statusCode = 416;
+      res.setHeader('Content-Range', `bytes */${stat.size}`);
+      res.end();
+      return;
+    }
+
+    const pipeAudio = (stream: ReturnType<typeof fsCreateReadStream>) => {
+      res.on('close', () => {
+        if (!res.writableEnded) stream.destroy();
+      });
+      stream.on('error', () => {
+        stream.unpipe(res);
+        if (res.writableEnded || res.destroyed) return;
+        if (!res.headersSent) {
+          if (typeof res.removeHeader === 'function') {
+            res.removeHeader('Content-Length');
+            res.removeHeader('Content-Range');
+            res.removeHeader('Accept-Ranges');
+          }
+          sendJson(res, 500, { ok: false, error: 'Failed to read audio stream' });
+        } else if (typeof res.destroy === 'function') {
+          res.destroy();
+        } else {
+          res.end();
+        }
+      });
+      stream.pipe(res);
+    };
+
+    if (parsedRange.kind === 'range') {
+      const { start, end } = parsedRange;
       res.statusCode = 206;
       res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
       res.setHeader('Content-Length', String(end - start + 1));
-      createReadStream(absFile, { start, end }).pipe(res);
+      pipeAudio(openReadStream(absFile, { start, end }));
       return;
     }
 
     res.statusCode = 200;
     res.setHeader('Content-Length', String(stat.size));
-    createReadStream(absFile).pipe(res);
+    pipeAudio(openReadStream(absFile));
   }
 
   async function handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     if (!req.url) return false;
-    const parsedUrl = new URL(req.url, 'http://localhost');
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(req.url, 'http://localhost');
+    } catch {
+      return false;
+    }
     const pathname = parsedUrl.pathname;
     if (!pathname.startsWith('/api/agent')) {
       return false;
     }
 
-    if (!isAuthorizedLocalRequest(req, allowLan)) {
+    if (!isAuthorizedObsRequest(req, allowLan)) {
       sendJson(res, 403, {
         ok: false,
         error: 'FORBIDDEN_NON_LOCAL: Agent driver bridge only accepts loopback requests by default.',
@@ -713,10 +1033,10 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       const mode: AgentPerformMode = payload.mode === 'interrupt' ? 'interrupt' : 'queue';
       const requestId = nextRequestId('perform', payload.requestId);
 
-      // Fail fast on unsafe export paths before dispatching to clients
-      if (payload.record?.outputPath !== undefined) {
+      let outputPath: string | undefined;
+      if (payload.record) {
         try {
-          resolveSafeExportPath(projectRoot, String(payload.record.outputPath));
+          outputPath = resolveSafeExportPath(projectRoot, payload.record.outputPath);
         } catch (err) {
           sendJson(res, 400, {
             ok: false,
@@ -726,7 +1046,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         }
       }
 
-      const targets = resolveTargets(target);
+      const targets = resolveTargets(target).filter((client) => !client.capabilities.paused);
       if (targets.length === 0) {
         sendJson(res, 503, {
           ok: false,
@@ -739,20 +1059,67 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       }
 
       // Guarantee single audio/recording owner even when targeting `'all'` or multiple clients
-      const audioOwnerId =
-        targets.find((c) => c.clientId === primaryClientId)?.clientId ?? targets[0].clientId;
+      const owner = targets.find((c) => c.clientId === primaryClientId) ?? targets[0];
+      if (outputPath && !owner.capabilities.supportsPlaybackId) {
+        // A path-only upload cannot be distinguished from a superseded recording.
+        sendJson(res, 409, {
+          ok: false, error: 'RECORDING_REQUIRES_PLAYBACK_ID', requestId, deliveredTo: 0,
+          detail: 'Reload Studio or update the renderer before recording.',
+        });
+        return true;
+      }
+      const capacity = AGENT_QUEUE_CAPACITY + 1;
+      let pending = 0;
+      let uploading = 0;
+      // A responsive renderer can hold one active clip and a full FIFO while
+      // it accepts a replacement. Credit only that many identified receipts.
+      let acknowledgedSlots = owner.capabilities.supportsPlaybackId ? capacity : 0;
+      for (const p of playbacks.values()) {
+        if (p.owner === owner) {
+          if (p.phase === 'uploading') {
+            uploading++;
+          } else if (acknowledgedSlots > 0 && (p.phase === 'started' || p.phase === 'queued')) {
+            acknowledgedSlots--;
+          } else {
+            pending++;
+          }
+        }
+        if (!p.owner.capabilities.supportsPlaybackId && p.requestId === requestId && targets.includes(p.owner)) {
+          sendJson(res, 409, { ok: false, error: 'REQUEST_ID_IN_USE', requestId, deliveredTo: 0 });
+          return true;
+        }
+      }
+      // Both newly sent clips and interrupts awaiting retirement use the same window.
+      // Completed recordings awaiting upload/export use a separate bounded window so
+      // a connected done-without-upload owner cannot grow claims without bound.
+      if (pending >= capacity || (outputPath && uploading >= capacity)) {
+        sendJson(res, 429, { ok: false, error: 'CLIENT_QUEUE_FULL', requestId, deliveredTo: 0 });
+        return true;
+      }
 
+      if (mode === 'interrupt') interruptPlaybacks(target, targets, requestId, outputPath);
       let deliveredTo = 0;
       for (const client of targets) {
-        const isOwner = client.clientId === audioOwnerId;
+        const isOwner = client === owner;
+        const playbackId = randomUUID();
         const ok = safeSend(client.ws, {
           type: 'perform',
           requestId,
+          playbackId,
           mode,
           payload: { ...payload, requestId, mode, target },
           allowAudio: isOwner,
           allowRecord: isOwner && Boolean(payload.record),
         });
+        if (ok && isOwner) {
+          if (outputPath) {
+            directUploads.delete(outputPath);
+            for (const [id, p] of playbacks) {
+              if (p.disconnected && p.outputPath === outputPath) forgetPlayback(id);
+            }
+          }
+          playbacks.set(playbackId, { owner: client, requestId, target, phase: 'sent', outputPath });
+        }
         if (ok) deliveredTo += 1;
       }
 
@@ -762,7 +1129,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         mode,
         target,
         deliveredTo,
-        audioOwnerClientId: audioOwnerId,
+        audioOwnerClientId: owner.clientId,
       });
       return true;
     }
@@ -792,14 +1159,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       if (payload.state) {
         currentState = payload.state;
       }
-      cachedStatePatch = {
-        ...cachedStatePatch,
-        ...payload,
-        props: payload.props
-          ? { ...(cachedStatePatch?.props ?? {}), ...payload.props }
-          : cachedStatePatch?.props,
-        requestId,
-      };
+      cachedStatePatch = mergeCachedStatePatch(cachedStatePatch, payload, requestId);
 
       const targets = resolveTargets(target);
       let deliveredTo = 0;
@@ -843,14 +1203,13 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       const resetState = Boolean(payload.resetState);
       const requestId = nextRequestId('interrupt', payload.requestId);
 
-      activeRequestId = null;
-      queueLength = 0;
       if (resetState) {
         currentState = 'idle';
         cachedStatePatch = null;
       }
 
       const targets = resolveTargets(target);
+      interruptPlaybacks(target, targets, requestId);
       let deliveredTo = 0;
       for (const client of targets) {
         if (
@@ -888,6 +1247,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     }
     clients.clear();
     primaryClientId = null;
+    for (const id of playbacks.keys()) forgetPlayback(id);
+    directUploads.clear();
   }
 
   return {
