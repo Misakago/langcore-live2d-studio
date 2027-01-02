@@ -9,6 +9,7 @@ import {
   createPetAutoExpressionState,
   noteManualPetExpression,
   reconcilePetAutoExpressionWithLive,
+  renderPetAutoExpressionOverlay,
   readPetAutoExpressionEnabled,
   resetPetAutoExpressionState,
   stepPetAutoExpression,
@@ -294,4 +295,43 @@ test('post-physics overlay keeps the automatic blink on eye-open channels', () =
   assert.ok(shown.ParamEyeLOpen < 0.2, `blink lost: ${shown.ParamEyeLOpen}`);
   const open = overlayFrame(manual, working, { ParamEyeLOpen: 1, ParamEyeROpen: 1 }, { ParamEyeLOpen: 0.8, ParamEyeROpen: 0.8 });
   assert.ok(Math.abs(open.ParamEyeLOpen - 0.8) < 0.02);
+});
+
+test('renderPetAutoExpressionOverlay releases hand-edited channels on idle frames so the next auto expression works', () => {
+  const manual = { ParamMouthForm: 0.1 };
+  const working = { ...manual };
+  const final = { ...manual };
+  const shown = { ParamMouthForm: -999 };
+  const overlay = createPetAutoExpressionOverlay();
+
+  // First auto expression starts animating ParamMouthForm
+  for (let i = 0; i < 30; i++) {
+    renderPetAutoExpressionOverlay(shown, final, working, manual, overlay, { ParamMouthForm: 0.9 }, 1 / 60);
+  }
+  assert.equal(overlay.count, 1);
+
+  // User edits ParamMouthForm by hand -> channel detaches and overlay.count drops to 0
+  manual.ParamMouthForm = 0.4;
+  working.ParamMouthForm = 0.4;
+  final.ParamMouthForm = 0.4;
+  const afterEdit = renderPetAutoExpressionOverlay(shown, final, working, manual, overlay, { ParamMouthForm: 0.9 }, 1 / 60);
+  assert.equal(afterEdit, final);
+  assert.equal(overlay.count, 0);
+  assert.equal(overlay.detached.ParamMouthForm, true);
+
+  // Auto expression returns to neutral (target = null) while overlay.count is already 0:
+  // shown must not be copied on idle frames, and detached channels must be cleared.
+  shown.ParamMouthForm = -123;
+  const idleOut = renderPetAutoExpressionOverlay(shown, final, working, manual, overlay, null, 1 / 60);
+  assert.equal(idleOut, final);
+  assert.equal(shown.ParamMouthForm, -123);
+  assert.equal(overlay.detached.ParamMouthForm, undefined);
+
+  // Next auto expression animates ParamMouthForm again from the new manual value
+  let nextOut = final;
+  for (let i = 0; i < 60; i++) {
+    nextOut = renderPetAutoExpressionOverlay(shown, final, working, manual, overlay, { ParamMouthForm: 0.95 }, 1 / 60);
+  }
+  assert.equal(nextOut, shown);
+  assert.ok(shown.ParamMouthForm > 0.85, `expected ParamMouthForm to animate again, got ${shown.ParamMouthForm}`);
 });

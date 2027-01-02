@@ -27,8 +27,7 @@ test('pet frame pauses auto expressions for webcam and Agent, and overlays after
 test('mini stage overlay renders on a copy so OBS, exports and UI keep the real final params', () => {
   assert.match(loop, /miniParams = opts\.onAutoExpressionFrame\(finalParams/);
   assert.match(loop, /miniStageRenderRef\.current\?\.\(miniParams\)/);
-  assert.match(app, /Object\.assign\(miniStageAutoShownRef\.current, finalParams\)/);
-  assert.match(app, /return shown;/);
+  assert.match(app, /return renderPetAutoExpressionOverlay\(\s*miniStageAutoShownRef\.current,\s*finalParams,/);
 });
 
 test('mini stage resets the chain on open/close and on character switch', () => {
@@ -38,6 +37,12 @@ test('mini stage resets the chain on open/close and on character switch', () => 
 test('mini stage yields to tracking, Agent and plugin motion, and reconciles live channels', () => {
   assert.match(app, /paused \|\| activePluginMotionRef\.current !== null/);
   assert.match(app, /if \(ownedElsewhere\) \{\s*clearPetAutoExpressionOverlay\(miniStageAutoOverlayRef\.current\);\s*return finalParams;/);
-  assert.match(app, /reconcilePetAutoExpressionWithLive\(/);
+  assert.match(app, /renderPetAutoExpressionOverlay\(/);
   assert.match(loop, /onAutoExpressionFrame\(finalParams, working,/);
+});
+
+test('declarative extension expressions skip history push when reselecting an unchanged pose', () => {
+  const start = app.indexOf('onTriggerDeclarativeExpression=');
+  const body = app.slice(start, start + 400);
+  assert.match(body, /if \(activeExpressionRef\.current !== expr\.id \|\| activeVowelRef\.current !== null \|\| !matchesPose\(expr\.params\)\) \{\s*pushHistory\(t\.expressions\);/);
 });
