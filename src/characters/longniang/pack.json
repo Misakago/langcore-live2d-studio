@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "longniang",
+  "creator": {
+    "name": "guxixi278",
+    "url": "https://github.com/guxixi278"
+  },
+  "order": 19,
+  "accent": "#A78BFA",
+  "assetBase": "./characters/longniang",
+  "rig": "rig.json",
+  "avatar": {
+    "candidates": [
+      "avatar.png",
+      "parts/face_base.png"
+    ],
+    "badgeStyle": "portrait"
+  },
+  "render": {
+    "bangsShadow": {
+      "alpha": 0.09,
+      "offsetY": 5.5
+    }
+  },
+  "license": "CC-BY-NC-ND-4.0",
+  "i18n": {
+    "zh-CN": {
+      "name": "龙娘",
+      "studioTitle": "龙娘 Studio",
+      "tagline": "银白卷发龙角龙翼 · 粉紫瞳正常比例 · 25 件（NB3 逐层生成）",
+      "featureHint": "龙翼、粗尾与长发摆动",
+      "keywords": "龙娘 longniang 龙角 龙翼 换角色"
+    },
+    "zh-TW": {
+      "name": "龍娘",
+      "studioTitle": "龍娘 Studio",
+      "tagline": "銀白捲髮龍角龍翼 · 粉紫瞳正常比例 · 25 件（NB3 逐層生成）",
+      "featureHint": "龍翼、粗尾與長髮擺動",
+      "keywords": "龍娘 longniang 龍角 龍翼 換角色"
+    },
+    "en": {
+      "name": "Longniang",
+      "studioTitle": "Longniang Studio",
+      "tagline": "Silver-white wavy hair, dragon horns and wings, pink-violet eyes, 25 parts (NB3 layered)",
+      "featureHint": "Dragon wings, thick tail and long hair sway",
+      "keywords": "longniang dragon horns wings switch character"
+    },
+    "ja": {
+      "name": "龍娘",
+      "studioTitle": "龍娘 Studio",
+      "tagline": "銀白ウェーブヘア龍角龍翼 · ピンク紫瞳通常比率 · 25パーツ（NB3レイヤー生成）",
+      "featureHint": "龍翼、太い尻尾とロングヘアの揺れ",
+      "keywords": "龍娘 longniang 龍角 龍翼 キャラ切替"
+    },
+    "ko": {
+      "name": "용낭",
+      "studioTitle": "용낭 Studio",
+      "tagline": "은백색 웨이브 머리 용뿔 용날개 · 분홍보라 눈 정상 비율 · 25파츠（NB3 레이어 생성）",
+      "featureHint": "용날개, 굵은 꼬리와 긴 머리 흔들림",
+      "keywords": "용낭 longniang 용뿔 용날개 캐릭터 전환"
+    }
+  }
+}

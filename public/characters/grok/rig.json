@@ -1,0 +1,602 @@
+{
+  "schema": 2,
+  "modelName": "grok-normal",
+  "version": "1.0.1",
+  "canvasWidth": 1752,
+  "canvasHeight": 2336,
+  "headPivot": [
+    865,
+    470
+  ],
+  "neckPivot": [
+    865,
+    520
+  ],
+  "eyeLCenter": [
+    924,
+    367
+  ],
+  "eyeRCenter": [
+    807,
+    369
+  ],
+  "mouthCenter": [
+    866,
+    438
+  ],
+  "bust": false,
+  "parts": [
+    {
+      "id": "back_hair",
+      "name": "Back Hair",
+      "nameZh": "后发",
+      "group": "hair",
+      "zIndex": 0,
+      "pivot": [
+        864,
+        240
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/grok/parts/back_hair.png",
+      "bounds": {
+        "x": 415,
+        "y": 127,
+        "w": 892,
+        "h": 977
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_R",
+      "name": "Arm R",
+      "nameZh": "右臂与宽袖",
+      "group": "body",
+      "zIndex": 1,
+      "pivot": [
+        560,
+        700
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/grok/parts/arm_R.png",
+      "bounds": {
+        "x": 351,
+        "y": 611,
+        "w": 404,
+        "h": 653
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_L",
+      "name": "Arm L",
+      "nameZh": "左臂与宽袖",
+      "group": "body",
+      "zIndex": 2,
+      "pivot": [
+        1180,
+        700
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/grok/parts/arm_L.png",
+      "bounds": {
+        "x": 977,
+        "y": 615,
+        "w": 394,
+        "h": 648
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_inner",
+      "name": "Body Inner",
+      "nameZh": "黑金哥特裙躯干",
+      "group": "body",
+      "zIndex": 3,
+      "pivot": [
+        866,
+        560
+      ],
+      "meshCols": 16,
+      "meshRows": 36,
+      "src": "./characters/grok/parts/body_inner.png",
+      "bounds": {
+        "x": 334,
+        "y": 438,
+        "w": 1072,
+        "h": 1835
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "face_base",
+      "name": "Face Base",
+      "nameZh": "脸模与颈",
+      "group": "head",
+      "zIndex": 4,
+      "pivot": [
+        865,
+        350
+      ],
+      "meshCols": 14,
+      "meshRows": 14,
+      "src": "./characters/grok/parts/face_base.png",
+      "bounds": {
+        "x": 680,
+        "y": 154,
+        "w": 371,
+        "h": 446
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "collar_choker_bow",
+      "name": "Choker Bow",
+      "nameZh": "蕾丝choker蝴蝶结金环吊坠",
+      "group": "body",
+      "zIndex": 5,
+      "pivot": [
+        865,
+        484
+      ],
+      "meshCols": 12,
+      "meshRows": 8,
+      "src": "./characters/grok/parts/collar_choker_bow.png",
+      "bounds": {
+        "x": 757,
+        "y": 474,
+        "w": 223,
+        "h": 201
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "nose",
+      "name": "Nose",
+      "nameZh": "鼻尖",
+      "group": "face",
+      "zIndex": 6,
+      "pivot": [
+        866,
+        400
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/grok/parts/nose.png",
+      "bounds": {
+        "x": 851,
+        "y": 382,
+        "w": 31,
+        "h": 36
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_sclera",
+      "name": "Eye R Sclera",
+      "nameZh": "右眼白",
+      "group": "face",
+      "zIndex": 7,
+      "pivot": [
+        803,
+        370
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/grok/parts/eye_R_sclera.png",
+      "bounds": {
+        "x": 767,
+        "y": 346,
+        "w": 72,
+        "h": 49
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_sclera",
+      "name": "Eye L Sclera",
+      "nameZh": "左眼白",
+      "group": "face",
+      "zIndex": 8,
+      "pivot": [
+        928,
+        367
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/grok/parts/eye_L_sclera.png",
+      "bounds": {
+        "x": 892,
+        "y": 343,
+        "w": 72,
+        "h": 49
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_iris",
+      "name": "Eye R Iris",
+      "nameZh": "右虹膜",
+      "group": "face",
+      "zIndex": 9,
+      "pivot": [
+        808,
+        370
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/grok/parts/eye_R_iris.png",
+      "bounds": {
+        "x": 781,
+        "y": 345,
+        "w": 54,
+        "h": 50
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_iris",
+      "name": "Eye L Iris",
+      "nameZh": "左虹膜",
+      "group": "face",
+      "zIndex": 10,
+      "pivot": [
+        924,
+        367
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/grok/parts/eye_L_iris.png",
+      "bounds": {
+        "x": 898,
+        "y": 343,
+        "w": 53,
+        "h": 49
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_highlight_main",
+      "name": "Eye R Highlight",
+      "nameZh": "右眼高光",
+      "group": "face",
+      "zIndex": 11,
+      "pivot": [
+        805,
+        367
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/grok/parts/eye_R_highlight_main.png",
+      "bounds": {
+        "x": 786,
+        "y": 348,
+        "w": 38,
+        "h": 38
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_highlight_main",
+      "name": "Eye L Highlight",
+      "nameZh": "左眼高光",
+      "group": "face",
+      "zIndex": 12,
+      "pivot": [
+        918,
+        364
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/grok/parts/eye_L_highlight_main.png",
+      "bounds": {
+        "x": 898,
+        "y": 344,
+        "w": 41,
+        "h": 40
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_lashes_lower",
+      "name": "Eye R Lashes Lower",
+      "nameZh": "右下睫毛",
+      "group": "face",
+      "zIndex": 13,
+      "pivot": [
+        809,
+        387
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/grok/parts/eye_R_lashes_lower.png",
+      "bounds": {
+        "x": 788,
+        "y": 377,
+        "w": 42,
+        "h": 20
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_lower",
+      "name": "Eye L Lashes Lower",
+      "nameZh": "左下睫毛",
+      "group": "face",
+      "zIndex": 14,
+      "pivot": [
+        926,
+        385
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/grok/parts/eye_L_lashes_lower.png",
+      "bounds": {
+        "x": 904,
+        "y": 375,
+        "w": 44,
+        "h": 21
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_lashes_upper",
+      "name": "Eye R Lashes Upper",
+      "nameZh": "右上睫毛",
+      "group": "face",
+      "zIndex": 15,
+      "pivot": [
+        795,
+        361
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/grok/parts/eye_R_lashes_upper.png",
+      "bounds": {
+        "x": 749,
+        "y": 335,
+        "w": 93,
+        "h": 52
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_upper",
+      "name": "Eye L Lashes Upper",
+      "nameZh": "左上睫毛",
+      "group": "face",
+      "zIndex": 16,
+      "pivot": [
+        934,
+        355
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/grok/parts/eye_L_lashes_upper.png",
+      "bounds": {
+        "x": 888,
+        "y": 329,
+        "w": 93,
+        "h": 53
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_closed",
+      "name": "Eye R Closed",
+      "nameZh": "右闭眼",
+      "group": "face",
+      "zIndex": 17,
+      "pivot": [
+        795,
+        361
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/grok/parts/eye_R_closed.png",
+      "bounds": {
+        "x": 749,
+        "y": 342,
+        "w": 92,
+        "h": 39
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_closed",
+      "name": "Eye L Closed",
+      "nameZh": "左闭眼",
+      "group": "face",
+      "zIndex": 18,
+      "pivot": [
+        933,
+        360
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/grok/parts/eye_L_closed.png",
+      "bounds": {
+        "x": 888,
+        "y": 341,
+        "w": 91,
+        "h": 39
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_lip_open",
+      "name": "Mouth Open",
+      "nameZh": "张口",
+      "group": "face",
+      "zIndex": 19,
+      "pivot": [
+        866,
+        438
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/grok/parts/mouth_lip_open.png",
+      "bounds": {
+        "x": 837,
+        "y": 416,
+        "w": 58,
+        "h": 44
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_pout",
+      "name": "Mouth Pout",
+      "nameZh": "嘟嘴",
+      "group": "face",
+      "zIndex": 20,
+      "pivot": [
+        869,
+        438
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/grok/parts/mouth_pout.png",
+      "bounds": {
+        "x": 849,
+        "y": 420,
+        "w": 41,
+        "h": 36
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_closed",
+      "name": "Mouth Closed",
+      "nameZh": "闭嘴微笑",
+      "group": "face",
+      "zIndex": 21,
+      "pivot": [
+        866,
+        441
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/grok/parts/mouth_closed.png",
+      "bounds": {
+        "x": 839,
+        "y": 428,
+        "w": 55,
+        "h": 27
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_R",
+      "name": "Brow R",
+      "nameZh": "右眉",
+      "group": "face",
+      "zIndex": 22,
+      "pivot": [
+        800,
+        314
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/grok/parts/brow_R.png",
+      "bounds": {
+        "x": 757,
+        "y": 298,
+        "w": 86,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_L",
+      "name": "Brow L",
+      "nameZh": "左眉",
+      "group": "face",
+      "zIndex": 23,
+      "pivot": [
+        932,
+        311
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/grok/parts/brow_L.png",
+      "bounds": {
+        "x": 890,
+        "y": 296,
+        "w": 85,
+        "h": 31
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs",
+      "name": "Hair Front",
+      "nameZh": "刘海与侧垂发",
+      "group": "hair",
+      "zIndex": 24,
+      "pivot": [
+        864,
+        200
+      ],
+      "meshCols": 14,
+      "meshRows": 16,
+      "src": "./characters/grok/parts/hair_bangs.png",
+      "bounds": {
+        "x": 699,
+        "y": 26,
+        "w": 330,
+        "h": 709
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "headwear",
+      "name": "Headwear",
+      "nameZh": "月亮皇冠蝴蝶结与蝙蝠翼",
+      "group": "accessory",
+      "zIndex": 25,
+      "pivot": [
+        864,
+        180
+      ],
+      "meshCols": 12,
+      "meshRows": 10,
+      "src": "./characters/grok/parts/headwear.png",
+      "bounds": {
+        "x": 521,
+        "y": 60,
+        "w": 687,
+        "h": 389
+      },
+      "visible": true,
+      "opacity": 1
+    }
+  ]
+}

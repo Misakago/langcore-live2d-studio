@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "qianwen",
+  "creator": {
+    "name": "guxixi278",
+    "url": "https://github.com/guxixi278"
+  },
+  "order": 15,
+  "accent": "#6366F1",
+  "assetBase": "./characters/qianwen",
+  "rig": "rig.json",
+  "avatar": {
+    "candidates": [
+      "avatar.png",
+      "parts/face_base.png"
+    ],
+    "badgeStyle": "portrait"
+  },
+  "render": {
+    "bangsShadow": {
+      "alpha": 0.09,
+      "offsetY": 5.5
+    }
+  },
+  "license": "CC-BY-NC-ND-4.0",
+  "i18n": {
+    "zh-CN": {
+      "name": "千问",
+      "studioTitle": "千问 Studio",
+      "tagline": "浅蓝紫长发 · 贝雷帽麻花辫正常比例 · 28 件（NB3 逐层生成）",
+      "featureHint": "斜戴贝雷帽、耳坠与前置麻花辫摆动",
+      "keywords": "千问 qianwen 贝雷帽 麻花辫 换角色"
+    },
+    "zh-TW": {
+      "name": "千問",
+      "studioTitle": "千問 Studio",
+      "tagline": "淺藍紫長髮 · 貝雷帽麻花辮正常比例 · 28 件（NB3 逐層生成）",
+      "featureHint": "斜戴貝雷帽、耳墜與前置麻花辮擺動",
+      "keywords": "千問 qianwen 貝雷帽 麻花辮 換角色"
+    },
+    "en": {
+      "name": "Qianwen",
+      "studioTitle": "Qianwen Studio",
+      "tagline": "Pale blue-violet hair, beret and braid, normal proportions, 28 parts (NB3 layered)",
+      "featureHint": "Tilted beret, earrings and front braid sway",
+      "keywords": "qianwen beret braid switch character"
+    },
+    "ja": {
+      "name": "千問",
+      "studioTitle": "千問 Studio",
+      "tagline": "淡い青紫ロングヘア · ベレー帽と三つ編み通常比率 · 28パーツ（NB3レイヤー生成）",
+      "featureHint": "斜めベレー帽、イヤリングと前三つ編みの揺れ",
+      "keywords": "千問 qianwen ベレー帽 三つ編み キャラ切替"
+    },
+    "ko": {
+      "name": "첸원",
+      "studioTitle": "첸원 Studio",
+      "tagline": "연한 청자색 긴 머리 · 베레모와 땋은 머리 정상 비율 · 28파츠（NB3 레이어 생성）",
+      "featureHint": "기울인 베레모, 귀걸이와 앞 땋은 머리 흔들림",
+      "keywords": "첸원 qianwen 베레모 땋은머리 캐릭터 전환"
+    }
+  }
+}

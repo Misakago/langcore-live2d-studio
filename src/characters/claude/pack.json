@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "claude",
+  "creator": {
+    "name": "guxixi278",
+    "url": "https://github.com/guxixi278"
+  },
+  "order": 18,
+  "accent": "#EA580C",
+  "assetBase": "./characters/claude",
+  "rig": "rig.json",
+  "avatar": {
+    "candidates": [
+      "avatar.png",
+      "parts/face_base.png"
+    ],
+    "badgeStyle": "portrait"
+  },
+  "render": {
+    "bangsShadow": {
+      "alpha": 0.09,
+      "offsetY": 5.5
+    }
+  },
+  "license": "CC-BY-NC-ND-4.0",
+  "i18n": {
+    "zh-CN": {
+      "name": "Claude",
+      "studioTitle": "Claude Studio",
+      "tagline": "橙红长发无框眼镜 · 成熟高挑正常比例 · 25 件（NB3 逐层生成）",
+      "featureHint": "橙花发饰、蝴蝶结与长发摆动",
+      "keywords": "Claude claude 无框眼镜 长发 换角色"
+    },
+    "zh-TW": {
+      "name": "Claude",
+      "studioTitle": "Claude Studio",
+      "tagline": "橙紅長髮無框眼鏡 · 成熟高挑正常比例 · 25 件（NB3 逐層生成）",
+      "featureHint": "橙花髮飾、蝴蝶結與長髮擺動",
+      "keywords": "Claude claude 無框眼鏡 長髮 換角色"
+    },
+    "en": {
+      "name": "Claude",
+      "studioTitle": "Claude Studio",
+      "tagline": "Orange-red long hair, rimless glasses, mature tall, normal proportions, 25 parts (NB3 layered)",
+      "featureHint": "Flower hairpin, bow and long hair sway",
+      "keywords": "claude rimless glasses long hair switch character"
+    },
+    "ja": {
+      "name": "Claude",
+      "studioTitle": "Claude Studio",
+      "tagline": "橙赤ロングヘア縁なし眼鏡 · 大人びた長身通常比率 · 25パーツ（NB3レイヤー生成）",
+      "featureHint": "橙の花髪飾り、リボンとロングヘアの揺れ",
+      "keywords": "Claude claude 縁なし眼鏡 ロングヘア キャラ切替"
+    },
+    "ko": {
+      "name": "Claude",
+      "studioTitle": "Claude Studio",
+      "tagline": "주홍색 긴 머리 무테 안경 · 성숙하고 큰 키 정상 비율 · 25파츠（NB3 레이어 생성）",
+      "featureHint": "오렌지꽃 머리장식, 리본과 긴 머리 흔들림",
+      "keywords": "Claude claude 무테안경 긴머리 캐릭터 전환"
+    }
+  }
+}

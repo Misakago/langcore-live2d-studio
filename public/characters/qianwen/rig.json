@@ -1,0 +1,646 @@
+{
+  "schema": 2,
+  "modelName": "qianwen-normal",
+  "version": "1.0.2",
+  "canvasWidth": 1752,
+  "canvasHeight": 2336,
+  "headPivot": [
+    883,
+    460
+  ],
+  "neckPivot": [
+    883,
+    505
+  ],
+  "eyeLCenter": [
+    930,
+    334
+  ],
+  "eyeRCenter": [
+    827,
+    347
+  ],
+  "mouthCenter": [
+    879,
+    405
+  ],
+  "bust": false,
+  "parts": [
+    {
+      "id": "back_hair",
+      "name": "Back Hair",
+      "nameZh": "后发",
+      "group": "hair",
+      "zIndex": 0,
+      "pivot": [
+        881,
+        240
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/qianwen/parts/back_hair.png",
+      "bounds": {
+        "x": 460,
+        "y": 113,
+        "w": 842,
+        "h": 955
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_R",
+      "name": "Arm R",
+      "nameZh": "右臂与宽袖",
+      "group": "body",
+      "zIndex": 1,
+      "pivot": [
+        620,
+        700
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/qianwen/parts/arm_R.png",
+      "bounds": {
+        "x": 366,
+        "y": 592,
+        "w": 419,
+        "h": 1348
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_L",
+      "name": "Arm L",
+      "nameZh": "左臂与宽袖",
+      "group": "body",
+      "zIndex": 2,
+      "pivot": [
+        1150,
+        700
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/qianwen/parts/arm_L.png",
+      "bounds": {
+        "x": 990,
+        "y": 592,
+        "w": 394,
+        "h": 1349
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_inner",
+      "name": "Body Inner",
+      "nameZh": "白裙与外袍躯干",
+      "group": "body",
+      "zIndex": 3,
+      "pivot": [
+        875,
+        560
+      ],
+      "meshCols": 16,
+      "meshRows": 36,
+      "src": "./characters/qianwen/parts/body_inner.png",
+      "bounds": {
+        "x": 434,
+        "y": 363,
+        "w": 881,
+        "h": 1918
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "face_base",
+      "name": "Face Base",
+      "nameZh": "脸模与颈",
+      "group": "head",
+      "zIndex": 4,
+      "pivot": [
+        883,
+        340
+      ],
+      "meshCols": 14,
+      "meshRows": 14,
+      "src": "./characters/qianwen/parts/face_base.png",
+      "bounds": {
+        "x": 759,
+        "y": 150,
+        "w": 248,
+        "h": 377
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "collar_stand",
+      "name": "Stand Collar",
+      "nameZh": "高领立领",
+      "group": "body",
+      "zIndex": 5,
+      "pivot": [
+        883,
+        447
+      ],
+      "meshCols": 12,
+      "meshRows": 6,
+      "src": "./characters/qianwen/parts/collar_stand.png",
+      "bounds": {
+        "x": 766,
+        "y": 437,
+        "w": 242,
+        "h": 186
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "nose",
+      "name": "Nose",
+      "nameZh": "鼻尖",
+      "group": "face",
+      "zIndex": 6,
+      "pivot": [
+        876,
+        372
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "./characters/qianwen/parts/nose.png",
+      "bounds": {
+        "x": 864,
+        "y": 357,
+        "w": 24,
+        "h": 30
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_sclera",
+      "name": "Eye R Sclera",
+      "nameZh": "右眼白",
+      "group": "face",
+      "zIndex": 7,
+      "pivot": [
+        839,
+        354
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/qianwen/parts/eye_R_sclera.png",
+      "bounds": {
+        "x": 792,
+        "y": 325,
+        "w": 94,
+        "h": 59
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_sclera",
+      "name": "Eye L Sclera",
+      "nameZh": "左眼白",
+      "group": "face",
+      "zIndex": 8,
+      "pivot": [
+        916,
+        347
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/qianwen/parts/eye_L_sclera.png",
+      "bounds": {
+        "x": 870,
+        "y": 312,
+        "w": 93,
+        "h": 70
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_iris",
+      "name": "Eye R Iris",
+      "nameZh": "右虹膜",
+      "group": "face",
+      "zIndex": 9,
+      "pivot": [
+        827,
+        347
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/qianwen/parts/eye_R_iris.png",
+      "bounds": {
+        "x": 803,
+        "y": 324,
+        "w": 48,
+        "h": 47
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_iris",
+      "name": "Eye L Iris",
+      "nameZh": "左虹膜",
+      "group": "face",
+      "zIndex": 10,
+      "pivot": [
+        930,
+        335
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/qianwen/parts/eye_L_iris.png",
+      "bounds": {
+        "x": 906,
+        "y": 312,
+        "w": 49,
+        "h": 46
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_highlight_main",
+      "name": "Eye R Highlight",
+      "nameZh": "右眼高光",
+      "group": "face",
+      "zIndex": 11,
+      "pivot": [
+        825,
+        348
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/qianwen/parts/eye_R_highlight_main.png",
+      "bounds": {
+        "x": 810,
+        "y": 327,
+        "w": 30,
+        "h": 43
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_highlight_main",
+      "name": "Eye L Highlight",
+      "nameZh": "左眼高光",
+      "group": "face",
+      "zIndex": 12,
+      "pivot": [
+        933,
+        334
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/qianwen/parts/eye_L_highlight_main.png",
+      "bounds": {
+        "x": 918,
+        "y": 314,
+        "w": 31,
+        "h": 41
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_lashes_lower",
+      "name": "Eye R Lashes Lower",
+      "nameZh": "右下睫毛",
+      "group": "face",
+      "zIndex": 13,
+      "pivot": [
+        811,
+        354
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/qianwen/parts/eye_R_lashes_lower.png",
+      "bounds": {
+        "x": 779,
+        "y": 336,
+        "w": 64,
+        "h": 37
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_lower",
+      "name": "Eye L Lashes Lower",
+      "nameZh": "左下睫毛",
+      "group": "face",
+      "zIndex": 14,
+      "pivot": [
+        934,
+        351
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/qianwen/parts/eye_L_lashes_lower.png",
+      "bounds": {
+        "x": 914,
+        "y": 341,
+        "w": 40,
+        "h": 20
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_lashes_upper",
+      "name": "Eye R Lashes Upper",
+      "nameZh": "右上睫毛",
+      "group": "face",
+      "zIndex": 15,
+      "pivot": [
+        816,
+        345
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/qianwen/parts/eye_R_lashes_upper.png",
+      "bounds": {
+        "x": 779,
+        "y": 317,
+        "w": 74,
+        "h": 56
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_upper",
+      "name": "Eye L Lashes Upper",
+      "nameZh": "左上睫毛",
+      "group": "face",
+      "zIndex": 16,
+      "pivot": [
+        937,
+        330
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/qianwen/parts/eye_L_lashes_upper.png",
+      "bounds": {
+        "x": 896,
+        "y": 301,
+        "w": 82,
+        "h": 58
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_closed",
+      "name": "Eye R Closed",
+      "nameZh": "右闭眼",
+      "group": "face",
+      "zIndex": 17,
+      "pivot": [
+        818,
+        343
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/qianwen/parts/eye_R_closed.png",
+      "bounds": {
+        "x": 781,
+        "y": 325,
+        "w": 74,
+        "h": 37
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_closed",
+      "name": "Eye L Closed",
+      "nameZh": "左闭眼",
+      "group": "face",
+      "zIndex": 18,
+      "pivot": [
+        937,
+        331
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/qianwen/parts/eye_L_closed.png",
+      "bounds": {
+        "x": 898,
+        "y": 315,
+        "w": 78,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_lip_open",
+      "name": "Mouth Open",
+      "nameZh": "张口",
+      "group": "face",
+      "zIndex": 19,
+      "pivot": [
+        879,
+        408
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/qianwen/parts/mouth_lip_open.png",
+      "bounds": {
+        "x": 851,
+        "y": 387,
+        "w": 56,
+        "h": 43
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_pout",
+      "name": "Mouth Pout",
+      "nameZh": "嘟嘴",
+      "group": "face",
+      "zIndex": 20,
+      "pivot": [
+        879,
+        405
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/qianwen/parts/mouth_pout.png",
+      "bounds": {
+        "x": 863,
+        "y": 391,
+        "w": 32,
+        "h": 29
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_closed",
+      "name": "Mouth Closed",
+      "nameZh": "闭嘴微笑",
+      "group": "face",
+      "zIndex": 21,
+      "pivot": [
+        881,
+        405
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/qianwen/parts/mouth_closed.png",
+      "bounds": {
+        "x": 859,
+        "y": 394,
+        "w": 44,
+        "h": 22
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_R",
+      "name": "Brow R",
+      "nameZh": "右眉",
+      "group": "face",
+      "zIndex": 22,
+      "pivot": [
+        818,
+        301
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/qianwen/parts/brow_R.png",
+      "bounds": {
+        "x": 785,
+        "y": 288,
+        "w": 66,
+        "h": 27
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_L",
+      "name": "Brow L",
+      "nameZh": "左眉",
+      "group": "face",
+      "zIndex": 23,
+      "pivot": [
+        926,
+        288
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/qianwen/parts/brow_L.png",
+      "bounds": {
+        "x": 889,
+        "y": 276,
+        "w": 75,
+        "h": 24
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs",
+      "name": "Hair Front",
+      "nameZh": "前发侧发与麻花辫",
+      "group": "hair",
+      "zIndex": 24,
+      "pivot": [
+        880,
+        200
+      ],
+      "meshCols": 14,
+      "meshRows": 16,
+      "src": "./characters/qianwen/parts/hair_bangs.png",
+      "bounds": {
+        "x": 713,
+        "y": 113,
+        "w": 372,
+        "h": 761
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "earring_R",
+      "name": "Earring R",
+      "nameZh": "右耳坠",
+      "group": "accessory",
+      "zIndex": 25,
+      "pivot": [
+        804,
+        404
+      ],
+      "meshCols": 4,
+      "meshRows": 8,
+      "src": "./characters/qianwen/parts/earring_R.png",
+      "bounds": {
+        "x": 784,
+        "y": 384,
+        "w": 40,
+        "h": 93
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "earring_L",
+      "name": "Earring L",
+      "nameZh": "左耳坠",
+      "group": "accessory",
+      "zIndex": 26,
+      "pivot": [
+        974,
+        383
+      ],
+      "meshCols": 4,
+      "meshRows": 8,
+      "src": "./characters/qianwen/parts/earring_L.png",
+      "bounds": {
+        "x": 951,
+        "y": 363,
+        "w": 46,
+        "h": 99
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "beret",
+      "name": "Beret",
+      "nameZh": "贝雷帽与蝴蝶结",
+      "group": "accessory",
+      "zIndex": 27,
+      "pivot": [
+        790,
+        180
+      ],
+      "meshCols": 12,
+      "meshRows": 10,
+      "src": "./characters/qianwen/parts/beret.png",
+      "bounds": {
+        "x": 642,
+        "y": 42,
+        "w": 295,
+        "h": 382
+      },
+      "visible": true,
+      "opacity": 1
+    }
+  ]
+}

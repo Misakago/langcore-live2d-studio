@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "dafeiyu-q",
+  "creator": {
+    "name": "guxixi278",
+    "url": "https://github.com/guxixi278"
+  },
+  "order": 14,
+  "accent": "#38BDF8",
+  "assetBase": "./characters/dafeiyu-q",
+  "rig": "rig.json",
+  "avatar": {
+    "candidates": [
+      "avatar.png",
+      "parts/face_base.png"
+    ],
+    "badgeStyle": "portrait"
+  },
+  "render": {
+    "bangsShadow": {
+      "alpha": 0.09,
+      "offsetY": 5.5
+    }
+  },
+  "license": "CC-BY-NC-ND-4.0",
+  "i18n": {
+    "zh-CN": {
+      "name": "大肥鱼 Q 版",
+      "studioTitle": "大肥鱼 Q 版 Studio",
+      "tagline": "蓝发鲸鱼娘 Q 版 · 水手服 · 31 件（NB3 逐层生成 v3）",
+      "featureHint": "呆毛、鲸鱼头鳍、天蓝蝴蝶结与渐变长发摆动",
+      "keywords": "大肥鱼 Q版 dafeiyu chibi deepseek whale 鲸鱼 水手服 换角色"
+    },
+    "zh-TW": {
+      "name": "大肥魚 Q 版",
+      "studioTitle": "大肥魚 Q 版 Studio",
+      "tagline": "藍髮鯨魚娘 Q 版 · 水手服 · 31 件（NB3 逐層生成 v3）",
+      "featureHint": "呆毛、鯨魚頭鰭、天藍蝴蝶結與漸變長髮擺動",
+      "keywords": "大肥魚 Q版 dafeiyu chibi deepseek whale 鯨魚 水手服 換角色"
+    },
+    "en": {
+      "name": "Dafeiyu Q",
+      "studioTitle": "Dafeiyu Q Studio",
+      "tagline": "Chibi blue whale girl · sailor uniform · 31 parts (NB3 layered v3)",
+      "featureHint": "Ahoge, whale head fins, sky-blue bow and gradient hair sway",
+      "keywords": "dafeiyu chibi deepseek whale sailor switch character"
+    },
+    "ja": {
+      "name": "大肥魚 Q版",
+      "studioTitle": "大肥魚 Q版 Studio",
+      "tagline": "青髪クジラ娘Q版 · セーラー服 · 31パーツ（NB3レイヤー生成 v3）",
+      "featureHint": "アホ毛、クジラの頭びれ、水色リボンとグラデーションロングヘアの揺れ",
+      "keywords": "大肥魚 dafeiyu chibi deepseek クジラ セーラー服 キャラ切替"
+    },
+    "ko": {
+      "name": "대페이위 Q판",
+      "studioTitle": "대페이위 Q판 Studio",
+      "tagline": "파란 머리 고래 소녀 Q판 · 세일러복 · 31파츠（NB3 레이어 생성 v3）",
+      "featureHint": "아호게, 고래 머리 지느러미, 하늘색 리본과 그라데이션 긴 머리 흔들림",
+      "keywords": "대페이위 dafeiyu chibi deepseek 고래 세일러복 캐릭터 전환"
+    }
+  }
+}
