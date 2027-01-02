@@ -140,4 +140,42 @@ test('only effective changes in fitted looks count as edits, irrespective of fil
   assert.equal(changed({ params: { ...current.params, paramAngleX: 3 } }), true);
   assert.equal(changed({ physicsConfig: { ...current.physicsConfig, enabled: false } }), true);
   assert.equal(changed({ partStates: { hair_01: { visible: true, opacity: 0.4 } } }), true);
+  assert.equal(changed({ exprPartOverrides: { hair_01: false } }), true);
+});
+
+test('round-trips exprPartOverrides, filters unknown keys, and validates types', () => {
+  const preset = {
+    ...makePreset(),
+    exprPartOverrides: { hair_01: false, foreign_part: true },
+  };
+  const parsed = parsePreset(serializePreset(preset));
+  assert.deepEqual(parsed.exprPartOverrides, { hair_01: false });
+
+  const badObj = JSON.parse(serializePreset(preset));
+  badObj.preset.exprPartOverrides = ['hair_01'];
+  assert.throws(() => parsePreset(JSON.stringify(badObj)), /exprPartOverrides must be an object/);
+
+  const badVal = JSON.parse(serializePreset(preset));
+  badVal.preset.exprPartOverrides = { hair_01: 'no' };
+  assert.throws(() => parsePreset(JSON.stringify(badVal)), /exprPartOverrides\.hair_01 must be a boolean/);
+});
+
+test('fitLookToRig preserves target-only layer overrides on same expression and drops them on expression switch', () => {
+  const current = {
+    ...makePreset(),
+    exprPartOverrides: { hair_01: true, cat_ear_l: false },
+  };
+  const incomingSameExpr = {
+    ...makePreset(),
+    partStates: { hair_01: { visible: false, opacity: 1 }, hat: { visible: true, opacity: 1 } },
+    exprPartOverrides: { hair_01: false, hat: true },
+  };
+  const same = fitLookToRig(incomingSameExpr, current, []);
+  assert.equal(same.adapted, true);
+  assert.equal(same.changed, true);
+  assert.deepEqual(same.preset.exprPartOverrides, { hair_01: false, cat_ear_l: false });
+
+  const incomingDiffExpr = { ...incomingSameExpr, activeExpressionId: 'happy' };
+  const diff = fitLookToRig(incomingDiffExpr, current, []);
+  assert.deepEqual(diff.preset.exprPartOverrides, { hair_01: false });
 });

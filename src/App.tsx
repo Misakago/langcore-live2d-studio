@@ -4978,13 +4978,31 @@ export function App() {
         }
         const look = parsePreset(text);
         const current = captureHistorySnapshot(t.importLook);
+        const supportsExpression = (id: string) =>
+          resolveExpressionPreset(id, activePackRef.current) ||
+          loadedPackagesRef.current.some((pkg) =>
+            pkg.plugins.some(
+              (plugin) =>
+                plugin.kind === 'declarative' &&
+                plugin.expressions.some((expression) => expression.id === id)
+            )
+          );
+        const missingExpression = !supportsExpression(look.activeExpressionId);
+        if (missingExpression) {
+          look.activeExpressionId = supportsExpression(current.activeExpressionId)
+            ? current.activeExpressionId
+            : 'default';
+        }
         const { preset, adapted, changed } = fitLookToRig(look, current, PARAM_DEFINITIONS);
-        if (!changed && Object.keys(current.exprPartOverrides ?? {}).length === 0) {
+        if (!changed) {
           return showToast(t.lookUnchanged);
         }
         pushHistory(t.importLook);
-        applyHistorySnapshot({ ...preset, exprPartOverrides: {} });
-        showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
+        applyHistorySnapshot(preset);
+        showToast(
+          missingExpression ? t.lookExpressionUnavailable : adapted ? t.lookAdapted : t.toastLookImported,
+          { canUndo: true }
+        );
       } catch {
         if (pendingLookImport.current === request) showToast(t.toastImportFailed);
       } finally {
@@ -4999,6 +5017,7 @@ export function App() {
       showToast,
       t.importLook,
       t.lookAdapted,
+      t.lookExpressionUnavailable,
       t.lookTargetChanged,
       t.lookUnchanged,
       t.toastLookImported,
