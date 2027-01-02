@@ -77,6 +77,7 @@ test('interactive lazy Studio panels use retryable LazyChunkBoundary isolation a
     'LazyHoloCardStage',
     'LazySarCardStage',
     'LazyStageCastPanel',
+    'LazyMotionClipsDialog',
     'LazyMiniStagePipView',
     'LazyPluginConsentModal',
     'LazyPluginWidgetDock',
